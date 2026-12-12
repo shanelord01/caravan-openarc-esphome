@@ -232,7 +232,7 @@
     var k = keyOf(name);
     if (k) log('I', 'redarc_rbus', (label[k] || name) + ' ' + (v ? 'on' : 'off'));
     var g = groupKeys();
-    set('switch/All Lights', g.length > 0 && g.some(on));
+    set('switch/All Lights', g.length > 0 && g.every(on));
   }
   function press(name) {
     log('I', 'button', name + ' pressed');
@@ -287,7 +287,7 @@
     else if (dom === 'text' && q.value !== undefined) {
       if (/password/i.test(name)) set(id, '');   // never kept, as on the unit
       else { set(id, q.value); saved.txt[name] = q.value; persist(); }
-      if (name === 'All Lights Group') set('switch/All Lights', groupKeys().some(on));
+      if (name === 'All Lights Group') set('switch/All Lights', groupKeys().length > 0 && groupKeys().every(on));
     } else if (dom === 'update') log('I', 'update', 'Already on ' + VERSION);
     return reply({});
   }

@@ -461,6 +461,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // IO nodes that send Digital IO Status (each Rogue), and the last status logged for each
   // (node << 8 | first channel; analog status keys have bit 15 set).
   std::map<uint16_t, uint64_t> io_status_seen_;
+  std::map<uint32_t, uint64_t> level_seen_;  // PGN 130322 / 130324 per node and channel
 
   uint16_t notify_handle_{0};  // char 8001 value handle
   uint16_t write_handle_{0};   // char 8002 value handle

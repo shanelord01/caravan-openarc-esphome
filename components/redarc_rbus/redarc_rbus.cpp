@@ -1161,16 +1161,21 @@ static bool key_in(const std::string &keys, uint8_t node, uint8_t channel) {
   return false;
 }
 
+// On only while every output in the group is on (and the group has at least one).
 bool RedarcRbus::group_on(const std::string &keys) const {
   if (!this->layout_valid_)
     return false;
+  bool any = false;
   for (auto &s : this->slot_switches_) {
     if (s.rogue >= this->layout_.count || !((this->layout_.outputs[s.rogue] >> s.output) & 1))
       continue;
-    if (s.sw->state && key_in(keys, this->layout_.rogue[s.rogue], SLOT_OUTPUT_FIRST + s.output))
-      return true;
+    if (!key_in(keys, this->layout_.rogue[s.rogue], SLOT_OUTPUT_FIRST + s.output))
+      continue;
+    if (!s.sw->state)
+      return false;
+    any = true;
   }
-  return false;
+  return any;
 }
 
 void RedarcRbus::group_set(const std::string &keys, bool on) {
@@ -1493,6 +1498,19 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
     }
   }
 
+  // Diagnostic for dimmable outputs: PGN 130322 looks like a level per output (first channel,
+  // then one byte each, 0x64 = 100), and 130324 follows the same layout. Logged per node and
+  // first channel whenever it changes, to confirm what they carry while a light is dimmed.
+  if (pgn == 130322 || pgn == 130324) {
+    const uint32_t key = (pgn << 16) | ((uint32_t) hdr[3] << 8) | pay[0];
+    auto it = this->level_seen_.find(key);
+    if (it == this->level_seen_.end() || it->second != payload) {
+      this->level_seen_[key] = payload;
+      ESP_LOGI(TAG, "PGN %u from node 0x%02x first ch %u: %u %u %u %u %u %u %u", (unsigned) pgn, hdr[3], pay[0],
+               pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7]);
+    }
+  }
+
   if (pgn == PGN_IO_CHANNEL_GET_LABEL)
     this->handle_label_(hdr[3], pay);
   if (pgn == PGN_ERROR_MESSAGE)
@@ -1501,7 +1519,8 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
   this->handle_log_(pgn, pay, now);
 #endif
   if (pgn == PGN_ACKNOWLEDGEMENT) {  // reply to our parameter sets: type, SPN, index, status
-    ESP_LOGD(TAG, "Ack from node 0x%02x: type %u SPN %u index %u status %u", hdr[3], pay[0],
+    // Logged at info so commands sent by the display (for example while dimming) show up too.
+    ESP_LOGI(TAG, "Ack from node 0x%02x: type %u SPN %u index %u status %u", hdr[3], pay[0],
              pay[1] | (pay[2] << 8), pay[3], pay[4]);
   }
 

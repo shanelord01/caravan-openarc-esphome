@@ -42,7 +42,8 @@ text_sensor:
 
 switch:
   # Switches the outputs in "All Lights Group" together, like the display's own button. Shows on
-  # while any of them is on. Does nothing until a template (or the page) sets the group.
+  # only while every one of them is on: with some on, a tap turns the rest on, and a second tap
+  # turns them all off. Does nothing until a template (or the page) sets the group.
   - platform: template
     name: "All Lights"
     icon: "mdi:lightbulb-group"
