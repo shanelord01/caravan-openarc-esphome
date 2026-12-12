@@ -1,14 +1,17 @@
 # Caravan firmware: a RedVision (REDARC Manager Alpha100) caravan on your phone and in Home
-# Assistant, through an M5Stack Atom. Built for Zone RV vans, which all share the same layout.
+# Assistant, through an M5Stack Atom. This file is the part every van shares.
 #
 # Not built on its own: a board file (caravan-atoms3-lite.yaml or caravan-atoms3r.yaml) includes
-# it and adds the chip. Nothing private is compiled in. Each unit keeps its own settings in
-# flash, and firmware updates leave them alone:
+# it with caravan-switches.yaml and adds the chip. Nothing private is compiled in, and nothing is
+# tied to one brand of van. Each unit keeps its own settings in flash, and firmware updates leave
+# them alone:
 #   Wi-Fi           set while installing (the installer asks), or from the "Caravan Atom Setup"
 #                   hotspot the unit opens when it cannot reach any saved network. Up to three
 #                   more networks can be added on the page, in priority order.
 #   Home Assistant  key set by Home Assistant when the device is added
 #   Display, pairing, page password, names, icons and colours: set on the page
+#   Switches and tanks: read from the RedVision setup (see caravan-switches.yaml)
+#   Van template: chosen on the page, fills in names, icons and the All Lights group
 #
 # Board files set: name, friendly_name, version, ref, manifest_url.
 
@@ -394,15 +397,6 @@ sensor:
       name: "Mains Input Current"
     charger_output_current:
       name: "Charger Output Current"
-    # Tank levels (%). On each Rogue, sensor input EA 1 is channel 9 and EA 2 is channel 10.
-    # Rogue 49: EA 1 Water Tank 3, EA 2 Grey Water. Rogue 50: EA 1 Water Tank 1, EA 2 Water Tank 2.
-    # The page shows the names from RedVision, and each can be renamed there (for vans where
-    # tank 2 is drinking water, for example).
-    analog_channels:
-      - {name: "Water Tank 1", node_address: 0x32, channel: 9, unit_of_measurement: "%", icon: "mdi:water"}
-      - {name: "Water Tank 2", node_address: 0x32, channel: 10, unit_of_measurement: "%", icon: "mdi:water"}
-      - {name: "Water Tank 3", node_address: 0x31, channel: 9, unit_of_measurement: "%", icon: "mdi:water"}
-      - {name: "Grey Water Tank", node_address: 0x31, channel: 10, unit_of_measurement: "%", icon: "mdi:water-opacity"}
 
 binary_sensor:
   # Hold the button on the unit for 10 seconds, then let go: clears the page password and backup codes.
@@ -442,19 +436,6 @@ text_sensor:
     name: "Display Found"
     id: display_found
     entity_category: diagnostic
-  # Which output (Rogue.channel) each switch and tank is, so the page can use the names set in
-  # RedVision. Keep in step with the switches and analog_channels. A "!" after the channel marks an
-  # option only some vans have: the page starts it hidden, and the owner can show it.
-  - platform: template
-    name: "Channel Map"
-    entity_category: diagnostic
-    disabled_by_default: true   # for the page; too long for Home Assistant
-    update_interval: 60s
-    lambda: |-
-      return std::string("Ceiling Lights=48.15;Bed Lights=48.16;Kitchen Lights=48.17;Lounge Lights=48.18;Toilet Lights=48.19;"
-        "Spot Lights=49.13;GPS Odometer=49.17;Apple TV=49.19;Fresh Water Pump=50.13!;"
-        "Pump 1=50.14;Pump 2=50.15;Pump 3=50.16;Fridge=50.17;Starlink Power=50.19;Inverter=50.21;"
-        "Water Tank 1=50.9;Water Tank 2=50.10;Water Tank 3=49.9;Grey Water Tank=49.10");
   - platform: redarc_rbus
     redarc_rbus_id: redarc_hub
     link_status:
@@ -473,49 +454,3 @@ text_sensor:
     fixed_channels:
       name: "Fixed Channels"
       disabled_by_default: true
-
-# Output switches. Each Rogue numbers its own outputs, so every switch names its Rogue
-# (node_address) and reads its state back from that Rogue only.
-# Rogue 48 (0x30): inside lights. 49 (0x31): outside and devices. 50 (0x32): pumps and power.
-switch:
-  # Lights
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Ceiling Lights", id: sw_ceiling, node_address: 0x30, channel: 15, icon: "mdi:ceiling-light", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Bed Lights", id: sw_bed, node_address: 0x30, channel: 16, icon: "mdi:bed", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Kitchen Lights", id: sw_kitchen, node_address: 0x30, channel: 17, icon: "mdi:countertop", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Lounge Lights", id: sw_lounge, node_address: 0x30, channel: 18, icon: "mdi:sofa", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Toilet Lights", id: sw_toilet, node_address: 0x30, channel: 19, icon: "mdi:toilet", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Spot Lights", node_address: 0x31, channel: 13, icon: "mdi:spotlight-beam", restore_mode: DISABLED}
-  # Works like the display's "all lights" button: Bed, Kitchen, Lounge and Toilet together
-  # (not Ceiling). On while any of the four is on.
-  - platform: template
-    name: "All Lights"
-    icon: "mdi:lightbulb-group"
-    lambda: |-
-      return id(sw_bed).state || id(sw_kitchen).state || id(sw_lounge).state || id(sw_toilet).state;
-    turn_on_action:
-      - switch.turn_on: sw_bed
-      - delay: 150ms
-      - switch.turn_on: sw_kitchen
-      - delay: 150ms
-      - switch.turn_on: sw_lounge
-      - delay: 150ms
-      - switch.turn_on: sw_toilet
-    turn_off_action:
-      - switch.turn_off: sw_bed
-      - delay: 150ms
-      - switch.turn_off: sw_kitchen
-      - delay: 150ms
-      - switch.turn_off: sw_lounge
-      - delay: 150ms
-      - switch.turn_off: sw_toilet
-  # Water. The fresh water pump is an option only some vans have (hidden on the page at first).
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Fresh Water Pump", node_address: 0x32, channel: 13, icon: "mdi:water-pump", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Pump 1", node_address: 0x32, channel: 14, icon: "mdi:water-pump", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Pump 2", node_address: 0x32, channel: 15, icon: "mdi:water-pump", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Pump 3", node_address: 0x32, channel: 16, icon: "mdi:water-pump", restore_mode: DISABLED}
-  # Power and devices
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Fridge", node_address: 0x32, channel: 17, icon: "mdi:fridge", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Inverter", node_address: 0x32, channel: 21, icon: "mdi:power-socket-au", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Starlink Power", node_address: 0x32, channel: 19, icon: "mdi:satellite-variant", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Apple TV", node_address: 0x31, channel: 19, icon: "mdi:apple", restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "GPS Odometer", node_address: 0x31, channel: 17, icon: "mdi:map-marker-distance", restore_mode: DISABLED}

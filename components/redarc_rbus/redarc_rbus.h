@@ -4,6 +4,7 @@
 
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/preferences.h"
 #include "esphome/components/ble_client/ble_client.h"
 #include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
 #include "esphome/components/sensor/sensor.h"
@@ -94,6 +95,16 @@ class RawListener {
  public:
   virtual void on_raw(uint32_t raw) = 0;
 };
+
+class RedarcRbusSwitch;
+
+// Layout of a TVMS Rogue's IO channels (the same on every Rogue): 9-10 are the two sensor
+// inputs (tanks), 12-21 the ten outputs.
+static const uint8_t SLOT_OUTPUT_FIRST = 12;
+static const uint8_t SLOT_OUTPUTS = 10;
+static const uint8_t SLOT_TANK_FIRST = 9;
+static const uint8_t SLOT_TANKS = 2;
+static const uint8_t SLOT_ROGUES = 4;
 
 class RedarcRbus : public Component, public ble_client::BLEClientNode {
  public:
@@ -223,7 +234,58 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // blue LED on GPIO2 of a standard esp32dev board).
   void set_status_led(GPIOPin *pin) { this->status_led_ = pin; }
 
+  // Slots: switches and tanks that are not tied to an output when built. The unit reads the
+  // RedVision layout (the channel labels), saves which Rogue outputs and sensor inputs are in
+  // use, and binds each slot to one at boot. Unused slots are hidden. rogue/output/tank count
+  // from 0; Rogues are taken in address order.
+  void add_slot_switch(RedarcRbusSwitch *sw, uint8_t rogue, uint8_t output) {
+    this->slot_switches_.push_back({sw, rogue, output});
+  }
+  void add_slot_tank(sensor::Sensor *s, uint8_t rogue, uint8_t tank) {
+    this->slot_tanks_.push_back({s, rogue, tank});
+  }
+  // "Rogue 1 Output 6=48.17;..." for the page, from the saved layout ("" until one is saved).
+  std::string channel_map() const;
+  // Groups of slot switches, as "48.16 48.17 ..." (node.channel). group_on: any of them on.
+  // group_set: switches each in turn, 150 ms apart, as the display's own group buttons do.
+  bool group_on(const std::string &keys) const;
+  void group_set(const std::string &keys, bool on);
+
  protected:
+  struct SlotLayout {
+    uint8_t version;
+    uint8_t count;                  // Rogues in use
+    uint8_t rogue[SLOT_ROGUES];     // node addresses, ascending
+    uint16_t outputs[SLOT_ROGUES];  // bit i = output channel SLOT_OUTPUT_FIRST + i in use
+    uint8_t tanks[SLOT_ROGUES];     // bit i = sensor channel SLOT_TANK_FIRST + i in use
+  };
+  struct SlotSwitch {
+    RedarcRbusSwitch *sw;
+    uint8_t rogue;
+    uint8_t output;
+  };
+  struct SlotTank {
+    sensor::Sensor *sensor;
+    uint8_t rogue;
+    uint8_t tank;
+  };
+  bool has_slots_() const { return !this->slot_switches_.empty() || !this->slot_tanks_.empty(); }
+  void setup_slots_();
+  void save_layout_from_labels_();
+  std::vector<SlotSwitch> slot_switches_;
+  std::vector<SlotTank> slot_tanks_;
+  SlotLayout layout_{};
+  bool layout_valid_{false};
+  ESPPreferenceObject layout_pref_;
+  // The RedVision names of the outputs and tanks in use ("48.15=Ceiling Lights; ..."), kept so the
+  // page has them straight after a restart, before the next name read.
+  struct SlotNames {
+    char text[768];
+  };
+  ESPPreferenceObject names_pref_;
+  void save_slot_names_(const std::string &names);
+  uint32_t layout_read_at_{0};  // when to read the layout if none is saved (0 = not yet planned)
+
   void configure_security_();
   void start_notify_();
   void handle_frame_(const uint8_t *data, uint16_t len);
@@ -434,7 +496,7 @@ class RedarcRbusSwitch : public switch_::Switch, public Component, public RawLis
   void write_state(bool state) override;
 
   RedarcRbus *parent_{nullptr};
-  std::vector<uint8_t> on_frame_;
+  std::vector<uint8_t> on_frame_;  // (a slot not in use has no channel and no frames: it ignores writes)
   std::vector<uint8_t> off_frame_;
   uint8_t channel_{0};
   int16_t node_address_{-1};  // -1 = learn from the node that sends PGN 130304

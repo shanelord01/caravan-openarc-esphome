@@ -1,0 +1,93 @@
+# Switches and tanks, for any caravan with RedVision and TVMS Rogues. Nothing here is tied to one
+# brand of van.
+#
+# Once the system has streamed for 30 seconds, the unit reads the RedVision layout (the name set
+# for each channel), saves which Rogue outputs and tank inputs are in use, and restarts. After that
+# each slot below is bound to one of them, and the slots not in use stay hidden. "Read Switch
+# Names" on the page reads the layout again after a change in RedVision.
+#
+# An output counts as a switch when RedVision gives it its own name and does not hold it on or
+# disable it. Up to 4 TVMS Rogues, with 10 outputs and 2 tank inputs each.
+#
+# Names: the page shows the names set in RedVision, or the ones a van template or the owner gives.
+# Home Assistant shows the slot names below until they are renamed there.
+
+sensor:
+  - platform: redarc_rbus
+    id: !extend redarc_hub
+    tank_slots:
+      - {name: "Rogue 1 Tank 1", rogue: 1, tank: 1, icon: "mdi:water"}
+      - {name: "Rogue 1 Tank 2", rogue: 1, tank: 2, icon: "mdi:water"}
+      - {name: "Rogue 2 Tank 1", rogue: 2, tank: 1, icon: "mdi:water"}
+      - {name: "Rogue 2 Tank 2", rogue: 2, tank: 2, icon: "mdi:water"}
+      - {name: "Rogue 3 Tank 1", rogue: 3, tank: 1, icon: "mdi:water"}
+      - {name: "Rogue 3 Tank 2", rogue: 3, tank: 2, icon: "mdi:water"}
+      - {name: "Rogue 4 Tank 1", rogue: 4, tank: 1, icon: "mdi:water"}
+      - {name: "Rogue 4 Tank 2", rogue: 4, tank: 2, icon: "mdi:water"}
+
+text:
+  # Set by a van template on the page: the outputs "All Lights" switches, as "48.16 48.17 ...",
+  # and the name of the template in use.
+  - {platform: template, name: "All Lights Group", id: all_lights_group, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Van Template", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 64, entity_category: config, disabled_by_default: true}
+
+text_sensor:
+  # Which output (Rogue.channel) each slot is, so the page can use the names set in RedVision.
+  - platform: template
+    name: "Channel Map"
+    entity_category: diagnostic
+    disabled_by_default: true   # for the page; too long for Home Assistant
+    update_interval: 60s
+    lambda: return id(redarc_hub).channel_map();
+
+switch:
+  # Switches the outputs in "All Lights Group" together, like the display's own button. Shows on
+  # while any of them is on. Does nothing until a template (or the page) sets the group.
+  - platform: template
+    name: "All Lights"
+    icon: "mdi:lightbulb-group"
+    lambda: return id(redarc_hub).group_on(id(all_lights_group).state);
+    turn_on_action:
+      - lambda: id(redarc_hub).group_set(id(all_lights_group).state, true);
+    turn_off_action:
+      - lambda: id(redarc_hub).group_set(id(all_lights_group).state, false);
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 1", slot: {rogue: 1, output: 1}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 2", slot: {rogue: 1, output: 2}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 3", slot: {rogue: 1, output: 3}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 4", slot: {rogue: 1, output: 4}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 5", slot: {rogue: 1, output: 5}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 6", slot: {rogue: 1, output: 6}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 7", slot: {rogue: 1, output: 7}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 8", slot: {rogue: 1, output: 8}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 9", slot: {rogue: 1, output: 9}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 10", slot: {rogue: 1, output: 10}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 1", slot: {rogue: 2, output: 1}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 2", slot: {rogue: 2, output: 2}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 3", slot: {rogue: 2, output: 3}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 4", slot: {rogue: 2, output: 4}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 5", slot: {rogue: 2, output: 5}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 6", slot: {rogue: 2, output: 6}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 7", slot: {rogue: 2, output: 7}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 8", slot: {rogue: 2, output: 8}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 9", slot: {rogue: 2, output: 9}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 10", slot: {rogue: 2, output: 10}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 1", slot: {rogue: 3, output: 1}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 2", slot: {rogue: 3, output: 2}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 3", slot: {rogue: 3, output: 3}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 4", slot: {rogue: 3, output: 4}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 5", slot: {rogue: 3, output: 5}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 6", slot: {rogue: 3, output: 6}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 7", slot: {rogue: 3, output: 7}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 8", slot: {rogue: 3, output: 8}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 9", slot: {rogue: 3, output: 9}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 10", slot: {rogue: 3, output: 10}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 1", slot: {rogue: 4, output: 1}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 2", slot: {rogue: 4, output: 2}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 3", slot: {rogue: 4, output: 3}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 4", slot: {rogue: 4, output: 4}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 5", slot: {rogue: 4, output: 5}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 6", slot: {rogue: 4, output: 6}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 7", slot: {rogue: 4, output: 7}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 8", slot: {rogue: 4, output: 8}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 9", slot: {rogue: 4, output: 9}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 10", slot: {rogue: 4, output: 10}, restore_mode: DISABLED}

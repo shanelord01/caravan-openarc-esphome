@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "templates": [
+    { "id": "zone-rv", "name": "Zone RV", "file": "zone-rv.json" }
+  ]
+}

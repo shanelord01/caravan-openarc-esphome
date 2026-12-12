@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "zone-rv",
+  "name": "Zone RV",
+  "about": "Zone RV vans with RedVision: Peregrine, Sojourn and the rest of the range. Three TVMS Rogues: inside lights, outside and devices, pumps and power.",
+  "match": ["48.15", "48.16", "48.17", "48.18", "48.19", "49.13", "50.14", "50.17", "50.21"],
+  "outputs": {
+    "50.13": { "hidden": true, "option": true }
+  },
+  "groups": {
+    "All Lights": ["48.16", "48.17", "48.18", "48.19"]
+  }
+}

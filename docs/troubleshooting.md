@@ -18,13 +18,21 @@ The Atom talks to the RedVision display over Bluetooth, and the display can only
 
 ## A switch does nothing
 
-Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The Atom can't override that. These are marked **Fixed** in Settings, Switches, and hidden by default.
+Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The Atom can't override that, so it leaves them out.
 
 Some switches are only fitted to some vans, like the fresh water pump. They are marked **Option** and hidden by default. Show them in Settings, Switches if your van has one.
 
 ## A switch has the wrong name
 
-Names come from your RedVision setup. Rename any switch in Settings, **Switches**. To read the names from RedVision again, use **Run setup again**.
+Names come from your RedVision setup, or from the template you chose. Rename any switch in Settings, **Switches**. To read the names from RedVision again, tap **Read names from RedVision** on that page.
+
+## A switch or tank is missing
+
+The Atom finds them by reading RedVision. It counts an output as a switch when RedVision gives it a name of its own, so an output still called something like "Dimmable Output 7" is left out. Give it a name in RedVision, then tap **Read names from RedVision** in Settings, **Switches**. The Atom saves what it finds and restarts, and the switch appears a minute later.
+
+## All Lights does nothing
+
+All Lights switches the lights your template lists. Choose a template in Settings, **Switches**, or choose **No template**, which picks the inside lights by their names.
 
 ## Forgot the password
 

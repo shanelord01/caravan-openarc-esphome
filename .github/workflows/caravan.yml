@@ -1,9 +1,12 @@
-# Builds the caravan firmware for both boards and publishes the web installer and updates.
+# Builds the caravan firmware for both boards and publishes the web installer, updates and van
+# templates.
 #
-# Release: push a tag like v1.00.00 (major, two-digit minor, two-digit patch). The firmware, its two manifests (one per board, since
-# both are ESP32-S3) and the installer page go to GitHub Pages:
+# Release: push a tag like v1.00.00 (major, two-digit minor, two-digit patch). The firmware, its two
+# manifests (one per board, since both are ESP32-S3), the installer page and the van templates go
+# to GitHub Pages:
 #   https://<owner>.github.io/<repo>/                                 web installer
 #   https://<owner>.github.io/<repo>/atoms3-lite.json, atoms3r.json   install and update manifests
+#   https://<owner>.github.io/<repo>/templates/index.json             van templates, for the page
 # Units check the manifest for their board every 12 hours. The images are also attached to a
 # GitHub release.
 #
@@ -65,6 +68,20 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Templates into the page
+        # The page carries the templates of this release, so they work without internet.
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          ts = [json.load(open(f)) for f in sorted(glob.glob("templates/*.json")) if not f.endswith("index.json")]
+          p = "web/caravan_ui.js"
+          s = open(p).read()
+          old = "var BUILTIN = [];"
+          assert s.count(old) == 1, "BUILTIN marker missing"
+          open(p, "w").write(s.replace(old, "var BUILTIN = " + json.dumps(ts, separators=(",", ":")) + ";"))
+          print(f"{len(ts)} templates in the page")
+          PY
+
       - name: Compile
         run: |
           set -o pipefail
@@ -85,6 +102,7 @@ jobs:
           mkdir -p site
           cp -R installer/. site/
           mkdir -p site/img && cp docs/images/wizard.png site/img/
+          cp -R templates site/templates
           python3 - "${{ steps.v.outputs.version }}" <<'PY'
           import hashlib, json, os, shutil, sys
           v = sys.argv[1]

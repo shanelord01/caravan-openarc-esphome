@@ -4,7 +4,7 @@ See your caravan's battery and water tanks on your phone, and switch the lights 
 
 It runs on a small M5Stack Atom that plugs into USB power near your REDARC RedVision display and talks to it over Bluetooth. Nothing is wired into the caravan, and nothing on the REDARC system is changed.
 
-Made for Zone RV caravans with a REDARC RedVision display and Manager (Alpha100, BSEN500 and TVMS Rogues). Other vans with RedVision may work, but their switches will be on different outputs.
+Works with caravans that have a REDARC RedVision display and Manager with TVMS Rogues. The Atom reads your switches and tanks from RedVision itself, so it isn't tied to one brand. A [template](templates) for your brand or model fills in names, icons and the All Lights switch. Zone RV has one so far, and you can save your own setup as a template to share.
 
 > This is a community project. It is not made, supported or endorsed by REDARC or Zone RV. Use it at your own risk. It does not replace the RedVision display or app, and it does not change how your system is set up.
 
@@ -55,7 +55,8 @@ Versions are numbered like `1.00.00`: the last two digits go up for fixes, the m
 
 ## For developers
 
-- Firmware: [`firmware/`](firmware) (shared config in `caravan-common.yaml`, one file per board).
+- Firmware: [`firmware/`](firmware) (shared config in `caravan-common.yaml`, switches and tanks in `caravan-switches.yaml`, one file per board).
+- Van templates: [`templates/`](templates), with the format and how to add a van.
 - Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in page and backup codes).
 - Page: [`web/caravan_ui.js`](web/caravan_ui.js), served by ESPHome's web server.
 - Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds both boards, publishes the web installer and update files to GitHub Pages, and makes a GitHub release.

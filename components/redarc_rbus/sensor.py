@@ -25,6 +25,7 @@ CONF_LOAD_DISCONNECT_NODE = "load_disconnect_node"
 CONF_BATTERY_POWER = "battery_power"
 CONF_SOLAR_POWER = "solar_power"
 CONF_ANALOG_CHANNELS = "analog_channels"
+CONF_TANK_SLOTS = "tank_slots"
 CONF_CHANNEL = "channel"
 CONF_DISCONNECTS = "disconnects"
 CONF_PAIRING_REQUESTS = "pairing_requests"
@@ -133,6 +134,19 @@ CONFIG_SCHEMA = (
                     }
                 )
             ),
+            # Tank inputs not tied to a channel when built: sensor input `tank` (1 or 2) of the Nth
+            # Rogue in address order, bound at boot from the saved RedVision layout (see the
+            # switch `slot` option). Hidden while that input is not in use.
+            cv.Optional(CONF_TANK_SLOTS): cv.ensure_list(
+                sensor.sensor_schema(
+                    unit_of_measurement="%", accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
+                ).extend(
+                    {
+                        cv.Required("rogue"): cv.int_range(min=1, max=4),
+                        cv.Required("tank"): cv.int_range(min=1, max=2),
+                    }
+                )
+            ),
             # Minutes to full (+) / flat (-). Unknown when full or beyond 28 days, like the app
             # (the battery monitor caps it at ~35 days when the current is near zero).
             cv.Optional(CONF_TIME_REMAINING): sensor.sensor_schema(
@@ -221,6 +235,9 @@ async def to_code(config):
         sens = await sensor.new_sensor(conf)
         cg.add(var.add_sensor(sens, 130306, 0, 16, 0, 1.0, -1, conf[CONF_CHANNEL], 3, 2,
                               conf.get("node_address", -1)))
+    for conf in config.get(CONF_TANK_SLOTS, []):
+        sens = await sensor.new_sensor(conf)
+        cg.add(var.add_slot_tank(sens, conf["rogue"] - 1, conf["tank"] - 1))
     if CONF_BATTERY_POWER in config:
         sens = await sensor.new_sensor(config[CONF_BATTERY_POWER])
         cg.add(var.set_battery_power_sensor(sens))

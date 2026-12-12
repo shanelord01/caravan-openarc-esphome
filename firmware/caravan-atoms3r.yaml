@@ -1,7 +1,8 @@
 # Caravan firmware for the M5Stack AtomS3R (ESP32-S3-PICO-1-N8R8: 8 MB flash, 8 MB PSRAM).
 # Adds on-device Tailscale (caravan-tailscale.yaml): the unit joins your tailnet itself.
 #
-# Built by .github/workflows/caravan.yml. Everything except the board is in caravan-common.yaml.
+# Built by .github/workflows/caravan.yml. Everything except the board is in caravan-common.yaml
+# and the layout file.
 # Build locally: esphome -s components_source ../components compile firmware/caravan-atoms3r.yaml
 
 substitutions:
@@ -14,6 +15,7 @@ substitutions:
 
 packages:
   common: !include caravan-common.yaml
+  switches: !include caravan-switches.yaml
   tailscale: !include caravan-tailscale.yaml
 
 esp32:

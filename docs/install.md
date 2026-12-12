@@ -57,7 +57,7 @@ A short setup opens by itself:
 1. **Welcome.**
 2. **Find your display.** The Atom looks for RedVision displays nearby. Tap yours.
 3. **Pair.** On the RedVision display, open **Settings**, then **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
-4. **Your switches.** The Atom reads the names you set in RedVision. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are hidden for you.
+4. **Your switches.** The Atom reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the Atom can't switch them.
 5. **Connection.** Choose how the Atom shares the display with the RedVision phone app. **Check periodically** suits most people.
 6. **Password.** Choose a password for the page and save your backup codes. See [Password and backup codes](sign-in.md).
 7. **All done.**

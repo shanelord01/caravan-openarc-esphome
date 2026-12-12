@@ -13,6 +13,9 @@ CONF_ON_FRAME = "on_frame"
 CONF_OFF_FRAME = "off_frame"
 CONF_CHANNEL = "channel"
 CONF_NODE_ADDRESS = "node_address"
+CONF_SLOT = "slot"
+CONF_ROGUE = "rogue"
+CONF_OUTPUT = "output"
 
 RedarcRbusSwitch = redarc_rbus_ns.class_(
     "RedarcRbusSwitch", switch.Switch, cg.Component
@@ -33,10 +36,13 @@ def _hex_frame(value):
 
 def _one_mode(config):
     frames = CONF_ON_FRAME in config or CONF_OFF_FRAME in config
-    if CONF_CHANNEL in config and frames:
-        raise cv.Invalid("use either channel or on_frame/off_frame, not both")
-    if CONF_CHANNEL not in config and not (CONF_ON_FRAME in config and CONF_OFF_FRAME in config):
-        raise cv.Invalid("set channel (recommended) or both on_frame and off_frame")
+    modes = (CONF_CHANNEL in config) + frames + (CONF_SLOT in config)
+    if modes > 1:
+        raise cv.Invalid("use one of channel, slot or on_frame/off_frame")
+    if modes == 0 or (frames and not (CONF_ON_FRAME in config and CONF_OFF_FRAME in config)):
+        raise cv.Invalid("set channel (recommended), slot, or both on_frame and off_frame")
+    if CONF_SLOT in config and CONF_NODE_ADDRESS in config:
+        raise cv.Invalid("a slot learns its node address from the RedVision layout")
     return config
 
 
@@ -50,6 +56,14 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_CHANNEL): cv.int_range(min=1, max=250),
             # R-Bus address of the node that owns the channel; learned automatically.
             cv.Optional(CONF_NODE_ADDRESS): cv.hex_int_range(min=0, max=0xFD),
+            # Output N of the Nth Rogue (in address order), bound at boot from the RedVision
+            # layout the unit reads and saves. Hidden while that output is not in use.
+            cv.Optional(CONF_SLOT): cv.Schema(
+                {
+                    cv.Required(CONF_ROGUE): cv.int_range(min=1, max=4),
+                    cv.Required(CONF_OUTPUT): cv.int_range(min=1, max=10),
+                }
+            ),
             cv.Optional(CONF_ON_FRAME): _hex_frame,
             cv.Optional(CONF_OFF_FRAME): _hex_frame,
         }
@@ -73,6 +87,9 @@ async def to_code(config):
             source = config[CONF_NODE_ADDRESS]
         # Read-back: Digital IO Status (130304), 7 one-byte slots, state in bits 0-1.
         cg.add(parent.add_listener(var, 130304, 0, 2, config[CONF_CHANNEL], 7, 1, source))
+    elif CONF_SLOT in config:
+        slot = config[CONF_SLOT]
+        cg.add(parent.add_slot_switch(var, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1))
     else:
         cg.add(var.set_on_frame(config[CONF_ON_FRAME]))
         cg.add(var.set_off_frame(config[CONF_OFF_FRAME]))

@@ -10,6 +10,9 @@
  *   - "Page Layout 1".."4" (text) keep the owner's own name, icon and show/hide choice for each
  *     switch, "Page Title" (text) the title, "Page Theme" and "Page Mode" (selects) the colours.
  *     They live on the unit, so every phone shows the same page.
+ *   - A van template (templates/ in the project) fills in the page layout and "All Lights Group"
+ *     for one brand or model. Templates come with the page, from the project's website, or from
+ *     a file, and the owner's own setup can be saved as one.
  *   - switches matching CONFIRM_OFF ask before turning off.
  * Works without internet: no fonts, icons or scripts come from anywhere else.
  * Icons: Material Design Icons by Pictogrammers (Apache-2.0). */
@@ -123,7 +126,7 @@
     for (var i = 1; i <= 4; i++) { var t = find(new RegExp('^page layout ' + i + '$', 'i'), 'text'); if (t && t.state) all += (all ? '|' : '') + t.state; }
     all.split('|').forEach(function (e) {
       var f = e.split('~');
-      if (f.length >= 4 && f[0]) o[f[0]] = { n: f[1], i: f[2], s: f[3] === '0' ? false : f[3] === '1' ? true : undefined };
+      if (f.length >= 4 && f[0]) o[f[0]] = { n: f[1], i: f[2], s: f[3] === '0' ? false : f[3] === '1' ? true : undefined, o: f[4] === 'o' };
     });
     return o;
   }
@@ -132,7 +135,7 @@
     var key = map[n] || '', l = lay[key] || {}, rv = lab[key];
     var auto = rv && !GENERIC.test(rv) ? rv : n;
     var name = l.n || auto;
-    var fx = !!(key && fixedNow[key]), opt = !!(key && optionalNow[key]);
+    var fx = !!(key && fixedNow[key]), opt = !!(key && (optionalNow[key] || l.o));
     return { key: key, cfg: n, auto: auto, name: name, icon: l.i || guess(name), fixed: fx, optional: opt,
       shown: l.s !== undefined ? l.s : !(fx || opt) };
   }
@@ -160,11 +163,153 @@
     // A pump output RedVision names after its tank ("Water Tank 1") reads as "Water Tank 1 Pump".
     var tanks = {};
     for (var k in ents) { var e = ents[k]; if (e.domain === 'sensor' && e.uom === '%' && map[e.name]) tanks[(lab[map[e.name]] || e.name).toLowerCase()] = 1; }
+    var grp = groupKeys();
     return order.map(function (n) {
       var x = look(n, map, lab, lay);
+      if (/^all lights$/i.test(n) && !x.key && find(/^all lights group$/i, 'text') && !grp.length) x.shown = false;
       if (tanks[x.auto.toLowerCase()]) { if (x.name === x.auto) x.name += ' Pump'; x.auto += ' Pump'; if (x.icon === guess(x.auto.replace(/ Pump$/, ''))) x.icon = 'pump'; }
       return x;
     });
+  }
+
+  /* -------------------------------------------------------- van templates */
+  // Templates that come with the page (filled in from templates/ by the release build), and the
+  // project's list online, which may be newer. A template only changes the page layout and the
+  // All Lights group: the unit finds the switches and tanks itself.
+  var BUILTIN = [];   // filled in from templates/ by the release build
+  var TEMPLATES_URL = 'https://shanelord01.github.io/caravan-redvision-esphome/templates/';
+  var tpls = null, tplsOnline = false, tplsLoading = false, tplMsg = '';
+  function groupKeys() {
+    var g = find(/^all lights group$/i, 'text');
+    return g && g.state ? String(g.state).split(/[\s,;]+/).filter(function (k) { return /^\d+\.\d+$/.test(k); }) : [];
+  }
+  function vanKeys() {                                    // outputs this van has, as "48.15"
+    var m = chanMap(), o = {};
+    for (var k in m) o[m[k]] = true;
+    return o;
+  }
+  function okTemplate(t) { return t && t.format === 1 && typeof t.name === 'string' && t.name && (!t.outputs || typeof t.outputs === 'object'); }
+  function fits(t) {
+    var have = vanKeys(), m = t.match || [];
+    return m.length > 0 && m.every(function (k) { return have[k]; });
+  }
+  function loadTemplates() {
+    if (tplsLoading) return;
+    tplsLoading = true;
+    var byId = {};
+    BUILTIN.forEach(function (t) { if (okTemplate(t)) byId[t.id || t.name] = t; });
+    tpls = Object.keys(byId).map(function (k) { return byId[k]; });
+    fetch(TEMPLATES_URL + 'index.json', { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (ix) {
+        return Promise.all((ix.templates || []).map(function (e) {
+          return fetch(TEMPLATES_URL + encodeURIComponent(e.file), { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return null; });
+        }));
+      })
+      .then(function (list) {
+        list.forEach(function (t) { if (okTemplate(t)) byId[t.id || t.name] = t; });
+        tpls = Object.keys(byId).map(function (k) { return byId[k]; });
+        tplsOnline = true;
+      })
+      .catch(function () { tplsOnline = false; })
+      .then(function () { tplsLoading = false; schedule(); });
+  }
+  // Page layout entries ("48.15~name~icon~shown~option") into the four "Page Layout" texts.
+  function writeLayout(parts) {
+    var slots = ['', '', '', ''], si = 0;
+    for (var i = 0; i < parts.length; i++) {
+      while (si < 4 && (slots[si] ? bytes(slots[si]) + 1 : 0) + bytes(parts[i]) > 250) si++;
+      if (si >= 4) return Promise.reject(new Error('full'));
+      slots[si] += (slots[si] ? '|' : '') + parts[i];
+    }
+    var jobs = [];
+    for (var j = 1; j <= 4; j++) {
+      var t = find(new RegExp('^page layout ' + j + '$', 'i'), 'text');
+      if (t) jobs.push(post('text', t.name, 'set', '?value=' + encodeURIComponent(slots[j - 1])));
+    }
+    return jobs.length ? Promise.all(jobs) : Promise.reject(new Error('none'));
+  }
+  function setText(rx, v) {
+    var t = find(rx, 'text');
+    return t ? post('text', t.name, 'set', '?value=' + encodeURIComponent(v)) : Promise.resolve();
+  }
+  function clean(v, max) { return String(v || '').replace(/[~|]/g, '').trim().slice(0, max); }
+  function applyTemplate(t) {
+    var parts = [], outs = t.outputs || {};
+    Object.keys(outs).forEach(function (k) {
+      if (!/^\d+\.\d+$/.test(k)) return;
+      var o = outs[k] || {}, ic0 = P[o.icon] ? o.icon : '';
+      var sh = o.hidden === true ? (o.option ? '' : 0) : o.hidden === false ? 1 : '';
+      parts.push(k + '~' + clean(o.name, 24) + '~' + ic0 + '~' + sh + '~' + (o.option ? 'o' : ''));
+    });
+    var g = ((t.groups || {})['All Lights'] || []).filter(function (k) { return /^\d+\.\d+$/.test(k); }).join(' ');
+    return writeLayout(parts)
+      .then(function () { return setText(/^all lights group$/i, g.slice(0, 250)); })
+      .then(function () { return setText(/^van template$/i, clean(t.name, 60)); })
+      .then(function () { cust = null; say('Using the ' + t.name + ' template.'); },
+        function () { say('Could not save the template. Check the connection to the unit.'); });
+  }
+  // No template: names from RedVision, and All Lights takes the inside lights it can recognise.
+  function noTemplate() {
+    var lab = labels(), have = vanKeys(), g = [];
+    Object.keys(have).forEach(function (k) {
+      var n = lab[k] || '';
+      if (/light|lamp/i.test(n) && !/master|external|outside|spot|flood|awning|strip|tunnel|step/i.test(n)) g.push(k);
+    });
+    return setText(/^all lights group$/i, g.join(' '))
+      .then(function () { return setText(/^van template$/i, 'None'); })
+      .then(function () { say('Using the names from RedVision.'); });
+  }
+  function exportTemplate() {
+    var lay = layout(), lab = labels(), have = vanKeys(), outs = {}, names = {};
+    Object.keys(have).sort().forEach(function (k) {
+      var l = lay[k], o = {};
+      if (lab[k]) names[k] = lab[k];
+      if (!l) return;
+      if (l.n) o.name = l.n;
+      if (l.i) o.icon = l.i;
+      if (l.s === false || l.o && l.s !== true) o.hidden = true; else if (l.s === true) o.hidden = false;
+      if (l.o) o.option = true;
+      if (Object.keys(o).length) outs[k] = o;
+    });
+    var title = (find(/^page title$/i, 'text') || {}).state || 'My caravan';
+    var t = { format: 1, id: String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-caravan',
+      name: title, about: 'Brand, model and year of the van this came from.',
+      match: Object.keys(have).filter(function (k) { return !(lay[k] && lay[k].o); }).sort(),
+      outputs: outs, groups: { 'All Lights': groupKeys() }, redvision: names };
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(t, null, 2) + '\n'], { type: 'application/json' }));
+    a.download = t.id + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    say('Saved ' + t.id + '.json');
+  }
+  function importTemplate(file) {
+    var r = new FileReader();
+    r.onload = function () {
+      var t = null;
+      try { t = JSON.parse(r.result); } catch (e) {}
+      if (!okTemplate(t)) { say('That file is not a van template.'); return; }
+      applyTemplate(t);
+    };
+    r.readAsText(file);
+  }
+  // The template chooser, for the setup and the Switches page.
+  function tplBlock() {
+    if (!tpls) loadTemplates();
+    var cur = (find(/^van template$/i, 'text') || {}).state || '', list = (tpls || []).slice();
+    list.sort(function (a, b) { return (fits(b) ? 1 : 0) - (fits(a) ? 1 : 0) || a.name.localeCompare(b.name); });
+    var h = '<p class="lab">Template' + (cur ? ': <b>' + esc(cur) + '</b>' : '') + '</p>' +
+      '<p class="mut">A template sets the names, icons, hidden options and All Lights for a brand or model of caravan. It replaces names and icons changed on this page.</p>';
+    list.forEach(function (t, i) {
+      h += '<button class="opt' + (cur === t.name ? ' sel' : '') + '" data-act="tpluse" data-n="' + i + '"><b>' + esc(t.name) +
+        (fits(t) ? ' (matches your van)' : '') + '</b><span>' + esc(t.about || '') + '</span></button>';
+    });
+    h += '<button class="opt' + (cur === 'None' ? ' sel' : '') + '" data-act="tplnone"><b>No template</b><span>Use the names from RedVision.</span></button>';
+    if (tplsLoading) h += '<p class="mut wait">Looking for more templates online...</p>';
+    else if (!tplsOnline) h += '<p class="mut">The online list could not be reached, so only the templates that came with this version are shown.</p>';
+    h += '<div class="row"><label class="b">Load from a file<input type="file" accept=".json,application/json" data-act="tplfile" style="display:none"></label>' +
+      '<button class="b" data-act="tplsave">Save as a file</button></div>' +
+      '<p class="mut">Save as a file writes your setup as a template, to share with owners of the same van or add to the project.</p>';
+    return h;
   }
 
   /* -------------------------------------------------------------- theming */
@@ -429,7 +574,7 @@
       var cnt = names ? names.split('; ').filter(function (x) { return !GENERIC.test(x.split('=')[1] || '') && !/input|ignition|master|voltage|current|solenoid/i.test(x); }).length : 0;
       h += '<div class="hero">' + ic('list', 40) + '</div><h3>Your switches</h3>' +
         '<p>The unit reads the names you see on the display, so your lights and pumps show up here with the same names.</p>' +
-        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p><p class="mut">You can rename, re-icon or hide any of them later in Settings, Switches.</p>' :
+        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplBlock() + '<p class="mut">You can rename, re-icon or hide any of them later in Settings, Switches.</p>' :
           ok ? '<button class="b wide acc" data-act="readnames">Read names now</button><p class="mut">Takes about half a minute.</p>' :
             '<p class="mut">Waiting for the connection to the display...</p>');
     } else if (step === 4) {
@@ -491,7 +636,7 @@
       '<p class="mut">Switches only work while connected. Tap <b>Connect now</b> on the home page to connect straight away.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
       '<p class="mut">Names come from your RedVision setup. Rename, re-icon or hide any of them in Settings, Switches. ' +
-      'Circuits marked <b>Fixed</b> are held on or off by RedVision itself, so they start hidden. ' +
+      'Circuits RedVision holds on or off itself are left out, as switching them would do nothing. ' +
       'Circuits marked <b>Option</b> are only fitted to some vans.</p></section>';
     h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Password and backup codes</h3>' +
       '<p class="mut">If you forget the password, sign in with a backup code, then set a new password. ' +
@@ -608,7 +753,7 @@
     var h = '<header>' + back('settings') + '<div class="hd"><h1>Switches</h1></div>' +
       '<button class="b sm acc" data-act="custsave">Save</button></header><main>' +
       '<p class="mut">Names start as the ones set in your RedVision system. Change any of them here, pick an icon, or hide what you never use. ' +
-      'Home Assistant keeps its own names. Circuits marked Fixed are held on or off by your RedVision setup, so they start hidden.</p>';
+      'Home Assistant keeps its own names: the tag on each row is its name there.</p>';
     var keys = cust ? Object.keys(cust) : [];
     if (!keys.length) h += '<p class="mut">Waiting for the switch list from the unit...</p>';
     h += '<div class="glass list">';
@@ -618,13 +763,16 @@
         (c.tank ? '<span class="bub">' + ic(/grey|black/i.test(c.n + c.cfg) ? 'grey' : 'water', 20) + '</span>' :
           '<button class="bub pk" data-act="pick" data-n="' + esc(k) + '" aria-label="Choose icon">' + ic(c.i, 20) + '</button>') +
         '<input data-key="' + esc(k) + '" maxlength="24" value="' + esc(c.n) + '" placeholder="' + esc(c.auto) + '">' +
+        (/^rogue \d+ (output|tank) \d+$/i.test(c.cfg || '') ? '<span class="fx" title="Its name in Home Assistant: ' + esc(c.cfg) + '">' +
+          esc(c.cfg.replace(/^rogue (\d+) output (\d+)$/i, 'R$1 out $2').replace(/^rogue (\d+) tank (\d+)$/i, 'R$1 tank $2')) + '</span>' : '') +
         (c.optional && !c.fixed ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' : '') +
         (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
         '<button class="orb sm" data-act="vis" data-n="' + esc(k) + '" aria-label="' + (c.s ? 'Hide' : 'Show') + '">' + ic(c.s ? 'eye' : 'eyeoff', 18) + '</button></div>';
     });
     h += '</div><div class="row"><button class="b" data-act="custreset">Reset all</button>' +
       '<button class="b" data-act="readnames">Read names from RedVision</button></div>' +
-      '<p class="mut">Reading names pauses live readings for about half a minute.</p>';
+      '<p class="mut">Reading names pauses live readings for about half a minute.</p>' +
+      '<section class="glass card">' + tplBlock() + '</section>';
     if (pickFor && cust[pickFor]) {
       h += '<div class="scrim" data-act="pickclose"></div><div class="glass sheet"><p>Icon for ' + esc(cust[pickFor].n) + '</p><div class="icons">';
       PICK.forEach(function (n) {
@@ -635,27 +783,19 @@
     return h + '</main>';
   }
   function saveCust() {
-    var parts = [];
+    var parts = [], lay = layout();
     Object.keys(cust).forEach(function (k) {
       var c = cust[k], n = String(c.n || '').replace(/[~|]/g, '').trim();
       var nm = n && n !== c.auto ? n : '', icn = c.tank || c.i === c.ai ? '' : c.i;
+      var opt = !!(lay[k] && lay[k].o);      // marked as an option by a template
       var dflt = !(c.fixed || c.optional);   // always-on circuits and van options start hidden
-      if (nm || icn || c.s !== dflt) parts.push(k + '~' + nm + '~' + icn + '~' + (c.s === dflt ? '' : c.s ? 1 : 0));
+      if (nm || icn || c.s !== dflt || opt) parts.push(k + '~' + nm + '~' + icn + '~' + (c.s === dflt ? '' : c.s ? 1 : 0) + '~' + (opt ? 'o' : ''));
     });
-    var slots = ['', '', '', ''], si = 0;
-    for (var i = 0; i < parts.length; i++) {
-      while (si < 4 && (slots[si] ? bytes(slots[si]) + 1 : 0) + bytes(parts[i]) > 250) si++;
-      if (si >= 4) { say('Too many changes to save. Reset a few names and try again.'); return; }
-      slots[si] += (slots[si] ? '|' : '') + parts[i];
-    }
-    var jobs = [];
-    for (var j = 1; j <= 4; j++) {
-      var t = find(new RegExp('^page layout ' + j + '$', 'i'), 'text');
-      if (t) jobs.push(post('text', t.name, 'set', '?value=' + encodeURIComponent(slots[j - 1])));
-    }
-    if (!jobs.length) { say('This firmware has no place to keep page settings.'); return; }
-    Promise.all(jobs).then(function () { cust = null; say('Saved.'); view = 'settings'; location.hash = 'settings'; },
-      function () { say('Could not save. Check the connection to the unit.'); });
+    writeLayout(parts).then(function () { cust = null; say('Saved.'); view = 'settings'; location.hash = 'settings'; },
+      function (e) {
+        say(e && e.message === 'full' ? 'Too many changes to save. Reset a few names and try again.' :
+          e && e.message === 'none' ? 'This firmware has no place to keep page settings.' : 'Could not save. Check the connection to the unit.');
+      });
   }
 
   function wifiCard() {
@@ -744,6 +884,7 @@
     var b = ev.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT') return;
     var a = b.getAttribute('data-act'), n = b.getAttribute('data-n');
+    if (a === 'tplfile') return;   // the file picker opens; redrawing now would lose its answer
     if (a === 'view') { if (n !== 'customise') cust = null; view = n; location.hash = n === 'home' ? '' : n; window.scrollTo(0, 0); }
     else if (a === 'wifisave') saveWifi();
     else if (a === 'vpnsave') {
@@ -825,6 +966,13 @@
     else if (a === 'icon') { if (cust && pickFor) cust[pickFor].i = n; pickFor = null; }
     else if (a === 'vis') { if (cust && cust[n]) cust[n].s = !cust[n].s; }
     else if (a === 'custsave') saveCust();
+    else if (a === 'tpluse') {
+      var tl = (tpls || []).slice();
+      tl.sort(function (x, y) { return (fits(y) ? 1 : 0) - (fits(x) ? 1 : 0) || x.name.localeCompare(y.name); });
+      if (tl[+n]) applyTemplate(tl[+n]);
+    }
+    else if (a === 'tplnone') noTemplate();
+    else if (a === 'tplsave') exportTemplate();
     else if (a === 'custreset') { if (cust) Object.keys(cust).forEach(function (k) { var c = cust[k]; c.n = c.auto; c.i = c.ai || c.i; c.s = !(c.fixed || c.optional); }); say('Reset. Tap Save to keep it.'); }
     else if (a === 'readnames') {
       var rn = find(/read switch names/i, 'button');
@@ -837,6 +985,7 @@
     var t = ev.target;
     if (t.getAttribute('data-act') === 'sel')
       post('select', t.getAttribute('data-n'), 'set', '?option=' + encodeURIComponent(t.value));
+    if (t.getAttribute('data-act') === 'tplfile' && t.files && t.files[0]) { importTemplate(t.files[0]); t.value = ''; t.blur(); }
     if (t.tagName === 'SELECT') t.blur();
     root._last = ''; schedule();
   });

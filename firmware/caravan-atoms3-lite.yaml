@@ -2,7 +2,8 @@
 # Remote access: through Home Assistant or a router with Tailscale (see docs/remote-access.md).
 # On-device Tailscale needs PSRAM, so it is in the AtomS3R build only.
 #
-# Built by .github/workflows/caravan.yml. Everything except the board is in caravan-common.yaml.
+# Built by .github/workflows/caravan.yml. Everything except the board is in caravan-common.yaml
+# and the layout file.
 # Build locally: esphome -s components_source ../components compile firmware/caravan-atoms3-lite.yaml
 
 substitutions:
@@ -15,6 +16,7 @@ substitutions:
 
 packages:
   common: !include caravan-common.yaml
+  switches: !include caravan-switches.yaml
 
 esp32:
   board: m5stack-atoms3
