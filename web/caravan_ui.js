@@ -489,7 +489,8 @@
 
   function home() {
     var sw = allSwitches();
-    var h = header() + '<main>' + capsules(sw) + battery();
+    // Two groups, stacked on a phone and side by side on a tablet or computer.
+    var h = header() + '<main class="home">' + capsules(sw) + '<div class="hcol l">' + battery();
     if (live && !linkOk()) {
       var mode = find(/connection$/i, 'select');
       if (isOn(find(/^display busy$/i, 'binary_sensor')))
@@ -499,7 +500,7 @@
           mode && /periodic/i.test(mode.state) ? 'It checks every few minutes. Tap Connect now to switch straight away.' : 'Connecting...') +
         ' <button class="lnk" data-act="checknow">Connect now</button></div>';
     }
-    return h + sources() + tanks() + switches(sw) + '<p class="foot">Tap the gear to rename switches, change icons or colours. <button class="lnk" data-act="view" data-n="help">Help</button></p></main>';
+    return h + sources() + tanks() + '</div><div class="hcol r">' + switches(sw) + '</div><p class="foot">Tap the gear to rename switches, change icons or colours. <button class="lnk" data-act="view" data-n="help">Help</button></p></main>';
   }
 
   /* -------------------------------------------------------------- sign-in */
@@ -901,6 +902,7 @@
     if (view === 'home' && !wizAuto && live && needsSetup()) { wizAuto = true; view = 'setup'; step = 0; }
     var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'customise' ? custView() : home()) +
       (toast ? '<div class="toast">' + esc(toast) + '</div>' : '');
+    root.className = 'v-' + view;
     if (html === root._last) return;
     var y = window.scrollY, m = root.querySelector('main.logs'), top = m ? m.scrollTop : 0;
     root.innerHTML = html; root._last = html;
@@ -1130,6 +1132,30 @@
     '.fx{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--field);border:1px solid var(--edge);color:var(--mut);flex:none}' +
     '.nav{margin-top:16px}.b:disabled{opacity:.45}' +
     '.foot{text-align:center;color:var(--mut);font-size:12px;margin-top:26px}' +
+    // Tablets and computers. Short screens (a phone on its side) keep the phone layout.
+    // 700 px up (iPads in portrait): one wider column. 960 px up: battery and water beside the switches.
+    '@media(min-width:700px) and (min-height:480px){' +
+      '#app{padding:0 24px 32px;max-width:780px}#app.v-customise{max-width:720px}' +
+      '.grid,.hcol .grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}' +
+      '.sheet{top:50%;bottom:auto;max-width:520px;transform:translateY(-50%)}' +
+    '}' +
+    '@media(min-width:960px) and (min-height:480px){' +
+      '#app.v-home,#app.v-settings,#app.v-help,#app.v-logs{max-width:1060px}' +
+      '.home{display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);column-gap:24px;align-items:start}' +
+      '.home>.caps,.home>.foot{grid-column:1/-1}.hcol.r>h2:first-child{margin-top:4px}' +
+      '.v-settings main,.v-help main{columns:2;column-gap:18px}.v-settings main>*,.v-help main>*{break-inside:avoid}' +
+      '.v-settings main>.card,.v-help main>.card{display:inline-block;width:100%;margin:0 0 14px}' +
+    '}' +
+    '@media(min-width:1100px) and (min-height:480px){' +
+      'body{font-size:17px}h1{font-size:34px}' +
+      '#app.v-home{max-width:1320px}.home{grid-template-columns:minmax(340px,420px) minmax(0,1fr);column-gap:28px}' +
+      '.rw,.ring{width:140px;height:140px}.rl b{font-size:38px}.kv b{font-size:20px}' +
+      '.hcol .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.tile{min-height:120px}' +
+      '.lvl{height:100px;width:42px;border-radius:21px}' +
+    '}' +
+    // Mouse and keyboard
+    '@media(hover:hover) and (pointer:fine){.tile:hover{transform:translateY(-2px)}.b:hover,.opt:hover,.swatch:hover,.cap:hover{filter:brightness(1.04)}}' +
+    'button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}' +
     '.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(20,16,12,.88);color:#fff;padding:11px 18px;border-radius:16px;font-size:14px;z-index:9;max-width:90%}';
 
   function boot() {
