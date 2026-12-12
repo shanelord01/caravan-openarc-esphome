@@ -7,6 +7,7 @@
 #   https://<owner>.github.io/<repo>/                                 web installer
 #   https://<owner>.github.io/<repo>/atoms3-lite.json, atoms3r.json   install and update manifests
 #   https://<owner>.github.io/<repo>/templates/index.json             van templates, for the page
+#   https://<owner>.github.io/<repo>/demo/                            the page with a sample caravan
 # Units check the manifest for their board every 12 hours. The images are also attached to a
 # GitHub release.
 #
@@ -103,6 +104,8 @@ jobs:
           cp -R installer/. site/
           mkdir -p site/img && cp docs/images/wizard.png site/img/
           cp -R templates site/templates
+          # The demo runs this release's page (templates included) against a fake unit in the browser.
+          mkdir -p site/demo && cp web/demo/index.html web/demo/demo.js web/caravan_ui.js site/demo/
           python3 - "${{ steps.v.outputs.version }}" <<'PY'
           import hashlib, json, os, shutil, sys
           v = sys.argv[1]
@@ -131,7 +134,7 @@ jobs:
               }
               json.dump(manifest, open(f"site/{b}.json", "w"), indent=2)
           PY
-          sed -i "s/__VERSION__/${{ steps.v.outputs.version }}/" site/index.html
+          sed -i "s/__VERSION__/${{ steps.v.outputs.version }}/" site/index.html site/demo/demo.js
           ls -l site
 
       - uses: actions/upload-artifact@v4

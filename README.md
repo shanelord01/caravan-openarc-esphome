@@ -6,6 +6,8 @@ It runs on a small M5Stack Atom that plugs into USB power near your REDARC RedVi
 
 Works with caravans that have a REDARC RedVision display and Manager with TVMS Rogues. The Atom reads your switches and tanks from RedVision itself, so it isn't tied to one brand. A [template](templates) for your brand or model fills in names, icons and the All Lights switch. Zone RV has one so far, and you can save your own setup as a template to share.
 
+**[Try the demo](https://shanelord01.github.io/caravan-redvision-esphome/demo/)**: the full page with a sample caravan, running in your browser. Switch lights and pumps, change colours, apply a template or run the setup. Nothing is connected to a real van, and changes stay in your browser.
+
 > This is a community project. It is not made, supported or endorsed by REDARC or Zone RV. Use it at your own risk. It does not replace the RedVision display or app, and it does not change how your system is set up.
 
 <p align="center">
@@ -59,6 +61,7 @@ Versions are numbered like `1.00.00`: the last two digits go up for fixes, the m
 - Van templates: [`templates/`](templates), with the format and how to add a van.
 - Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in page and backup codes).
 - Page: [`web/caravan_ui.js`](web/caravan_ui.js), served by ESPHome's web server.
+- Demo: [`web/demo/demo.js`](web/demo/demo.js) stands in for the unit, so the page runs in a browser with a sample caravan. Each release publishes it at `/demo/` with that release's page.
 - Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds both boards, publishes the web installer and update files to GitHub Pages, and makes a GitHub release.
 - The protocol notes and original component documentation are in [docs/upstream-readme.md](docs/upstream-readme.md).
 

@@ -1,0 +1,310 @@
+/* Demo unit: stands in for the Atom so the caravan page runs on GitHub Pages with nothing real
+ * behind it. It answers the page's /events stream and its REST and sign-in requests from a
+ * sample Zone RV, and runs a small simulation: solar charging, loads that follow the switches,
+ * and pumps that empty their tanks. Changes are kept in this browser only (localStorage).
+ * Load it before caravan_ui.js. */
+(function () {
+  'use strict';
+  var KEY = 'cvDemo1';
+  var VERSION = '__VERSION__';   // the release build puts the version here
+  if (VERSION.indexOf('__') === 0) VERSION = 'dev';
+
+  // A Zone RV as RedVision names it: channel key (node.channel) and name.
+  var NAMES = [
+    ['48.15', 'Ceiling Lights Master'], ['48.16', 'Bed Light'], ['48.17', 'Kitchen Light'],
+    ['48.18', 'Lounge Light'], ['48.19', 'Toilet Light'], ['49.13', 'External Lights'],
+    ['49.17', 'GPS'], ['49.19', 'Apple TV'], ['49.9', 'Water Tank 3'], ['49.10', 'Grey Water'],
+    ['50.13', 'Fresh Water Pump'], ['50.14', 'Water Tank 1'], ['50.15', 'Water Tank 2'],
+    ['50.16', 'Water Tank 3'], ['50.17', 'Fridge'], ['50.19', 'Starlink'], ['50.21', 'Inverter'],
+    ['50.9', 'Water Tank 1'], ['50.10', 'Water Tank 2']
+  ];
+  // Home Assistant slot name for each channel, as the firmware binds them.
+  function slotName(key) {
+    var p = key.split('.'), r = { 48: 1, 49: 2, 50: 3 }[p[0]], ch = +p[1];
+    return ch <= 10 ? 'Rogue ' + r + ' Tank ' + (ch - 8) : 'Rogue ' + r + ' Output ' + (ch - 11);
+  }
+  // Current each output draws when on (A), and which tank a pump empties.
+  var AMPS = { '48.15': 0.2, '48.16': 0.4, '48.17': 0.5, '48.18': 0.5, '48.19': 0.3, '49.13': 1.8,
+    '49.17': 0.1, '49.19': 0.7, '50.13': 4, '50.14': 4, '50.15': 4, '50.16': 4, '50.17': 0, '50.19': 3.6, '50.21': 1.4 };
+  var PUMPS = { '50.13': '50.9', '50.14': '50.9', '50.15': '50.10', '50.16': '49.9' };
+  var START_ON = { '49.17': 1, '50.17': 1, '50.19': 1 };
+  var START_TANK = { '50.9': 72, '50.10': 45, '49.9': 18, '49.10': 31 };
+
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { saved = {}; }
+  saved.sw = saved.sw || {}; saved.txt = saved.txt || {}; saved.sel = saved.sel || {}; saved.num = saved.num || {};
+  function persist() { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} }
+
+  /* ------------------------------------------------------------ entities */
+  var E = {}, order = [];
+  function add(dom, name, state, extra) {
+    var id = dom + '/' + name;
+    E[id] = { dom: dom, name: name, v: state, x: extra || {} };
+    order.push(id);
+  }
+  var switchKeys = [], tankKeys = [], label = {};
+  NAMES.forEach(function (n) {
+    label[n[0]] = n[1];
+    (+n[0].split('.')[1] <= 10 ? tankKeys : switchKeys).push(n[0]);
+  });
+  var sim = { soc: 86, tank: {}, fridge: 0, t: 0 };
+  tankKeys.forEach(function (k) { sim.tank[k] = saved.tank && saved.tank[k] !== undefined ? saved.tank[k] : START_TANK[k]; });
+
+  var SENS = [
+    ['Battery State of Charge', '%', 0], ['Battery Voltage', 'V', 2], ['Battery Current', 'A', 1],
+    ['Battery Power', 'W', 0], ['Battery Temperature', '°C', 1], ['Load Current', 'A', 1],
+    ['Solar Power', 'W', 0], ['Solar Voltage', 'V', 1], ['Solar Current', 'A', 1], ['Solar Energy Today', 'Wh', 0],
+    ['Car Input Voltage', 'V', 1], ['Car Input Current', 'A', 1], ['Mains Input Voltage', 'V', 0],
+    ['Mains Input Current', 'A', 1], ['Charger Output Current', 'A', 1], ['Display Last Heard', 's', 0],
+    ['Free Memory', 'B', 0], ['Largest Free Block', 'B', 0], ['Wi-Fi Signal', 'dBm', 0],
+    ['Bluetooth Signal', 'dBm', 0], ['Bluetooth Disconnects', '', 0]
+  ];
+  SENS.forEach(function (s) { add('sensor', s[0], 0, { uom: s[1], dp: s[2] }); });
+  tankKeys.forEach(function (k) { add('sensor', slotName(k), sim.tank[k], { uom: '%', dp: 0 }); });
+  ['Mains Connected', 'Car Charging', 'Solar Charging', 'Display Busy', 'Pairing Required', 'Fault Active']
+    .forEach(function (n) { add('binary_sensor', n, n === 'Solar Charging'); });
+  add('text_sensor', 'Display Found', 'RedVision display');
+  add('text_sensor', 'Bluetooth Link Status', 'Streaming');
+  add('text_sensor', 'Bluetooth Last Disconnect', 'never');
+  add('text_sensor', 'Active Faults', 'None');
+  add('text_sensor', 'Charging Stage', 'Bulk');
+  add('text_sensor', 'Switch Names', NAMES.map(function (n) { return n[0] + '=' + n[1]; }).join('; '));
+  add('text_sensor', 'Fixed Channels', '');
+  add('text_sensor', 'Channel Map', NAMES.map(function (n) { return slotName(n[0]) + '=' + n[0]; }).join(';'));
+  switchKeys.forEach(function (k) {
+    add('switch', slotName(k), saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
+  });
+  add('switch', 'All Lights', false);
+  ['Read Switch Names', 'Pair Now', 'Check Now', 'Check for Update', 'Restart', 'Save Wi-Fi Networks']
+    .forEach(function (n) { add('button', n, ''); });
+  var SELECTS = {
+    'Page Theme': [['Spring', 'Summer', 'Autumn', 'Winter'], 'Summer'],
+    'Page Mode': [['System', 'Light', 'Dark'], 'System'],
+    'Display Connection': [['Stay connected', 'Check periodically', 'Off (phone app)'], 'Stay connected']
+  };
+  Object.keys(SELECTS).forEach(function (n) { add('select', n, saved.sel[n] || SELECTS[n][1]); });
+  add('number', 'Pairing Code', 0, { uom: '' });
+  add('number', 'Check Every', saved.num['Check Every'] !== undefined ? saved.num['Check Every'] : 5, { uom: 'min' });
+  var TEXTS = {
+    'Display MAC': 'D4:CA:6E:00:00:01', 'Page Title': 'Demo caravan',
+    'Page Layout 1': '50.13~~~~o', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
+    'Wi-Fi 1 Name': 'Van Wi-Fi', 'Wi-Fi 1 Password': '', 'Wi-Fi 2 Name': '', 'Wi-Fi 2 Password': '',
+    'Wi-Fi 3 Name': '', 'Wi-Fi 3 Password': '',
+    'All Lights Group': '48.16 48.17 48.18 48.19', 'Van Template': 'Zone RV'
+  };
+  Object.keys(TEXTS).forEach(function (n) { add('text', n, saved.txt[n] !== undefined ? saved.txt[n] : TEXTS[n]); });
+  add('update', 'Firmware', 'NO UPDATE');
+
+  function keyOf(name) {
+    for (var i = 0; i < NAMES.length; i++) if (slotName(NAMES[i][0]) === name) return NAMES[i][0];
+    return null;
+  }
+  function on(key) { var e = E['switch/' + slotName(key)]; return !!(e && e.v); }
+
+  /* -------------------------------------------------------- event stream */
+  var streams = [];
+  function msg(id) {
+    var e = E[id], d = { id: id.replace('/', '-').toLowerCase().replace(/[^a-z0-9-]+/g, '_'), name_id: id, name: e.name };
+    if (e.dom === 'sensor' || e.dom === 'number') {
+      d.value = e.v; d.state = (typeof e.v === 'number' ? e.v.toFixed(e.x.dp || 0) : e.v) + (e.x.uom ? ' ' + e.x.uom : '');
+      if (e.x.uom) d.uom = e.x.uom;
+    } else if (e.dom === 'binary_sensor' || e.dom === 'switch') {
+      d.value = !!e.v; d.state = e.v ? 'ON' : 'OFF';
+    } else if (e.dom === 'update') {
+      d.state = e.v; d.value = VERSION; d.current_version = VERSION; d.summary = 'Caravan RedVision ' + VERSION;
+      d.release_url = 'https://github.com/shanelord01/caravan-redvision-esphome/releases';
+    } else { d.state = String(e.v); d.value = String(e.v); }
+    return JSON.stringify(d);
+  }
+  function emit(type, data) {
+    streams.forEach(function (s) {
+      if (s.closed) return;
+      (s.h[type] || []).forEach(function (fn) { try { fn({ data: data }); } catch (err) {} });
+    });
+  }
+  function push(id) { emit('state', msg(id)); }
+  function pushAll() { order.forEach(push); }
+  function set(id, v) { if (!E[id]) return; if (E[id].v !== v) { E[id].v = v; push(id); } }
+
+  function FakeSource(url) {
+    this.url = url; this.h = {}; this.readyState = 0; this.closed = false;
+    var me = this;
+    streams.push(me);
+    setTimeout(function () {
+      me.readyState = 1;
+      (me.h.open || []).forEach(function (fn) { fn({}); });
+      order.forEach(function (id) { (me.h.state || []).forEach(function (fn) { fn({ data: msg(id) }); }); });
+    }, 250);
+  }
+  FakeSource.prototype.addEventListener = function (t, fn) { (this.h[t] = this.h[t] || []).push(fn); };
+  FakeSource.prototype.removeEventListener = function (t, fn) {
+    this.h[t] = (this.h[t] || []).filter(function (f) { return f !== fn; });
+  };
+  FakeSource.prototype.close = function () { this.closed = true; this.readyState = 2; };
+  var RealSource = window.EventSource;
+  window.EventSource = function (url, opts) {
+    return /^\/?events$/.test(String(url).replace(location.origin, '')) ? new FakeSource(url) : new RealSource(url, opts);
+  };
+
+  /* ---------------------------------------------------------------- logs */
+  function stamp() {
+    var d = new Date();
+    return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return (n < 10 ? '0' : '') + n; }).join(':');
+  }
+  function log(level, tag, text) { emit('log', '[' + stamp() + '][' + level + '][' + tag + ']: ' + text); }
+
+  /* ----------------------------------------------------------- simulation */
+  function tick() {
+    sim.t += 1;
+    var solar = Math.max(0, 260 + 60 * Math.sin(sim.t / 40) + (Math.random() * 30 - 15));
+    sim.fridge = sim.t % 30 < 12 ? 4.5 : 0;   // the compressor cycles
+    var load = 0.5;
+    switchKeys.forEach(function (k) { if (on(k)) load += k === '50.17' ? sim.fridge : AMPS[k] || 0.2; });
+    var charger = sim.soc >= 99.5 ? Math.min(load, solar / 13.6) : solar / 13.6;
+    var batt = charger - load;
+    sim.soc = Math.max(5, Math.min(100, sim.soc + batt * (1 / 60) / 200 * 100));   // 2 s here is a minute there
+    var volts = 12.6 + sim.soc * 0.0075 + batt * 0.012;
+    Object.keys(PUMPS).forEach(function (k) {
+      if (!on(k)) return;
+      var t = PUMPS[k];
+      sim.tank[t] = Math.max(0, sim.tank[t] - 1);
+      sim.tank['49.10'] = Math.min(100, sim.tank['49.10'] + 0.5);
+      if (sim.tank[t] === 0) { set('switch/' + slotName(k), false); log('W', 'demo', label[t] + ' is empty, pump off'); }
+    });
+    saved.tank = sim.tank; persist();
+    var r = function (v, d) { var m = Math.pow(10, d); return Math.round(v * m) / m; };
+    set('sensor/Battery State of Charge', r(sim.soc, 1));
+    set('sensor/Battery Voltage', r(volts, 2));
+    set('sensor/Battery Current', r(batt, 1));
+    set('sensor/Battery Power', r(batt * volts, 0));
+    set('sensor/Battery Temperature', r(23.5 + Math.sin(sim.t / 90), 1));
+    set('sensor/Load Current', r(load, 1));
+    set('sensor/Solar Power', r(solar, 0));
+    set('sensor/Solar Voltage', r(37.8 + Math.random(), 1));
+    set('sensor/Solar Current', r(solar / 38, 1));
+    set('sensor/Solar Energy Today', r(1840 + sim.t * solar / 1800, 0));
+    set('sensor/Charger Output Current', r(charger, 1));
+    set('sensor/Display Last Heard', r(Math.random() * 2, 0));
+    set('sensor/Free Memory', 120000 + Math.round(Math.random() * 6000));
+    set('sensor/Largest Free Block', 77824);
+    set('sensor/Wi-Fi Signal', -54 - Math.round(Math.random() * 4));
+    set('sensor/Bluetooth Signal', -60 - Math.round(Math.random() * 5));
+    set('text_sensor/Charging Stage', sim.soc >= 99.5 ? 'Float' : batt > 0 ? 'Bulk' : 'Not Charging');
+    tankKeys.forEach(function (k) { set('sensor/' + slotName(k), Math.round(sim.tank[k])); });
+    if (sim.t % 5 === 0) log('D', 'redarc_rbus', 'Battery ' + sim.soc.toFixed(1) + '% ' + volts.toFixed(2) + ' V, ' + batt.toFixed(1) + ' A');
+    if (sim.t % 5 === 0) emit('ping', '');
+  }
+
+  /* ------------------------------------------------------------- requests */
+  var lightsT = [];
+  function groupKeys() { return String(E['text/All Lights Group'].v || '').split(/\s+/).filter(function (k) { return label[k]; }); }
+  function setAllLights(v) {
+    lightsT.forEach(clearTimeout); lightsT = [];
+    groupKeys().forEach(function (k, i) {
+      lightsT.push(setTimeout(function () { setSwitch(slotName(k), v); }, i * 150));
+    });
+  }
+  function setSwitch(name, v) {
+    if (name === 'All Lights') { setAllLights(v); return; }
+    set('switch/' + name, v);
+    saved.sw[name] = v; persist();
+    var k = keyOf(name);
+    if (k) log('I', 'redarc_rbus', (label[k] || name) + ' ' + (v ? 'on' : 'off'));
+    var g = groupKeys();
+    set('switch/All Lights', g.length > 0 && g.some(on));
+  }
+  function press(name) {
+    log('I', 'button', name + ' pressed');
+    if (name === 'Read Switch Names') {
+      log('I', 'redarc_rbus', 'Reading channel labels from 3 Rogues');
+      setTimeout(function () { log('I', 'redarc_rbus', 'Channel label read finished: 99 channels'); push('text_sensor/Switch Names'); }, 3000);
+    } else if (name === 'Check for Update') {
+      setTimeout(function () { log('I', 'update', 'Version ' + VERSION + ' is the latest'); }, 800);
+    } else if (name === 'Restart') {
+      log('I', 'app', 'Rebooting safely (the demo pretends)');
+      streams.forEach(function (s) { (s.h.error || []).forEach(function (fn) { fn({}); }); });
+      setTimeout(function () { streams.forEach(function (s) { (s.h.open || []).forEach(function (fn) { fn({}); }); }); pushAll(); }, 3000);
+    } else if (name === 'Save Wi-Fi Networks') {
+      log('I', 'wifi_list', 'Wi-Fi networks saved (the demo does not restart)');
+    } else if (name === 'Pair Now' || name === 'Check Now') {
+      log('I', 'redarc_rbus', 'Connected to the display');
+    }
+  }
+  function reply(obj, status) {
+    return Promise.resolve(new Response(JSON.stringify(obj), { status: status || 200, headers: { 'Content-Type': 'application/json' } }));
+  }
+  function form(body) {
+    var o = {};
+    String(body || '').split('&').forEach(function (p) {
+      if (!p) return;
+      var i = p.indexOf('='), k = i < 0 ? p : p.slice(0, i), v = i < 0 ? '' : p.slice(i + 1);
+      o[decodeURIComponent(k.replace(/\+/g, ' '))] = decodeURIComponent(v.replace(/\+/g, ' '));
+    });
+    return o;
+  }
+  var authState = { set: true, signed_in: true, codes: 5, recovered: false };
+  function handle(path, query, method, body) {
+    var parts = path.split('/').map(decodeURIComponent);   // ['', dom, name, action]
+    var dom = parts[1], name = parts[2], act = parts[3], q = form(body || query);
+    if (dom === 'auth') {
+      if (name === 'state') return reply(authState);
+      if (name === 'password') return reply({ ok: true });
+      if (name === 'codes') return reply({ codes: ['DEMO-1111', 'DEMO-2222', 'DEMO-3333', 'DEMO-4444', 'DEMO-5555'] });
+      return reply({ error: 'Signing out does nothing in the demo.' }, 400);
+    }
+    var id = dom + '/' + name, e = E[id];
+    if (!e) return reply({ error: 'not found' }, 404);
+    if (method === 'GET') {
+      var r = JSON.parse(msg(id));
+      if (dom === 'select') r.option = SELECTS[name][0];
+      return reply(r);
+    }
+    if (dom === 'switch') setSwitch(name, act === 'toggle' ? !e.v : act === 'turn_on');
+    else if (dom === 'button') press(name);
+    else if (dom === 'select' && q.option !== undefined) { set(id, q.option); saved.sel[name] = q.option; persist(); }
+    else if (dom === 'number' && q.value !== undefined) { set(id, +q.value); saved.num[name] = +q.value; persist(); }
+    else if (dom === 'text' && q.value !== undefined) {
+      if (/password/i.test(name)) set(id, '');   // never kept, as on the unit
+      else { set(id, q.value); saved.txt[name] = q.value; persist(); }
+      if (name === 'All Lights Group') set('switch/All Lights', groupKeys().some(on));
+    } else if (dom === 'update') log('I', 'update', 'Already on ' + VERSION);
+    return reply({});
+  }
+  var realFetch = window.fetch.bind(window);
+  window.fetch = function (input, opts) {
+    var url = typeof input === 'string' ? input : input.url;
+    var u = new URL(url, location.href);
+    if (u.origin === location.origin && /^\/(auth|switch|text|select|number|button|update|sensor|binary_sensor|text_sensor)\//.test(u.pathname))
+      return handle(u.pathname, u.search.slice(1), ((opts && opts.method) || 'GET').toUpperCase(), opts && opts.body);
+    return realFetch(input, opts);
+  };
+
+  /* --------------------------------------------------------------- banner */
+  function banner() {
+    if (document.getElementById('demo-banner')) return;
+    var b = document.createElement('div');
+    b.id = 'demo-banner';
+    b.setAttribute('role', 'note');
+    b.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:8;display:flex;gap:10px;' +
+      'align-items:center;padding:8px 14px;border-radius:999px;background:rgba(20,16,12,.82);color:#fff;font:13px system-ui,' +
+      '-apple-system,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25);max-width:calc(100% - 24px)';
+    b.style.whiteSpace = 'nowrap';
+    b.title = 'This is a demo. Nothing here is connected to a real caravan.';
+    b.innerHTML = '<span>Demo, no real caravan</span>' +
+      '<a href="../" style="color:#ffd9a0">Install</a>' +
+      '<button type="button" style="font:inherit;color:#ffd9a0;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline">Reset</button>';
+    b.querySelector('button').addEventListener('click', function () {
+      try { localStorage.removeItem(KEY); localStorage.removeItem('cvSetupSkipped'); } catch (e) {}
+      location.hash = ''; location.reload();
+    });
+    document.body.appendChild(b);
+    document.body.style.paddingBottom = '56px';
+  }
+  function start() {
+    setTimeout(banner, 0);
+    new MutationObserver(banner).observe(document.body, { childList: true });
+    setInterval(tick, 2000);
+    tick();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
