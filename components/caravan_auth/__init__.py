@@ -1,0 +1,34 @@
+"""Sign-in page for the caravan web page: password, "keep me signed in", backup codes.
+
+Replaces the browser's password popup (web_server auth). Leave web_server's own auth out.
+"""
+import esphome.codegen as cg
+import esphome.config_validation as cv
+from esphome.components import web_server_base
+from esphome.const import CONF_ID
+
+DEPENDENCIES = ["web_server_base", "esp32"]
+AUTO_LOAD = ["sha256"]
+
+CONF_INITIAL_PASSWORD = "initial_password"
+
+caravan_auth_ns = cg.esphome_ns.namespace("caravan_auth")
+CaravanAuth = caravan_auth_ns.class_("CaravanAuth", cg.Component)
+
+CONFIG_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(): cv.declare_id(CaravanAuth),
+        cv.GenerateID(web_server_base.CONF_WEB_SERVER_BASE_ID): cv.use_id(web_server_base.WebServerBase),
+        # Used only until a password is set on the page. Without it the page is open until the
+        # owner sets one (the setup wizard asks).
+        cv.Optional(CONF_INITIAL_PASSWORD): cv.string,
+    }
+).extend(cv.COMPONENT_SCHEMA)
+
+
+async def to_code(config):
+    base = await cg.get_variable(config[web_server_base.CONF_WEB_SERVER_BASE_ID])
+    var = cg.new_Pvariable(config[CONF_ID], base)
+    await cg.register_component(var, config)
+    if CONF_INITIAL_PASSWORD in config:
+        cg.add(var.set_initial_password(config[CONF_INITIAL_PASSWORD]))

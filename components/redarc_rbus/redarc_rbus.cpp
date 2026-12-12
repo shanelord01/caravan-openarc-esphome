@@ -473,10 +473,15 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
       esp_ble_gattc_write_char_descr(gattc_if, this->parent()->get_conn_id(), descr->handle,
                                      sizeof(cccd), cccd, ESP_GATT_WRITE_TYPE_RSP,
                                      ESP_GATT_AUTH_REQ_MITM);
-      // Initial 8001 write the app performs before the filter burst.
-      esp_ble_gattc_write_char(gattc_if, this->parent()->get_conn_id(), this->notify_handle_,
-                               sizeof(INIT_8001), (uint8_t *) INIT_8001,
-                               ESP_GATT_WRITE_TYPE_NO_RSP, ESP_GATT_AUTH_REQ_NONE);
+      // Initial 8001 write the app performs before the filter burst. It is a broadcast Keep
+      // Awake that the Display puts on the R-Bus, so it is only sent when keep_awake is on.
+      if (this->keep_awake_) {
+        esp_ble_gattc_write_char(gattc_if, this->parent()->get_conn_id(), this->notify_handle_,
+                                 sizeof(INIT_8001), (uint8_t *) INIT_8001,
+                                 ESP_GATT_WRITE_TYPE_NO_RSP, ESP_GATT_AUTH_REQ_NONE);
+      } else {
+        ESP_LOGI(TAG, "keep_awake off: Keep Awake broadcast not sent");
+      }
       // Kick off the paced filter enrollment (see loop()).
       this->filter_idx_ = 0;
       this->last_write_ms_ = millis();
@@ -612,16 +617,27 @@ bool RedarcRbus::set_parameter(uint8_t dest, uint16_t spn, uint8_t index, uint32
 //  3. Collect replies for a few seconds (the app's window was ~4 s).
 //  4. Restore the standard filter list (identical to the one sent at connect).
 static const size_t IODETAILS_FILTER_COUNT = 15;
-static const uint32_t LABEL_COLLECT_MS = 5000;
+static const uint32_t LABEL_COLLECT_MS = 4000;  // per request
+static const size_t LABEL_PASSES = 2;           // requests per node
 
 void RedarcRbus::read_channel_labels() {
   if (!this->ready() || this->sending_filters_ || this->label_phase_ != LabelPhase::IDLE) {
     ESP_LOGW(TAG, "Can't read channel labels now (not connected, or busy)");
     return;
   }
-  ESP_LOGI(TAG, "Reading channel labels (telemetry pauses ~6 s)");
+  ESP_LOGI(TAG, "Reading channel labels (telemetry pauses ~8 s per IO node)");
   this->labels_.clear();
-  this->label_dest_ = this->source_of(PGN_DIGITAL_IO_STATUS, 0x24);
+  // Ask every IO node heard so far (each Rogue numbers its own channels).
+  this->label_dests_.clear();
+  for (auto &kv : this->io_status_seen_) {
+    const uint8_t node = (kv.first >> 8) & 0x7F;
+    if (!(kv.first & 0x8000) &&
+        std::find(this->label_dests_.begin(), this->label_dests_.end(), node) == this->label_dests_.end())
+      this->label_dests_.push_back(node);
+  }
+  if (this->label_dests_.empty())
+    this->label_dests_.push_back(this->source_of(PGN_DIGITAL_IO_STATUS, 0x24));
+  this->label_req_idx_ = 0;
   this->label_idx_ = 0;
   this->label_phase_ = LabelPhase::FILTERING;
 }
@@ -644,19 +660,28 @@ void RedarcRbus::label_read_step_(uint32_t now) {
         this->last_write_ms_ = now;
         return;
       }
-      const uint16_t req = PGN_IO_CHANNEL_GET_LABEL & 0xFFFF;
-      std::vector<uint8_t> frame = {0x2f, 0x03, this->label_dest_, 0xfa, 0x08,
-                                    (uint8_t) (req & 0xFF), (uint8_t) (req >> 8), 0x00, 0x00,
-                                    0x00, 0x00, 0x00, 0x00};
-      ESP_LOGD(TAG, "Requesting IO channel labels from node 0x%02x", this->label_dest_);
-      this->send_command(frame);
-      this->label_until_ = now + LABEL_COLLECT_MS;
+      this->label_req_idx_ = 0;
+      this->label_until_ = now;  // first request goes out on the next pass
       this->label_phase_ = LabelPhase::COLLECTING;
       return;
     }
     case LabelPhase::COLLECTING:
       if ((int32_t) (now - this->label_until_) < 0)
         return;
+      // One node at a time, each asked LABEL_PASSES times: several nodes answering together
+      // overrun the BLE link and chunks get lost. Later passes only fill chunks still missing.
+      if (this->label_req_idx_ < this->label_dests_.size() * LABEL_PASSES) {
+        const uint8_t dest = this->label_dests_[this->label_req_idx_++ / LABEL_PASSES];
+        const uint16_t req = PGN_IO_CHANNEL_GET_LABEL & 0xFFFF;
+        std::vector<uint8_t> frame = {0x2f, 0x03, dest, 0xfa, 0x08,
+                                      (uint8_t) (req & 0xFF), (uint8_t) (req >> 8), 0x00, 0x00,
+                                      0x00, 0x00, 0x00, 0x00};
+        ESP_LOGD(TAG, "Requesting IO channel labels from node 0x%02x", dest);
+        this->send_command(frame);
+        this->last_write_ms_ = now;
+        this->label_until_ = now + LABEL_COLLECT_MS;
+        return;
+      }
       // Always put the normal filters back, whatever arrived.
       this->label_phase_ = LabelPhase::RESTORING;
       this->filter_idx_ = 0;
@@ -807,8 +832,8 @@ void RedarcRbus::publish_faults_() {
 void RedarcRbus::handle_label_(const uint8_t src, const uint8_t *pay) {
   // Bound what we store: only replies during our read, from the node we asked, real channel
   // numbers, and the app's maximum of 8 chunks (data index 0-7).
-  if (this->label_phase_ != LabelPhase::COLLECTING || src != this->label_dest_ || pay[0] == 0 ||
-      pay[0] > 64 || pay[1] > 7)
+  if (this->label_phase_ != LabelPhase::COLLECTING || this->label_req_idx_ == 0 || pay[0] == 0 ||
+      pay[0] > 64 || pay[1] > 7 || src != this->label_dests_[(this->label_req_idx_ - 1) / LABEL_PASSES])
     return;
   std::string text;
   for (int i = 2; i < 8; i++) {
@@ -816,7 +841,7 @@ void RedarcRbus::handle_label_(const uint8_t src, const uint8_t *pay) {
       break;
     text += (char) pay[i];
   }
-  this->labels_[pay[0]][pay[1]] = text;
+  this->labels_[(uint16_t) (src << 8) | pay[0]][pay[1]] = text;
 }
 
 void RedarcRbus::publish_labels_() {
@@ -825,14 +850,31 @@ void RedarcRbus::publish_labels_() {
     std::string label;
     for (auto &chunk : ch.second)
       label += chunk.second;
-    ESP_LOGI(TAG, "IO channel %u label: \"%s\"", ch.first, label.c_str());
-    if (all.size() < 240)
-      all += (all.empty() ? "" : "; ") + std::to_string(ch.first) + "=" + label;
+    const unsigned node = ch.first >> 8, chan = ch.first & 0xFF;
+    ESP_LOGI(TAG, "IO node 0x%02x channel %u label: \"%s\"", node, chan, label.c_str());
+    // "node.channel=Label; ...", node in decimal (e.g. 48.15=Ceiling Lights).
+    if (all.size() < 2000)
+      all += (all.empty() ? "" : "; ") + std::to_string(node) + "." + std::to_string(chan) + "=" + label;
   }
   ESP_LOGI(TAG, "Channel label read finished: %u channels", (unsigned) this->labels_.size());
 #ifdef USE_TEXT_SENSOR
   if (this->labels_sensor_ != nullptr)
     this->labels_sensor_->publish_state(all.empty() ? "none received" : all);
+}
+
+// Outputs the system itself holds in their state: "Overridden by Logic" (5), e.g. circuits set
+// up in RedVision as always on, and "Channel Disabled" (62). Switching them does nothing, so the
+// page hides them. Published as "node.channel" list, e.g. "48.12 49.14".
+void RedarcRbus::publish_fixed_() {
+  if (this->fixed_sensor_ == nullptr) return;
+  std::string out;
+  for (auto &kv : this->origins_) {
+    if (kv.second != 5 && kv.second != 62) continue;
+    if (!out.empty()) out += ' ';
+    out += to_string(kv.first >> 8) + "." + to_string(kv.first & 0xff);
+  }
+  if (out.empty()) out = "none";
+  if (out != this->fixed_sensor_->state) this->fixed_sensor_->publish_state(out);
 #endif
 }
 
@@ -1136,6 +1178,40 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
   const uint32_t now = millis();
   this->source_addr_[pgn] = hdr[3];
 
+  // Diagnostic: log every Digital IO Status (130304) and Analog IO Status (130306, tank
+  // levels) report per sending node and first channel whenever it changes, to map outputs
+  // and tanks to nodes (e.g. three Rogues).
+  if (pgn == 130306) {
+    const uint16_t key = 0x8000 | ((uint16_t) hdr[3] << 8) | pay[0];
+    auto it = this->io_status_seen_.find(key);
+    if (it == this->io_status_seen_.end() || it->second != payload) {
+      this->io_status_seen_[key] = payload;
+      ESP_LOGD(TAG, "Analog status from node 0x%02x first ch %u: %u %u %u", hdr[3], pay[0],
+               pay[1] | (pay[2] << 8), pay[3] | (pay[4] << 8), pay[5] | (pay[6] << 8));
+    }
+  }
+  if (pgn == 130304) {
+    const uint16_t key = ((uint16_t) hdr[3] << 8) | pay[0];
+    auto it = this->io_status_seen_.find(key);
+    if (it == this->io_status_seen_.end() || it->second != payload) {
+      this->io_status_seen_[key] = payload;
+      ESP_LOGI(TAG, "IO status from node 0x%02x first ch %u: %02x %02x %02x %02x %02x %02x %02x", hdr[3],
+               pay[0], pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7]);
+#ifdef USE_TEXT_SENSOR
+      // Each slot: state in bits 0-1, origin in bits 2-7 (0x3f = no channel).
+      bool changed = false;
+      for (int i = 0; i < 7; i++) {
+        uint8_t origin = pay[1 + i] >> 2;
+        if (origin == 0x3f) continue;
+        uint16_t ck = ((uint16_t) hdr[3] << 8) | (uint8_t) (pay[0] + i);
+        auto o = this->origins_.find(ck);
+        if (o == this->origins_.end() || o->second != origin) { this->origins_[ck] = origin; changed = true; }
+      }
+      if (changed) this->publish_fixed_();
+#endif
+    }
+  }
+
   if (pgn == PGN_IO_CHANNEL_GET_LABEL)
     this->handle_label_(hdr[3], pay);
   if (pgn == PGN_ERROR_MESSAGE)
@@ -1154,13 +1230,14 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
 
   for (auto &b : this->listeners_) {
     uint32_t raw;
-    if (b.field.pgn == pgn && field_raw_(b.field, payload, raw))
+    if (b.field.pgn == pgn && (b.source < 0 || b.source == hdr[3]) && field_raw_(b.field, payload, raw))
       b.listener->on_raw(raw);
   }
 
   for (auto &b : this->sensors_) {
     float v;
-    if (b.field.pgn == pgn && field_value_(b.field, payload, v) && b.gate.due(v, now, this->min_publish_ms_))
+    if (b.field.pgn == pgn && (b.source < 0 || b.source == hdr[3]) && field_value_(b.field, payload, v) &&
+        b.gate.due(v, now, this->min_publish_ms_))
       b.sensor->publish_state(v);
   }
 #ifdef USE_BINARY_SENSOR

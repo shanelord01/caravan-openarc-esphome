@@ -1,0 +1,53 @@
+# Tailscale on the unit itself (AtomS3R build). The unit joins your tailnet as its own device,
+# so the page and Home Assistant can reach it from anywhere. Nothing happens until an auth key
+# is pasted on the page (Settings, Remote access). The key is kept on the unit, not in the
+# firmware. Use a tagged, pre-approved key: anyone holding the unit could read it from flash.
+#
+# Needs PSRAM: the AtomS3 Lite cannot fit it next to Bluetooth.
+
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_LWIP_MAX_SOCKETS: "24"
+      CONFIG_LWIP_TCPIP_TASK_STACK_SIZE: "6144"
+      CONFIG_ML_NVS_MAX_PEERS: "16"
+
+time:
+  - platform: sntp
+    id: tailscale_time
+
+tailscale:
+  hostname: ${name}
+  max_peers: 16
+  netmap_buffer_kb: 128
+
+binary_sensor:
+  - platform: tailscale
+    connected:
+      name: "VPN Connected"
+
+text_sensor:
+  - platform: tailscale
+    ip_address:
+      name: "VPN IP"
+    setup_status:
+      name: "VPN Setup Hint"
+    auth_key_status:
+      name: "VPN Auth Key Source"
+
+switch:
+  - platform: tailscale
+    vpn_enabled:
+      name: "VPN Enabled"
+      restore_mode: RESTORE_DEFAULT_ON
+
+text:
+  - platform: tailscale
+    auth_key:
+      name: "VPN Auth Key Override"
+      mode: password
+
+button:
+  - platform: tailscale
+    reconnect:
+      name: "VPN Reconnect"

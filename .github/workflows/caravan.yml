@@ -1,0 +1,144 @@
+# Builds the caravan firmware for both boards and publishes the web installer and updates.
+#
+# Release: push a tag like v1.00.00 (major, two-digit minor, two-digit patch). The firmware, its two manifests (one per board, since
+# both are ESP32-S3) and the installer page go to GitHub Pages:
+#   https://<owner>.github.io/<repo>/                                 web installer
+#   https://<owner>.github.io/<repo>/atoms3-lite.json, atoms3r.json   install and update manifests
+# Units check the manifest for their board every 12 hours. The images are also attached to a
+# GitHub release.
+#
+# Run it by hand (Actions, Caravan firmware, Run workflow) to test a build without publishing.
+
+name: Caravan firmware
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: caravan-firmware
+  cancel-in-progress: false
+
+env:
+  ESPHOME_VERSION: "2026.11.3"
+  BOARDS: atoms3-lite atoms3r
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache ESP-IDF toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/esphome
+          key: esphome-${{ env.ESPHOME_VERSION }}
+
+      - name: Install ESPHome
+        run: pip install "esphome==${ESPHOME_VERSION}"
+
+      - name: Version
+        id: v
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            # Versions look like 1.00.00: major, then two-digit minor and patch.
+            if ! echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]{2}\.[0-9]{2}$'; then
+              echo "::error::Tag ${GITHUB_REF_NAME} is not like v1.00.00"; exit 1
+            fi
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compile
+        run: |
+          set -o pipefail
+          for b in $BOARDS; do
+            echo "## $b" >> "$GITHUB_STEP_SUMMARY"
+            # Components from this checkout, so the build matches the tagged source exactly.
+            esphome -s version "${{ steps.v.outputs.version }}" -s components_source ../components \
+              compile "firmware/caravan-$b.yaml" 2>&1 | tee "build-$b.log"
+            grep -E "^(RAM|Flash):" "build-$b.log" >> "$GITHUB_STEP_SUMMARY" || true
+            mkdir -p "img/$b"
+            cp "$(find firmware/.esphome/build/caravan-atom -name firmware.ota.bin | head -1)" "img/$b/ota.bin"
+            cp "$(find firmware/.esphome/build/caravan-atom -name firmware.factory.bin | head -1)" "img/$b/factory.bin"
+          done
+
+      - name: Manifests and installer
+        run: |
+          set -e
+          mkdir -p site
+          cp -R installer/. site/
+          python3 - "${{ steps.v.outputs.version }}" <<'PY'
+          import hashlib, json, os, shutil, sys
+          v = sys.argv[1]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          names = {"atoms3-lite": "AtomS3 Lite", "atoms3r": "AtomS3R"}
+          for b in os.environ["BOARDS"].split():
+              ota, factory = f"caravan-{b}-{v}.ota.bin", f"caravan-{b}-{v}.factory.bin"
+              shutil.copy(f"img/{b}/ota.bin", f"site/{ota}")
+              shutil.copy(f"img/{b}/factory.bin", f"site/{factory}")
+              # One file serves both the web installer (parts) and the unit's updates (ota).
+              manifest = {
+                  "name": f"Caravan RedVision ({names[b]})",
+                  "version": v,
+                  "home_assistant_domain": "esphome",
+                  "new_install_prompt_erase": True,
+                  "builds": [{
+                      "chipFamily": "ESP32-S3",
+                      "parts": [{"path": factory, "offset": 0}],
+                      "ota": {
+                          "path": ota,
+                          "md5": hashlib.md5(open(f"site/{ota}", "rb").read()).hexdigest(),
+                          "release_url": f"https://github.com/{repo}/releases/tag/v{v}",
+                          "summary": f"Caravan RedVision {v}",
+                      },
+                  }],
+              }
+              json.dump(manifest, open(f"site/{b}.json", "w"), indent=2)
+          PY
+          sed -i "s/__VERSION__/${{ steps.v.outputs.version }}/" site/index.html
+          ls -l site
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caravan-${{ steps.v.outputs.version }}
+          path: site/
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.v.outputs.publish == 'true'
+        with:
+          path: site/
+
+      - name: GitHub release
+        if: steps.v.outputs.publish == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: site/*.bin
+          generate_release_notes: true
+
+  pages:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

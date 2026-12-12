@@ -1,0 +1,521 @@
+# Caravan firmware: a RedVision (REDARC Manager Alpha100) caravan on your phone and in Home
+# Assistant, through an M5Stack Atom. Built for Zone RV vans, which all share the same layout.
+#
+# Not built on its own: a board file (caravan-atoms3-lite.yaml or caravan-atoms3r.yaml) includes
+# it and adds the chip. Nothing private is compiled in. Each unit keeps its own settings in
+# flash, and firmware updates leave them alone:
+#   Wi-Fi           set while installing (the installer asks), or from the "Caravan Atom Setup"
+#                   hotspot the unit opens when it cannot reach any saved network. Up to three
+#                   more networks can be added on the page, in priority order.
+#   Home Assistant  key set by Home Assistant when the device is added
+#   Display, pairing, page password, names, icons and colours: set on the page
+#
+# Board files set: name, friendly_name, version, ref, manifest_url.
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+  project:
+    name: shanelord01.caravan-redvision
+    version: ${version}
+  on_boot:
+    # Right after Wi-Fi has loaded the network saved during setup (priority 250): put the networks
+    # saved on the page in front of it, highest priority first. The setup network stays last.
+    - priority: 249
+      then:
+        - lambda: |-
+            std::vector<std::pair<std::string, std::string>> nets;
+            if (!id(wifi_ssid_1).empty()) nets.push_back({id(wifi_ssid_1), id(wifi_pass_1)});
+            if (!id(wifi_ssid_2).empty()) nets.push_back({id(wifi_ssid_2), id(wifi_pass_2)});
+            if (!id(wifi_ssid_3).empty()) nets.push_back({id(wifi_ssid_3), id(wifi_pass_3)});
+            if (nets.empty()) return;
+            auto *w = wifi::global_wifi_component;
+            wifi::WiFiAP setup_net = w->get_sta();
+            bool has_setup = !setup_net.get_ssid().empty();
+            w->clear_sta();
+            w->init_sta(nets.size() + (has_setup ? 1 : 0));
+            int8_t prio = 30;
+            for (auto &n : nets) {
+              wifi::WiFiAP ap;
+              ap.set_ssid(n.first);
+              ap.set_password(n.second);
+              ap.set_priority(prio);
+              prio -= 10;
+              w->add_sta(ap);
+            }
+            if (has_setup) {
+              setup_net.set_priority(0);
+              w->add_sta(setup_net);
+            }
+            ESP_LOGI("wifi_list", "%u network(s) from the page%s", (unsigned) nets.size(),
+                     has_setup ? ", then the setup network" : "");
+    - priority: -100
+      then:
+        - lambda: |-
+            if (!id(display_mac).state.empty())
+              id(redarc_hub).set_remote_mac(id(display_mac).state);
+            // A restart only connects to the display if set to "Stay connected", so the phone
+            // app is never pushed off by a reboot.
+            id(redarc_display).set_enabled(id(connection_mode).current_option() == "Stay connected");
+            // Show the saved Wi-Fi names on the page. Passwords are never shown.
+            id(wifi_name_1).publish_state(id(wifi_ssid_1));
+            id(wifi_name_2).publish_state(id(wifi_ssid_2));
+            id(wifi_name_3).publish_state(id(wifi_ssid_3));
+
+debug:
+  update_interval: 30s
+
+logger:
+  level: INFO
+
+api:
+  # No key in the firmware: Home Assistant sets one when the device is added, kept in flash.
+  # The page password does not cover this port, so the window below limits who can set the key.
+  encryption: {}
+  # Don't restart when Home Assistant is away (it usually is, in a caravan).
+  reboot_timeout: 0s
+
+# Home Assistant can add the unit (and set its key) during the first hour after it starts.
+# After that, a unit with no key refuses Home Assistant and the setup hotspot closes: restart
+# the unit to open the window again.
+provisioning:
+  timeout: 1h
+
+ota:
+  # No upload port on the network: new firmware comes only from this project's releases on
+  # GitHub (signed by https, checked against the manifest's md5), or over USB.
+  # Updates from GitHub: Settings, Firmware on the page, or the update entity in Home Assistant.
+  - platform: http_request
+
+http_request:
+  verify_ssl: true
+
+update:
+  - platform: http_request
+    id: firmware_update
+    name: "Firmware"
+    source: ${manifest_url}
+    update_interval: 12h
+
+wifi:
+  reboot_timeout: 0s
+  post_connect_roaming: false
+  # No saved network can be reached: open a hotspot, so the Wi-Fi can be set from a phone.
+  ap:
+    ssid: "Caravan Atom Setup"
+
+captive_portal:
+
+# Wi-Fi setup straight after installing from the web installer (over the USB cable).
+improv_serial:
+
+web_server:
+  port: 80
+  version: 2
+  js_include: ../web/caravan_ui.js   # the caravan page; replaces ESPHome's default page
+  js_url: ""
+  # Updates come from GitHub or ESPHome, not uploads from the page.
+  ota: false
+
+# Sign-in page with backup codes. Open until a password is set (the setup wizard asks).
+caravan_auth:
+  id: page_auth
+
+external_components:
+  - source: ${components_source}
+    components: [redarc_rbus, tailscale, caravan_auth]
+    refresh: 0s
+
+esp32_ble:
+  io_capability: keyboard_only
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+    interval: 320ms
+    window: 60ms
+  on_ble_advertise:
+    - then:
+        - lambda: |-
+            // The display advertises only while nothing is connected to it. Note when it was
+            // last heard, so a check can step aside while the phone app has it.
+            if (x.address_str() == id(display_mac).state ||
+                x.get_name().find("REDARC") != std::string::npos)
+              id(display_adv_ms) = millis();
+            if (x.get_name().find("REDARC") != std::string::npos) {
+              std::string found = std::string(x.get_name().c_str()) + " " + x.address_str().c_str();
+              if (id(display_found).state != found)
+                id(display_found).publish_state(found);
+            }
+
+ble_client:
+  - mac_address: "00:00:00:00:00:00"   # set at start-up from "Display MAC"
+    id: redarc_display
+
+globals:
+  - id: minutes_waited
+    type: int
+    initial_value: "0"
+  - id: display_adv_ms        # millis() when the display was last heard advertising (0 = never)
+    type: uint32_t
+    initial_value: "0"
+  # Networks saved on the page, 1 = highest priority.
+  - {id: wifi_ssid_1, type: std::string, restore_value: true, max_restore_data_length: 33}
+  - {id: wifi_pass_1, type: std::string, restore_value: true, max_restore_data_length: 64}
+  - {id: wifi_ssid_2, type: std::string, restore_value: true, max_restore_data_length: 33}
+  - {id: wifi_pass_2, type: std::string, restore_value: true, max_restore_data_length: 64}
+  - {id: wifi_ssid_3, type: std::string, restore_value: true, max_restore_data_length: 33}
+  - {id: wifi_pass_3, type: std::string, restore_value: true, max_restore_data_length: 64}
+
+text:
+  - platform: template
+    name: "Display MAC"
+    id: display_mac
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    max_length: 17
+    entity_category: config
+    set_action:
+      - lambda: id(redarc_hub).set_remote_mac(x);
+  # The page's own settings, kept on the unit so every phone shows the same page.
+  - {platform: template, name: "Page Title", mode: text, optimistic: true, restore_value: true, initial_value: "Caravan", max_length: 32, entity_category: config}
+  - {platform: template, name: "Page Layout 1", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Page Layout 2", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Page Layout 3", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Page Layout 4", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  # Wi-Fi networks, edited on the page. A blank password keeps the saved one for that name.
+  - {platform: template, name: "Wi-Fi 1 Name", id: wifi_name_1, mode: text, optimistic: true, max_length: 32, entity_category: config}
+  - {platform: template, name: "Wi-Fi 1 Password", id: wifi_pw_1, mode: password, optimistic: true, max_length: 63, entity_category: config}
+  - {platform: template, name: "Wi-Fi 2 Name", id: wifi_name_2, mode: text, optimistic: true, max_length: 32, entity_category: config}
+  - {platform: template, name: "Wi-Fi 2 Password", id: wifi_pw_2, mode: password, optimistic: true, max_length: 63, entity_category: config}
+  - {platform: template, name: "Wi-Fi 3 Name", id: wifi_name_3, mode: text, optimistic: true, max_length: 32, entity_category: config}
+  - {platform: template, name: "Wi-Fi 3 Password", id: wifi_pw_3, mode: password, optimistic: true, max_length: 63, entity_category: config}
+
+number:
+  - platform: template
+    name: "Pairing Code"
+    min_value: 0
+    max_value: 999999
+    step: 1
+    mode: box
+    optimistic: true
+    entity_category: config
+    set_action:
+      - lambda: "id(redarc_hub).set_passkey((uint32_t) x);"
+  - platform: template
+    name: "Check Every"
+    id: check_minutes
+    unit_of_measurement: min
+    min_value: 2
+    max_value: 60
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 5
+    entity_category: config
+
+select:
+  - {platform: template, name: "Page Theme", optimistic: true, restore_value: true, options: [Spring, Summer, Autumn, Winter], initial_option: Summer, entity_category: config}
+  - {platform: template, name: "Page Mode", optimistic: true, restore_value: true, options: [System, Light, Dark], initial_option: System, entity_category: config}
+  # The display talks to one Bluetooth device at a time: this unit or the RedVision phone app.
+  - platform: template
+    name: "Display Connection"
+    id: connection_mode
+    optimistic: true
+    restore_value: true
+    options:
+      - Stay connected
+      - Check periodically
+      - Off (phone app)
+    initial_option: Check periodically
+    set_action:
+      - lambda: id(redarc_display).set_enabled(x == "Stay connected");
+      - if:
+          condition:
+            lambda: return x == "Check periodically";
+          then:
+            - script.execute: check_once
+
+script:
+  # One short check: connect, wait for data, take about 10 s of readings, let go. Skipped while
+  # the display is silent (usually the phone app has it), so the app is never interrupted.
+  - id: check_once
+    mode: single
+    then:
+      - lambda: id(minutes_waited) = 0;
+      - if:
+          condition:
+            lambda: return id(display_busy).state && id(link_status).state != "Streaming";
+          then:
+            - logger.log: "Display busy (phone app connected?): check skipped"
+          else:
+            - lambda: id(redarc_display).set_enabled(true);
+            - wait_until:
+                condition:
+                  lambda: return id(link_status).state == "Streaming";
+                timeout: 30s
+            - delay: 10s
+            # The first check after a start-up also reads the switch names (about 30 s).
+            - if:
+                condition:
+                  lambda: return id(link_status).state == "Streaming" && id(channel_names).state.empty();
+                then:
+                  - button.press: read_names
+                  - wait_until:
+                      condition:
+                        lambda: return !id(channel_names).state.empty();
+                      timeout: 45s
+            - if:
+                condition:
+                  lambda: return id(connection_mode).current_option() != "Stay connected";
+                then:
+                  - lambda: id(redarc_display).set_enabled(false);
+
+interval:
+  - interval: 60s
+    startup_delay: 60s
+    then:
+      - lambda: |-
+          auto mode = id(connection_mode).current_option();
+          if (mode == "Off (phone app)") {
+            id(redarc_display).set_enabled(false);
+          } else if (mode == "Check periodically" && !id(check_once).is_running()) {
+            if (++id(minutes_waited) >= (int) id(check_minutes).state)
+              id(check_once).execute();
+            else
+              id(redarc_display).set_enabled(false);
+          }
+
+button:
+  - platform: redarc_rbus
+    redarc_rbus_id: redarc_hub
+    read_channel_names:
+      name: "Read Switch Names"
+      id: read_names
+  - platform: template
+    name: "Pair Now"
+    entity_category: config
+    on_press:
+      - select.set:
+          id: connection_mode
+          option: Stay connected
+      - lambda: "id(redarc_hub).pair_now();"
+  - platform: template
+    name: "Check Now"
+    on_press:
+      - script.execute: check_once
+  - platform: template
+    name: "Check for Update"
+    entity_category: config
+    on_press:
+      - component.update: firmware_update
+  - platform: restart
+    name: "Restart"
+    entity_category: config
+  - platform: template
+    name: "Save Wi-Fi Networks"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          auto upd = [](std::string &ssid, std::string &pass, text::Text *name, text::Text *pw) {
+            std::string n = name->state, p = pw->state;
+            if (n.empty()) { ssid.clear(); pass.clear(); return; }
+            if (!p.empty() || n != ssid) pass = p;   // blank password keeps the saved one
+            ssid = n;
+          };
+          upd(id(wifi_ssid_1), id(wifi_pass_1), id(wifi_name_1), id(wifi_pw_1));
+          upd(id(wifi_ssid_2), id(wifi_pass_2), id(wifi_name_2), id(wifi_pw_2));
+          upd(id(wifi_ssid_3), id(wifi_pass_3), id(wifi_name_3), id(wifi_pw_3));
+          id(wifi_pw_1).publish_state(""); id(wifi_pw_2).publish_state(""); id(wifi_pw_3).publish_state("");
+          global_preferences->sync();
+          ESP_LOGI("wifi_list", "Wi-Fi networks saved, restarting");
+      - delay: 1s
+      - lambda: App.safe_reboot();
+
+sensor:
+  - platform: template
+    name: "Display Last Heard"
+    unit_of_measurement: s
+    icon: "mdi:bluetooth-audio"
+    update_interval: 10s
+    entity_category: diagnostic
+    lambda: |-
+      if (id(display_adv_ms) == 0) return NAN;
+      return (millis() - id(display_adv_ms)) / 1000.0f;
+  - platform: debug
+    free:
+      name: "Free Memory"
+    block:
+      name: "Largest Free Block"
+  - platform: wifi_signal
+    name: "Wi-Fi Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: redarc_rbus
+    id: redarc_hub
+    ble_client_id: redarc_display
+    keep_awake: false
+    history_interval: 0s
+    disconnects:
+      name: "Bluetooth Disconnects"
+    rssi:
+      name: "Bluetooth Signal"
+    state_of_charge:
+      name: "Battery State of Charge"
+    voltage:
+      name: "Battery Voltage"
+    current:
+      name: "Battery Current"
+    battery_power:
+      name: "Battery Power"
+    temperature:
+      name: "Battery Temperature"
+    load_current:
+      name: "Load Current"
+    solar_power:
+      name: "Solar Power"
+    solar_voltage:
+      name: "Solar Voltage"
+    solar_current:
+      name: "Solar Current"
+    solar_energy_today:
+      name: "Solar Energy Today"
+    dc_input_voltage:
+      name: "Car Input Voltage"
+    dc_input_current:
+      name: "Car Input Current"
+    ac_input_voltage:
+      name: "Mains Input Voltage"
+    ac_input_current:
+      name: "Mains Input Current"
+    charger_output_current:
+      name: "Charger Output Current"
+    # Tank levels (%). On each Rogue, sensor input EA 1 is channel 9 and EA 2 is channel 10.
+    # Rogue 49: EA 1 Water Tank 3, EA 2 Grey Water. Rogue 50: EA 1 Water Tank 1, EA 2 Water Tank 2.
+    # The page shows the names from RedVision, and each can be renamed there (for vans where
+    # tank 2 is drinking water, for example).
+    analog_channels:
+      - {name: "Water Tank 1", node_address: 0x32, channel: 9, unit_of_measurement: "%", icon: "mdi:water"}
+      - {name: "Water Tank 2", node_address: 0x32, channel: 10, unit_of_measurement: "%", icon: "mdi:water"}
+      - {name: "Water Tank 3", node_address: 0x31, channel: 9, unit_of_measurement: "%", icon: "mdi:water"}
+      - {name: "Grey Water Tank", node_address: 0x31, channel: 10, unit_of_measurement: "%", icon: "mdi:water-opacity"}
+
+binary_sensor:
+  # Hold the button on the unit for 10 seconds, then let go: clears the page password and backup codes.
+  - platform: gpio
+    id: unit_button
+    pin: {number: GPIO41, inverted: true, mode: {input: true, pullup: true}}
+    internal: true
+    on_click:
+      - min_length: 10s
+        max_length: 60s
+        then:
+          - lambda: id(page_auth).reset();
+  # On while the display is silent although the unit is not connected: another device (the
+  # phone app) has it, or it is out of range.
+  - platform: template
+    name: "Display Busy"
+    id: display_busy
+    icon: "mdi:cellphone-link"
+    lambda: |-
+      if (id(display_adv_ms) == 0 || id(link_status).state == "Streaming") return false;
+      return millis() - id(display_adv_ms) > 20000;
+  - platform: redarc_rbus
+    redarc_rbus_id: redarc_hub
+    pairing_required:
+      name: "Pairing Required"
+    fault_active:
+      name: "Fault Active"
+    ac_input_active:
+      name: "Mains Connected"
+    dc_input_active:
+      name: "Car Charging"
+    solar_input_active:
+      name: "Solar Charging"
+
+text_sensor:
+  - platform: template
+    name: "Display Found"
+    id: display_found
+    entity_category: diagnostic
+  # Which output (Rogue.channel) each switch and tank is, so the page can use the names set in
+  # RedVision. Keep in step with the switches and analog_channels. A "!" after the channel marks an
+  # option only some vans have: the page starts it hidden, and the owner can show it.
+  - platform: template
+    name: "Channel Map"
+    entity_category: diagnostic
+    disabled_by_default: true   # for the page; too long for Home Assistant
+    update_interval: 60s
+    lambda: |-
+      return std::string("Ceiling Lights=48.15;Bed Lights=48.16;Kitchen Lights=48.17;Lounge Lights=48.18;Toilet Lights=48.19;"
+        "Spot Lights=49.13;GPS Odometer=49.17;Apple TV=49.19;Fresh Water Pump=50.13!;"
+        "Pump 1=50.14;Pump 2=50.15;Pump 3=50.16;Fridge=50.17;Starlink Power=50.19;Inverter=50.21;"
+        "Water Tank 1=50.9;Water Tank 2=50.10;Water Tank 3=49.9;Grey Water Tank=49.10");
+  - platform: redarc_rbus
+    redarc_rbus_id: redarc_hub
+    link_status:
+      name: "Bluetooth Link Status"
+      id: link_status
+    last_disconnect:
+      name: "Bluetooth Last Disconnect"
+    active_faults:
+      name: "Active Faults"
+    charging_stage:
+      name: "Charging Stage"
+    channel_names:
+      name: "Switch Names"
+      id: channel_names
+      disabled_by_default: true
+    fixed_channels:
+      name: "Fixed Channels"
+      disabled_by_default: true
+
+# Output switches. Each Rogue numbers its own outputs, so every switch names its Rogue
+# (node_address) and reads its state back from that Rogue only.
+# Rogue 48 (0x30): inside lights. 49 (0x31): outside and devices. 50 (0x32): pumps and power.
+switch:
+  # Lights
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Ceiling Lights", id: sw_ceiling, node_address: 0x30, channel: 15, icon: "mdi:ceiling-light", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Bed Lights", id: sw_bed, node_address: 0x30, channel: 16, icon: "mdi:bed", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Kitchen Lights", id: sw_kitchen, node_address: 0x30, channel: 17, icon: "mdi:countertop", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Lounge Lights", id: sw_lounge, node_address: 0x30, channel: 18, icon: "mdi:sofa", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Toilet Lights", id: sw_toilet, node_address: 0x30, channel: 19, icon: "mdi:toilet", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Spot Lights", node_address: 0x31, channel: 13, icon: "mdi:spotlight-beam", restore_mode: DISABLED}
+  # Works like the display's "all lights" button: Bed, Kitchen, Lounge and Toilet together
+  # (not Ceiling). On while any of the four is on.
+  - platform: template
+    name: "All Lights"
+    icon: "mdi:lightbulb-group"
+    lambda: |-
+      return id(sw_bed).state || id(sw_kitchen).state || id(sw_lounge).state || id(sw_toilet).state;
+    turn_on_action:
+      - switch.turn_on: sw_bed
+      - delay: 150ms
+      - switch.turn_on: sw_kitchen
+      - delay: 150ms
+      - switch.turn_on: sw_lounge
+      - delay: 150ms
+      - switch.turn_on: sw_toilet
+    turn_off_action:
+      - switch.turn_off: sw_bed
+      - delay: 150ms
+      - switch.turn_off: sw_kitchen
+      - delay: 150ms
+      - switch.turn_off: sw_lounge
+      - delay: 150ms
+      - switch.turn_off: sw_toilet
+  # Water. The fresh water pump is an option only some vans have (hidden on the page at first).
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Fresh Water Pump", node_address: 0x32, channel: 13, icon: "mdi:water-pump", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Pump 1", node_address: 0x32, channel: 14, icon: "mdi:water-pump", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Pump 2", node_address: 0x32, channel: 15, icon: "mdi:water-pump", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Pump 3", node_address: 0x32, channel: 16, icon: "mdi:water-pump", restore_mode: DISABLED}
+  # Power and devices
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Fridge", node_address: 0x32, channel: 17, icon: "mdi:fridge", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Inverter", node_address: 0x32, channel: 21, icon: "mdi:power-socket-au", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Starlink Power", node_address: 0x32, channel: 19, icon: "mdi:satellite-variant", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Apple TV", node_address: 0x31, channel: 19, icon: "mdi:apple", restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "GPS Odometer", node_address: 0x31, channel: 17, icon: "mdi:map-marker-distance", restore_mode: DISABLED}

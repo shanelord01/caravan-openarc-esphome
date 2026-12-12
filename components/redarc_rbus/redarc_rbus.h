@@ -131,9 +131,10 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
 
   // Bind an entity to an R-Bus field (called from the generated code).
   void add_sensor(sensor::Sensor *s, uint32_t pgn, uint8_t shift, uint8_t bits, int32_t offset,
-                  float scale, int16_t mux, uint8_t channel, uint8_t per_frame, uint8_t slot_bytes) {
+                  float scale, int16_t mux, uint8_t channel, uint8_t per_frame, uint8_t slot_bytes,
+                  int16_t source = -1) {
     this->sensors_.push_back(
-        {s, {pgn, shift, bits, offset, scale, mux, channel, per_frame, slot_bytes}, {}});
+        {s, {pgn, shift, bits, offset, scale, mux, channel, per_frame, slot_bytes}, {}, source});
   }
 #ifdef USE_BINARY_SENSOR
   // 2-bit J1939 boolean: 0 = off, 1 = on, 2 = error, 3 = not available.
@@ -152,9 +153,11 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
         {s, {pgn, shift, bits, 0, 1.0f, -1, channel, per_frame, slot_bytes}, names, {}});
   }
 #endif
+  // source: node address the value must come from (-1 = any node). Needed when several nodes
+  // (e.g. three Rogues) each report their own channels on the same PGN.
   void add_listener(RawListener *l, uint32_t pgn, uint8_t shift, uint8_t bits, uint8_t channel,
-                    uint8_t per_frame, uint8_t slot_bytes) {
-    this->listeners_.push_back({l, {pgn, shift, bits, 0, 1.0f, -1, channel, per_frame, slot_bytes}});
+                    uint8_t per_frame, uint8_t slot_bytes, int16_t source = -1) {
+    this->listeners_.push_back({l, {pgn, shift, bits, 0, 1.0f, -1, channel, per_frame, slot_bytes}, source});
   }
   // Derived: battery power = battery V x I (127234); solar power = solar V x I (127496).
   void set_battery_power_sensor(sensor::Sensor *s) { this->battery_power_sensor_ = s; }
@@ -201,6 +204,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void read_channel_labels();
 #ifdef USE_TEXT_SENSOR
   void set_labels_sensor(text_sensor::TextSensor *s) { this->labels_sensor_ = s; }
+  void set_fixed_sensor(text_sensor::TextSensor *s) { this->fixed_sensor_ = s; }
 #endif
 
   // Link diagnostics, so HA history shows when and why the link dropped or the bond was lost.
@@ -235,6 +239,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
     sensor::Sensor *sensor;
     FieldSpec field;
     PublishGate gate;
+    int16_t source;  // node address the value must come from, -1 = any node
   };
   std::vector<SensorBinding> sensors_;
 #ifdef USE_BINARY_SENSOR
@@ -257,6 +262,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   struct ListenerBinding {
     RawListener *listener;
     FieldSpec field;
+    int16_t source;  // -1 = any node
   };
   std::vector<ListenerBinding> listeners_;
   std::map<uint32_t, uint8_t> source_addr_;  // PGN -> node address that sends it
@@ -309,13 +315,19 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void label_read_step_(uint32_t now);
   void handle_label_(uint8_t src, const uint8_t *pay);
   void publish_labels_();
-  std::map<uint8_t, std::map<uint8_t, std::string>> labels_;  // channel -> chunk -> text
+  // (node << 8 | channel) -> chunk -> text. Every IO node (e.g. each Rogue) numbers its own
+  // channels, so labels are kept per node.
+  std::map<uint16_t, std::map<uint8_t, std::string>> labels_;
   LabelPhase label_phase_{LabelPhase::IDLE};
   size_t label_idx_{0};
-  uint8_t label_dest_{0x24};
+  std::vector<uint8_t> label_dests_;  // IO nodes asked for their labels
+  size_t label_req_idx_{0};
   uint32_t label_until_{0};
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *labels_sensor_{nullptr};
+  text_sensor::TextSensor *fixed_sensor_{nullptr};
+  std::map<uint16_t, uint8_t> origins_;  // (node<<8|channel) -> origin from Digital IO Status
+  void publish_fixed_();
 #endif
 
   sensor::Sensor *battery_power_sensor_{nullptr};
@@ -383,6 +395,9 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool passkey_pending_{false};     // Display is waiting for us to supply a passkey
   esp_bd_addr_t pending_bda_{};     // peer that issued the pending passkey request
   std::set<uint32_t> seen_pgns_;    // which R-Bus PGNs have streamed (logged once each)
+  // IO nodes that send Digital IO Status (each Rogue), and the last status logged for each
+  // (node << 8 | first channel; analog status keys have bit 15 set).
+  std::map<uint16_t, uint64_t> io_status_seen_;
 
   uint16_t notify_handle_{0};  // char 8001 value handle
   uint16_t write_handle_{0};   // char 8002 value handle

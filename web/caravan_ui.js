@@ -1,0 +1,980 @@
+/* Caravan control page for the redarc_rbus ESPHome component.
+ *
+ * Replaces the stock ESPHome page (web_server js_include). One screen for daily use (battery,
+ * charging, water tanks and every output switch), with Settings and Logs as pages of their own.
+ *
+ * Entities are found by name, so the page adapts to the config:
+ *   - "Channel Map" (text sensor, "Name=node.channel;...") ties each switch and tank to its
+ *     R-Bus output, and "Switch Names" (read from the RedVision system) supplies the names the
+ *     owner gave them there. Generic names ("Dimmable Output 3") are ignored.
+ *   - "Page Layout 1".."4" (text) keep the owner's own name, icon and show/hide choice for each
+ *     switch, "Page Title" (text) the title, "Page Theme" and "Page Mode" (selects) the colours.
+ *     They live on the unit, so every phone shows the same page.
+ *   - switches matching CONFIRM_OFF ask before turning off.
+ * Works without internet: no fonts, icons or scripts come from anywhere else.
+ * Icons: Material Design Icons by Pictogrammers (Apache-2.0). */
+(function () {
+  'use strict';
+
+  var CONFIRM_OFF = /fridge|freezer|inverter|starlink|router/i;
+  var GENERIC = /^(dimmable |digital |analog |generic |remote )?(output|input)( \d+)?$|^dimmable output \d+$|^generic analog input \d+$|^output \d+$/i;
+  var P = {"light":"M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z","ceiling":"M8,9H11V4H13V9H16L20,17H4L8,9M14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18H14Z","bed":"M7 14C8.66 14 10 12.66 10 11C10 9.34 8.66 8 7 8C5.34 8 4 9.34 4 11C4 12.66 5.34 14 7 14M7 10C7.55 10 8 10.45 8 11C8 11.55 7.55 12 7 12C6.45 12 6 11.55 6 11C6 10.45 6.45 10 7 10M19 7H11V15H3V5H1V20H3V17H21V20H23V11C23 8.79 21.21 7 19 7M21 15H13V9H19C20.1 9 21 9.9 21 11Z","lamp":"M10.85,2L9.18,4.5L10.32,5.25L7.14,10C7.1,10 7.05,10 7,10A2,2 0 0,0 5,12C5,12.94 5.66,13.75 6.58,13.95L10.62,20H7V22H17V20H13L8.53,13.28C8.83,12.92 9,12.47 9,12C9,11.7 8.93,11.4 8.8,11.13L12,6.37C11.78,8.05 12.75,9.89 14.45,11L18.89,4.37C17.2,3.24 15.12,3.04 13.65,3.87L10.85,2M18.33,7L16.67,9.5C17.35,9.95 18.29,9.77 18.75,9.08C19.21,8.39 19,7.46 18.33,7Z","kitchen":"M18 10V7C18 5.34 16.66 4 15 4S12 5.34 12 7H14C14 6.45 14.45 6 15 6S16 6.45 16 7V10H8C9.1 10 10 9.1 10 8V4H4V8C4 9.1 4.9 10 6 10H2V12H4V20H20V12H22V10H18M13 18H11V12H13V18Z","sofa":"M12.5 7C12.5 5.89 13.39 5 14.5 5H18C19.1 5 20 5.9 20 7V9.16C18.84 9.57 18 10.67 18 11.97V14H12.5V7M6 11.96V14H11.5V7C11.5 5.89 10.61 5 9.5 5H6C4.9 5 4 5.9 4 7V9.15C5.16 9.56 6 10.67 6 11.96M20.66 10.03C19.68 10.19 19 11.12 19 12.12V15H5V12C5 10.9 4.11 10 3 10S1 10.9 1 12V17C1 18.1 1.9 19 3 19V21H5V19H19V21H21V19C22.1 19 23 18.1 23 17V12C23 10.79 21.91 9.82 20.66 10.03Z","toilet":"M9,22H17V19.5C19.41,17.87 21,15.12 21,12V4A2,2 0 0,0 19,2H15C13.89,2 13,2.9 13,4V12H3C3,15.09 5,18 9,19.5V22M5.29,14H18.71C18.14,15.91 16.77,17.5 15,18.33V20H11V18.33C9,18 5.86,15.91 5.29,14M15,4H19V12H15V4M16,5V8H18V5H16Z","spot":"M9,16.5L9.91,15.59L15.13,20.8L14.21,21.71L9,16.5M15.5,10L16.41,9.09L21.63,14.3L20.71,15.21L15.5,10M6.72,2.72L10.15,6.15L6.15,10.15L2.72,6.72C1.94,5.94 1.94,4.67 2.72,3.89L3.89,2.72C4.67,1.94 5.94,1.94 6.72,2.72M14.57,7.5L15.28,8.21L8.21,15.28L7.5,14.57L6.64,11.07L11.07,6.64L14.57,7.5Z","awning":"M5.06 7C4.63 7 4.22 7.14 3.84 7.42C3.46 7.7 3.24 8.06 3.14 8.5L2.11 12.91C1.86 14 2.06 14.92 2.69 15.73C2.81 15.85 2.93 15.97 3.04 16.07C3.63 16.64 4.28 17 5.22 17C6.16 17 6.91 16.59 7.47 16.05C8.1 16.67 8.86 17 9.8 17C10.64 17 11.44 16.63 12 16.07C12.68 16.7 13.45 17 14.3 17C15.17 17 15.91 16.67 16.54 16.05C17.11 16.62 17.86 17 18.81 17C19.76 17 20.43 16.65 21 16.06C21.09 15.97 21.18 15.87 21.28 15.77C21.94 14.95 22.14 14 21.89 12.91L20.86 8.5C20.73 8.06 20.5 7.7 20.13 7.42C19.77 7.14 19.38 7 18.94 7H5.06Z","strip":"M2.81,8.46L14.83,20.5L15.54,19.78L16.95,21.19L18.36,19.78L16.95,18.36L18.36,16.95L19.78,18.36L21.19,16.95L19.78,15.54L20.5,14.83L8.46,2.81L2.81,8.46M5.64,8.46L8.46,5.64L17.66,14.83L14.83,17.66L5.64,8.46M7.05,8.46L8.46,9.88L9.88,8.46L8.46,7.05L7.05,8.46M9.17,10.59L10.59,12L12,10.59L10.59,9.17L9.17,10.59M11.29,12.71L12.71,14.12L14.12,12.71L12.71,11.29L11.29,12.71M13.41,14.83L14.83,16.24L16.24,14.83L14.83,13.41L13.41,14.83Z","tunnel":"M12 2C6.5 2 2 6.5 2 12V22H22V12C22 6.5 17.5 2 12 2M7.1 5.69C8.21 4.83 9.54 4.25 11 4.07V6.09C10.09 6.24 9.25 6.6 8.53 7.11L7.1 5.69M15.47 7.11C14.75 6.6 13.91 6.24 13 6.09V4.07C14.46 4.25 15.79 4.83 16.9 5.69L15.47 7.11M5.69 7.1L7.11 8.53C6.6 9.25 6.24 10.09 6.09 11H4.07C4.25 9.54 4.83 8.21 5.69 7.1M6 13V15.5H4V13H6M4 20V17.5H6V20H4M16.89 8.53L18.31 7.1C19.17 8.21 19.75 9.54 19.93 11H17.91C17.76 10.09 17.4 9.25 16.89 8.53M18 13H20V15.5H18V13M18 20V17.5H20V20H18Z","door":"M8,3C6.89,3 6,3.89 6,5V21H18V5C18,3.89 17.11,3 16,3H8M8,5H16V19H8V5M13,11V13H15V11H13Z","group":"M15 14V16A1 1 0 0 1 14 17H10A1 1 0 0 1 9 16V14A5 5 0 1 1 15 14M14 18H10V19A1 1 0 0 0 11 20H13A1 1 0 0 0 14 19M7 19V18H5V19A1 1 0 0 0 6 20H7.17A2.93 2.93 0 0 1 7 19M5 10A6.79 6.79 0 0 1 5.68 7A4 4 0 0 0 4 14.45V16A1 1 0 0 0 5 17H7V14.88A6.92 6.92 0 0 1 5 10M17 18V19A2.93 2.93 0 0 1 16.83 20H18A1 1 0 0 0 19 19V18M18.32 7A6.79 6.79 0 0 1 19 10A6.92 6.92 0 0 1 17 14.88V17H19A1 1 0 0 0 20 16V14.45A4 4 0 0 0 18.32 7Z","fan":"M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11M12.5,2C17,2 17.11,5.57 14.75,6.75C13.76,7.24 13.32,8.29 13.13,9.22C13.61,9.42 14.03,9.73 14.35,10.13C18.05,8.13 22.03,8.92 22.03,12.5C22.03,17 18.46,17.1 17.28,14.73C16.78,13.74 15.72,13.3 14.79,13.11C14.59,13.59 14.28,14 13.88,14.34C15.87,18.03 15.08,22 11.5,22C7,22 6.91,18.42 9.27,17.24C10.25,16.75 10.69,15.71 10.89,14.79C10.4,14.59 9.97,14.27 9.65,13.87C5.96,15.85 2,15.07 2,11.5C2,7 5.56,6.89 6.74,9.26C7.24,10.25 8.29,10.68 9.22,10.87C9.41,10.39 9.73,9.97 10.14,9.65C8.15,5.96 8.94,2 12.5,2Z","aircon":"M6.59,0.66C8.93,-1.15 11.47,1.06 12.04,4.5C12.47,4.5 12.89,4.62 13.27,4.84C13.79,4.24 14.25,3.42 14.07,2.5C13.65,0.35 16.06,-1.39 18.35,1.58C20.16,3.92 17.95,6.46 14.5,7.03C14.5,7.46 14.39,7.89 14.16,8.27C14.76,8.78 15.58,9.24 16.5,9.06C18.63,8.64 20.38,11.04 17.41,13.34C15.07,15.15 12.53,12.94 11.96,9.5C11.53,9.5 11.11,9.37 10.74,9.15C10.22,9.75 9.75,10.58 9.93,11.5C10.35,13.64 7.94,15.39 5.65,12.42C3.83,10.07 6.05,7.53 9.5,6.97C9.5,6.54 9.63,6.12 9.85,5.74C9.25,5.23 8.43,4.76 7.5,4.94C5.37,5.36 3.62,2.96 6.59,0.66M5,16H7A2,2 0 0,1 9,18V24H7V22H5V24H3V18A2,2 0 0,1 5,16M5,18V20H7V18H5M12.93,16H15L12.07,24H10L12.93,16M18,16H21V18H18V22H21V24H18A2,2 0 0,1 16,22V18A2,2 0 0,1 18,16Z","pump":"M19,14.5C19,14.5 21,16.67 21,18A2,2 0 0,1 19,20A2,2 0 0,1 17,18C17,16.67 19,14.5 19,14.5M5,18V9A2,2 0 0,1 3,7A2,2 0 0,1 5,5V4A2,2 0 0,1 7,2H9A2,2 0 0,1 11,4V5H19A2,2 0 0,1 21,7V9L21,11A1,1 0 0,1 22,12A1,1 0 0,1 21,13H17A1,1 0 0,1 16,12A1,1 0 0,1 17,11V9H11V18H12A2,2 0 0,1 14,20V22H2V20A2,2 0 0,1 4,18H5Z","water":"M12,20A6,6 0 0,1 6,14C6,10 12,3.25 12,3.25C12,3.25 18,10 18,14A6,6 0 0,1 12,20Z","grey":"M16 14V12H17.61C17.85 12.71 18 13.39 18 14H16M15.58 8C15.12 7.29 14.65 6.61 14.2 6H14V8H15.58M16 12V10H14V12H16M16 8.68V10H16.74C16.5 9.56 16.26 9.11 16 8.68M12 16V14H14V12H12V10H14V8H12V6H14V5.73C12.9 4.26 12 3.25 12 3.25S6 10 6 14C6 17.31 8.69 20 12 20V18H14V16H12M14 19.65C14.75 19.39 15.42 19 16 18.46V18H14V19.65M14 16H16V14H14V16M16 18H16.46C17 17.42 17.39 16.75 17.65 16H16V18Z","shower":"M21,14V15C21,16.91 19.93,18.57 18.35,19.41L19,22H17L16.5,20C16.33,20 16.17,20 16,20H8C7.83,20 7.67,20 7.5,20L7,22H5L5.65,19.41C4.07,18.57 3,16.91 3,15V14H2V12H20V5A1,1 0 0,0 19,4C18.5,4 18.12,4.34 18,4.79C18.63,5.33 19,6.13 19,7H13A3,3 0 0,1 16,4C16.06,4 16.11,4 16.17,4C16.58,2.84 17.69,2 19,2A3,3 0 0,1 22,5V14H21V14M19,14H5V15A3,3 0 0,0 8,18H16A3,3 0 0,0 19,15V14Z","boiler":"M8 2C6.89 2 6 2.89 6 4V16C6 17.11 6.89 18 8 18H9V20H6V22H9C10.11 22 11 21.11 11 20V18H13V20C13 21.11 13.89 22 15 22H18V20H15V18H16C17.11 18 18 17.11 18 16V4C18 2.89 17.11 2 16 2H8M12 4.97A2 2 0 0 1 14 6.97A2 2 0 0 1 12 8.97A2 2 0 0 1 10 6.97A2 2 0 0 1 12 4.97M10 14.5H14V16H10V14.5Z","fridge":"M7,2H17A2,2 0 0,1 19,4V9H5V4A2,2 0 0,1 7,2M19,19A2,2 0 0,1 17,21V22H15V21H9V22H7V21A2,2 0 0,1 5,19V10H19V19M8,5V7H10V5H8M8,12V15H10V12H8Z","socket":"M4.22,2A2.22,2.22 0 0,0 2,4.22V19.78C2,21 3,22 4.22,22H19.78A2.22,2.22 0 0,0 22,19.78V4.22C22,3 21,2 19.78,2H4.22M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M8.27,7.54L6.27,11L8,12L10,8.54L8.27,7.54M15.73,7.54L14,8.54L16,12L17.73,11L15.73,7.54M11,14V18H13V14H11Z","plug":"M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z","bolt":"M7,2V13H10V22L17,10H13L17,2H7Z","power":"M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13","tv":"M21,17H3V5H21M21,3H3A2,2 0 0,0 1,5V17A2,2 0 0,0 3,19H8V21H16V19H21A2,2 0 0,0 23,17V5A2,2 0 0,0 21,3Z","apple":"M18.71,19.5C17.88,20.74 17,21.95 15.66,21.97C14.32,22 13.89,21.18 12.37,21.18C10.84,21.18 10.37,21.95 9.1,22C7.79,22.05 6.8,20.68 5.96,19.47C4.25,17 2.94,12.45 4.7,9.39C5.57,7.87 7.13,6.91 8.82,6.88C10.1,6.86 11.32,7.75 12.11,7.75C12.89,7.75 14.37,6.68 15.92,6.84C16.57,6.87 18.39,7.1 19.56,8.82C19.47,8.88 17.39,10.1 17.41,12.63C17.44,15.65 20.06,16.66 20.09,16.67C20.06,16.74 19.67,18.11 18.71,19.5M13,3.5C13.73,2.67 14.94,2.04 15.94,2C16.07,3.17 15.6,4.35 14.9,5.19C14.21,6.04 13.07,6.7 11.95,6.61C11.8,5.46 12.36,4.26 13,3.5Z","radio":"M20,6A2,2 0 0,1 22,8V20A2,2 0 0,1 20,22H4A2,2 0 0,1 2,20V8C2,7.15 2.53,6.42 3.28,6.13L15.71,1L16.47,2.83L8.83,6H20M20,8H4V12H16V10H18V12H20V8M7,14A3,3 0 0,0 4,17A3,3 0 0,0 7,20A3,3 0 0,0 10,17A3,3 0 0,0 7,14Z","speaker":"M12,12A3,3 0 0,0 9,15A3,3 0 0,0 12,18A3,3 0 0,0 15,15A3,3 0 0,0 12,12M12,20A5,5 0 0,1 7,15A5,5 0 0,1 12,10A5,5 0 0,1 17,15A5,5 0 0,1 12,20M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8C10.89,8 10,7.1 10,6C10,4.89 10.89,4 12,4M17,2H7C5.89,2 5,2.89 5,4V20A2,2 0 0,0 7,22H17A2,2 0 0,0 19,20V4C19,2.89 18.1,2 17,2Z","gps":"M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z","sat":"M11.62,1L17.28,6.67L15.16,8.79L13.04,6.67L11.62,8.09L13.95,10.41L12.79,11.58L13.24,12.04C14.17,11.61 15.31,11.77 16.07,12.54L12.54,16.07C11.77,15.31 11.61,14.17 12.04,13.24L11.58,12.79L10.41,13.95L8.09,11.62L6.67,13.04L8.79,15.16L6.67,17.28L1,11.62L3.14,9.5L5.26,11.62L6.67,10.21L3.84,7.38C3.06,6.6 3.06,5.33 3.84,4.55L4.55,3.84C5.33,3.06 6.6,3.06 7.38,3.84L10.21,6.67L11.62,5.26L9.5,3.14L11.62,1M18,14A4,4 0 0,1 14,18V16A2,2 0 0,0 16,14H18M22,14A8,8 0 0,1 14,22V20A6,6 0 0,0 20,14H22Z","router":"M20.2,5.9L21,5.1C19.6,3.7 17.8,3 16,3C14.2,3 12.4,3.7 11,5.1L11.8,5.9C13,4.8 14.5,4.2 16,4.2C17.5,4.2 19,4.8 20.2,5.9M19.3,6.7C18.4,5.8 17.2,5.3 16,5.3C14.8,5.3 13.6,5.8 12.7,6.7L13.5,7.5C14.2,6.8 15.1,6.5 16,6.5C16.9,6.5 17.8,6.8 18.5,7.5L19.3,6.7M19,13H17V9H15V13H5A2,2 0 0,0 3,15V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V15A2,2 0 0,0 19,13M8,18H6V16H8V18M11.5,18H9.5V16H11.5V18M15,18H13V16H15V18Z","air":"M11,13H13V15H11V13M11,5H13V11H11V5M17,4.76C18.86,6.19 20,8.61 20,11C20,14 18.33,16.64 15.86,18H8.14C5.67,16.64 4,14 4,11C4,8.61 5.09,6.17 7,4.76V2H5V3.86C3.15,5.68 2,8.2 2,11C2,13.8 3.15,16.32 5,18.14V22H7V20H9V22H11V20H13V22H15V20H17V22H19V18.14C20.85,16.32 22,13.8 22,11C22,8.2 20.85,5.68 19,3.86V2H17V4.76Z","coffee":"M2,21H20V19H2M20,8H18V5H20M20,3H4V13A4,4 0 0,0 8,17H14A4,4 0 0,0 18,13V10H20A2,2 0 0,0 22,8V5C22,3.89 21.1,3 20,3Z","fire":"M15.9,18.5L21.9,20.1L21.5,22L12.1,19.5L2.7,22L2.2,20.1L8.2,18.5L2.1,16.9L2.6,15L12,17.5L21.4,15L21.9,16.9L15.9,18.5M16.07,7.92C15.91,7.7 15.71,7.5 15.5,7.33C15.05,6.9 14.5,6.59 14.06,6.13C13,5.08 12.79,3.34 13.44,2C12.79,2.17 12.18,2.54 11.67,2.95C9.84,4.46 9.11,7.1 10,9.38C10,9.45 10.04,9.53 10.04,9.62C10.04,9.78 9.93,9.92 9.79,10C9.63,10.05 9.46,10 9.33,9.9C9.28,9.86 9.25,9.82 9.22,9.77C8.42,8.74 8.29,7.26 8.84,6.07C7.65,7.06 7,8.72 7.11,10.29C7.13,10.65 7.18,11 7.3,11.36C7.41,11.8 7.59,12.23 7.82,12.61C8.57,13.86 9.9,14.76 11.32,14.94C12.84,15.14 14.46,14.85 15.63,13.79C16.93,12.59 17.4,10.67 16.71,9L16.61,8.83C16.47,8.5 16.28,8.2 16.04,7.93L16.07,7.92M13.83,12.47C13.63,12.65 13.31,12.83 13.05,12.91C12.26,13.19 11.46,12.79 11,12.31C11.84,12.11 12.34,11.47 12.5,10.83C12.61,10.25 12.39,9.78 12.29,9.22C12.21,8.69 12.22,8.23 12.42,7.73C12.55,8 12.69,8.28 12.86,8.5C13.41,9.22 14.27,9.54 14.45,10.5C14.47,10.63 14.5,10.72 14.5,10.83C14.5,11.43 14.26,12.07 13.82,12.47","star":"M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z","car":"M5,11L6.5,6.5H17.5L19,11M17.5,16A1.5,1.5 0 0,1 16,14.5A1.5,1.5 0 0,1 17.5,13A1.5,1.5 0 0,1 19,14.5A1.5,1.5 0 0,1 17.5,16M6.5,16A1.5,1.5 0 0,1 5,14.5A1.5,1.5 0 0,1 6.5,13A1.5,1.5 0 0,1 8,14.5A1.5,1.5 0 0,1 6.5,16M18.92,6C18.72,5.42 18.16,5 17.5,5H6.5C5.84,5 5.28,5.42 5.08,6L3,12V20A1,1 0 0,0 4,21H5A1,1 0 0,0 6,20V19H18V20A1,1 0 0,0 19,21H20A1,1 0 0,0 21,20V12L18.92,6Z","sun":"M3.55 19.09L4.96 20.5L6.76 18.71L5.34 17.29M12 6C8.69 6 6 8.69 6 12S8.69 18 12 18 18 15.31 18 12C18 8.68 15.31 6 12 6M20 13H23V11H20M17.24 18.71L19.04 20.5L20.45 19.09L18.66 17.29M20.45 5L19.04 3.6L17.24 5.39L18.66 6.81M13 1H11V4H13M6.76 5.39L4.96 3.6L3.55 5L5.34 6.81L6.76 5.39M1 13H4V11H1M13 20H11V23H13","battery":"M4,3V6H1V20H23V6H20V3H14V6H10V3H4M3,8H21V18H3V8M15,10V12H13V14H15V16H17V14H19V12H17V10H15M5,12V14H11V12H5Z","gear":"M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z","back":"M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z","lock":"M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z","eye":"M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z","eyeoff":"M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z","pencil":"M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z","check":"M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z","wifi":"M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z","bt":"M14.88,16.29L13,18.17V14.41M13,5.83L14.88,7.71L13,9.58M17.71,7.71L12,2H11V9.58L6.41,5L5,6.41L10.59,12L5,17.58L6.41,19L11,14.41V22H12L17.71,16.29L13.41,12L17.71,7.71Z","shield":"M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z","palette":"M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z","list":"M7,5H21V7H7V5M7,13V11H21V13H7M4,4.5A1.5,1.5 0 0,1 5.5,6A1.5,1.5 0 0,1 4,7.5A1.5,1.5 0 0,1 2.5,6A1.5,1.5 0 0,1 4,4.5M4,10.5A1.5,1.5 0 0,1 5.5,12A1.5,1.5 0 0,1 4,13.5A1.5,1.5 0 0,1 2.5,12A1.5,1.5 0 0,1 4,10.5M7,19V17H21V19H7M4,16.5A1.5,1.5 0 0,1 5.5,18A1.5,1.5 0 0,1 4,19.5A1.5,1.5 0 0,1 2.5,18A1.5,1.5 0 0,1 4,16.5Z","text":"M14,17H7V15H14M17,13H7V11H17M17,9H7V7H17M19,3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3Z","moon":"M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z","tone":"M7.5,2C5.71,3.15 4.5,5.18 4.5,7.5C4.5,9.82 5.71,11.85 7.53,13C4.46,13 2,10.54 2,7.5A5.5,5.5 0 0,1 7.5,2M19.07,3.5L20.5,4.93L4.93,20.5L3.5,19.07L19.07,3.5M12.89,5.93L11.41,5L9.97,6L10.39,4.3L9,3.24L10.75,3.12L11.33,1.47L12,3.1L13.73,3.13L12.38,4.26L12.89,5.93M9.59,9.54L8.43,8.81L7.31,9.59L7.65,8.27L6.56,7.44L7.92,7.35L8.37,6.06L8.88,7.33L10.24,7.36L9.19,8.23L9.59,9.54M19,13.5A5.5,5.5 0 0,1 13.5,19C12.28,19 11.15,18.6 10.24,17.93L17.93,10.24C18.6,11.15 19,12.28 19,13.5M14.6,20.08L17.37,18.93L17.13,22.28L14.6,20.08M18.93,17.38L20.08,14.61L22.28,17.15L18.93,17.38M20.08,12.42L18.94,9.64L22.28,9.88L20.08,12.42M9.63,18.93L12.4,20.08L9.87,22.27L9.63,18.93Z"};
+  // Icons offered in the picker, in this order.
+  var PICK = ['light', 'ceiling', 'group', 'lamp', 'bed', 'kitchen', 'sofa', 'toilet', 'spot', 'strip', 'awning', 'tunnel', 'door',
+    'fan', 'aircon', 'pump', 'water', 'grey', 'shower', 'boiler', 'fridge', 'socket', 'plug', 'bolt', 'power', 'tv', 'apple',
+    'radio', 'speaker', 'gps', 'sat', 'router', 'air', 'coffee', 'fire', 'star'];
+  function ic(n, s) {
+    s = s || 24;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + (P[n] || P.power) + '"/></svg>';
+  }
+
+  var THEMES = {
+    spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter'
+  };
+
+  /* ---------------------------------------------------------------- state */
+  var ents = {};          // "domain/name" -> {domain, name, state, value}
+  var order = [];         // switch names in config order
+  var opts = {};          // select name -> options
+  function viewFromHash() { if (location.hash === '#signin') return 'settings'; return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help' })[location.hash] || 'home'; }
+  var view = viewFromHash();
+  var edit = {};          // input id -> text typed but not yet saved
+  var cust = null;        // switch customising in progress: key -> {n, i, s}
+  var pickFor = null;     // key whose icon picker is open
+  var logs = [], logPaused = false;
+  var ask = null;         // switch name waiting for "turn off?" confirmation
+  var codeVal = '', toast = '', toastT = 0, pend = 0, root, live = false;
+  var auth = null;        // sign-in state from /auth/state
+  var codes = null;       // backup codes just made, shown once
+  var step = 0;           // setup wizard step
+  var wizAuto = false;    // wizard already opened by itself this visit
+  var dark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function onState(d) {
+    var id = d.name_id || d.id;
+    if (!id || id.indexOf('/') < 0) return;
+    var dom = id.slice(0, id.indexOf('/')), name = id.slice(id.indexOf('/') + 1);
+    var e = ents[id] || (ents[id] = { domain: dom, name: name });
+    if (dom === 'switch' && order.indexOf(name) < 0 && !/^vpn /i.test(name)) order.push(name);
+    e.state = d.state; e.value = d.value; e.uom = d.uom || e.uom;
+    if (d.current_version !== undefined) { e.cur = d.current_version; e.url = d.release_url; e.sum = d.summary; }
+    if (dom === 'select' && !opts[name]) {
+      opts[name] = [];
+      fetch('/select/' + encodeURIComponent(name) + '?detail=all').then(function (r) { return r.json(); })
+        .then(function (j) { opts[name] = j.option || []; schedule(); }).catch(function () {});
+    }
+    if (dom === 'select' && /^page (theme|mode)$/i.test(name) || dom === 'text' && /^page title$/i.test(name)) applyLook();
+    schedule();
+  }
+  function find(rx, dom) {
+    for (var k in ents) { var e = ents[k]; if (e.domain === dom && rx.test(e.name)) return e; }
+    return null;
+  }
+  function num(rx) {
+    var e = find(rx, 'sensor');
+    return e && typeof e.value === 'number' && isFinite(e.value) ? e.value : null;
+  }
+  function txt(rx) { var e = find(rx, 'text_sensor'); return e ? String(e.state || '') : ''; }
+  function isOn(e) { return !!e && (e.value === true || e.state === 'ON'); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function fmt(v, d, u) { return v === null ? '--' : v.toFixed(d) + (u || ''); }
+  // Values go in the body: a long name or layout would not fit in the address.
+  function post(dom, name, action, q) {
+    var o = { method: 'POST', credentials: 'same-origin' };
+    if (q) { o.headers = { 'Content-Type': 'application/x-www-form-urlencoded' }; o.body = q.replace(/^\?/, ''); }
+    return fetch('/' + dom + '/' + encodeURIComponent(name) + '/' + action, o).then(function (r) {
+      if (!r.ok) { say(r.status === 401 ? 'Signed out. Reload the page and sign in.' : 'That did not save. Try again.'); throw new Error('HTTP ' + r.status); }
+      return r;
+    });
+  }
+  function bytes(t) { return unescape(encodeURIComponent(t)).length; }   // UTF-8 length, as the unit counts
+  function say(m) {
+    toast = m; clearTimeout(toastT);
+    toastT = setTimeout(function () { toast = ''; schedule(); }, 4000);
+    schedule();
+  }
+  function linkOk() { return /stream/i.test(txt(/link status/i)); }
+
+  /* ------------------------------------------------- names, icons, layout */
+  function parsePairs(s, sep) {   // "a=b<sep>c=d" -> {a: b, c: d}
+    var o = {};
+    String(s || '').split(sep).forEach(function (p) {
+      var i = p.indexOf('=');
+      if (i > 0) o[p.slice(0, i).trim()] = p.slice(i + 1).trim();
+    });
+    return o;
+  }
+  // config name -> "48.15"; a trailing "!" marks an option only some vans have (starts hidden).
+  var optionalNow = {};
+  function chanMap() {
+    var m = parsePairs(txt(/^channel map$/i), ';');
+    optionalNow = {};
+    for (var k in m) if (/!$/.test(m[k])) { m[k] = m[k].slice(0, -1); optionalNow[m[k]] = true; }
+    return m;
+  }
+  function fixed() {                                                        // "48.12" -> true
+    var o = {};
+    txt(/^fixed channels$/i).split(/\s+/).forEach(function (k) { if (/^\d+\.\d+$/.test(k)) o[k] = true; });
+    return o;
+  }
+  function labels() { return parsePairs(txt(/^switch names$/i), '; '); }     // "48.15" -> RedVision name
+  function layout() {                                                       // "48.15" -> {n, i, s}
+    var all = '', o = {};
+    for (var i = 1; i <= 4; i++) { var t = find(new RegExp('^page layout ' + i + '$', 'i'), 'text'); if (t && t.state) all += (all ? '|' : '') + t.state; }
+    all.split('|').forEach(function (e) {
+      var f = e.split('~');
+      if (f.length >= 4 && f[0]) o[f[0]] = { n: f[1], i: f[2], s: f[3] === '0' ? false : f[3] === '1' ? true : undefined };
+    });
+    return o;
+  }
+  // What one switch (or tank) looks like on the page: config name -> {key, name, icon, shown}.
+  function look(n, map, lab, lay) {
+    var key = map[n] || '', l = lay[key] || {}, rv = lab[key];
+    var auto = rv && !GENERIC.test(rv) ? rv : n;
+    var name = l.n || auto;
+    var fx = !!(key && fixedNow[key]), opt = !!(key && optionalNow[key]);
+    return { key: key, cfg: n, auto: auto, name: name, icon: l.i || guess(name), fixed: fx, optional: opt,
+      shown: l.s !== undefined ? l.s : !(fx || opt) };
+  }
+  function guess(n) {
+    var r = [[/^all /i, 'group'], [/ceiling/i, 'ceiling'], [/reading/i, 'lamp'], [/bed/i, 'bed'], [/kitchen/i, 'kitchen'],
+      [/lounge|sofa/i, 'sofa'], [/toilet power/i, 'socket'], [/toilet|bathroom|ensuite/i, 'toilet'], [/awning/i, 'awning'],
+      [/strip|led/i, 'strip'], [/spot|external|outside|flood/i, 'spot'], [/tunnel/i, 'tunnel'], [/entrance|door|step/i, 'door'],
+      [/light|lamp/i, 'light'], [/fan|exhaust/i, 'fan'], [/air ?con/i, 'aircon'], [/pump/i, 'pump'], [/tank|water/i, 'water'],
+      [/shower/i, 'shower'], [/hot water|boiler|heater/i, 'boiler'], [/fridge|freezer/i, 'fridge'], [/inverter/i, 'bolt'],
+      [/socket|power point|gpo|240/i, 'socket'], [/apple|tv/i, /apple/i.test(n) ? 'apple' : 'tv'], [/radio|stereo/i, 'radio'],
+      [/speaker|audio/i, 'speaker'], [/gps|odometer|tracker/i, 'gps'], [/starlink|satellite|dish/i, 'sat'], [/router|wifi|modem/i, 'router'],
+      [/compressor|air bag|airbag|tyre/i, 'air'], [/coffee/i, 'coffee']];
+    for (var i = 0; i < r.length; i++) if (r[i][0].test(n)) return r[i][1];
+    return 'power';
+  }
+  function group(n) {
+    if (/light|lamp|led|awning/i.test(n)) return 'Lights';
+    if (/pump|water|tank|shower/i.test(n)) return 'Water';
+    return 'Power and devices';
+  }
+  var fixedNow = {};
+  function allSwitches() {
+    var map = chanMap(), lab = labels(), lay = layout();
+    fixedNow = fixed();
+    // A pump output RedVision names after its tank ("Water Tank 1") reads as "Water Tank 1 Pump".
+    var tanks = {};
+    for (var k in ents) { var e = ents[k]; if (e.domain === 'sensor' && e.uom === '%' && map[e.name]) tanks[(lab[map[e.name]] || e.name).toLowerCase()] = 1; }
+    return order.map(function (n) {
+      var x = look(n, map, lab, lay);
+      if (tanks[x.auto.toLowerCase()]) { if (x.name === x.auto) x.name += ' Pump'; x.auto += ' Pump'; if (x.icon === guess(x.auto.replace(/ Pump$/, ''))) x.icon = 'pump'; }
+      return x;
+    });
+  }
+
+  /* -------------------------------------------------------------- theming */
+  function applyLook() {
+    var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select');
+    var saved = {};
+    try { saved = { t: localStorage.cvTheme, m: localStorage.cvMode }; } catch (e) {}
+    var theme = th && th.state ? String(th.state).toLowerCase() : (saved.t || 'summer');
+    var mode = md && md.state ? String(md.state).toLowerCase() : (saved.m || 'system');
+    if (!THEMES[theme]) theme = 'autumn';
+    var tone = mode === 'light' || mode === 'dark' ? mode : (dark && dark.matches ? 'dark' : 'light');
+    var h = document.documentElement;
+    h.setAttribute('data-theme', theme); h.setAttribute('data-tone', tone);
+    try { localStorage.cvTheme = theme; localStorage.cvMode = mode; } catch (e) {}
+    var t = find(/^page title$/i, 'text');
+    document.title = t && t.state ? t.state : 'Caravan';
+    try { localStorage.cvTitle = document.title; } catch (e) {}   // for the sign-in page
+    appIcon();
+  }
+  var iconFor = '';
+  function appIcon() {
+    var t = title(), acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#d98a1f';
+    if (iconFor === t + acc) return;
+    iconFor = t + acc;
+    try {
+      var c = document.createElement('canvas'); c.width = c.height = 180;
+      var g = c.getContext('2d'); g.fillStyle = acc; g.fillRect(0, 0, 180, 180);
+      g.translate(30, 30); g.scale(5, 5); g.fillStyle = '#fff'; g.fill(new Path2D(P.light));
+      var png = c.toDataURL('image/png');
+      var set = function (sel, make) { var el = document.head.querySelector(sel); if (!el) { el = make(); document.head.appendChild(el); } return el; };
+      set('link[rel=apple-touch-icon]', function () { var l = document.createElement('link'); l.rel = 'apple-touch-icon'; return l; }).href = png;
+      set('meta[name=apple-mobile-web-app-capable]', function () { var m = document.createElement('meta'); m.name = 'apple-mobile-web-app-capable'; return m; }).content = 'yes';
+      set('meta[name=apple-mobile-web-app-title]', function () { var m = document.createElement('meta'); m.name = 'apple-mobile-web-app-title'; return m; }).content = t;
+      var man = { name: t, short_name: t, start_url: location.origin + '/', display: 'standalone', background_color: acc, theme_color: acc,
+        icons: [{ src: png, sizes: '180x180', type: 'image/png' }] };
+      set('link[rel=manifest]', function () { var l = document.createElement('link'); l.rel = 'manifest'; return l; }).href =
+        URL.createObjectURL(new Blob([JSON.stringify(man)], { type: 'application/manifest+json' }));
+    } catch (e) {}
+  }
+  function title() { var t = find(/^page title$/i, 'text'); return t && t.state ? t.state : 'Caravan'; }
+
+  /* ----------------------------------------------------------------- home */
+  function header() {
+    var ok = linkOk();
+    return '<header><div class="hd"><h1>' + esc(title()) + '</h1>' +
+      '<span class="chip ' + (ok ? 'ok' : '') + '"><i></i>' + (ok ? 'Connected' : (live ? 'Not connected' : 'Loading')) + '</span></div>' +
+      '<button class="orb" data-act="view" data-n="settings" aria-label="Settings">' + ic('gear', 22) + '</button></header>';
+  }
+  function capsules(sw) {
+    var c = [];
+    var soc = num(/state of charge|battery so[ch]/i), cur = num(/^battery current$/i);
+    if (soc !== null) c.push([cur !== null && cur > 0.3 ? 'bolt' : 'battery', Math.round(soc) + '%' + (cur !== null && cur > 0.3 ? ' charging' : ''), soc <= 25 ? 'warn' : '']);
+    [['Mains', /mains connected|ac input active/i, 'plug'], ['Car', /car charging|dc input active/i, 'car'], ['Solar', /solar charging|solar input active/i, 'sun']]
+      .forEach(function (s) { if (isOn(find(s[1], 'binary_sensor'))) c.push([s[2], s[0], 'on']); });
+    var lights = sw.filter(function (x) { return x.shown && !/^all /i.test(x.cfg) && group(x.name) === 'Lights' && isOn(ents['switch/' + x.cfg]); }).length;
+    if (lights) c.push(['light', lights + (lights === 1 ? ' light on' : ' lights on'), 'on']);
+    sw.forEach(function (x) { if (x.shown && /pump/i.test(x.name) && isOn(ents['switch/' + x.cfg])) c.push(['pump', x.name + ' on', 'on']); });
+    tankList().forEach(function (t) { if (t.warn) c.push([t.grey ? 'grey' : 'water', t.name + (t.grey ? ' nearly full' : ' low'), 'warn']); });
+    if (isOn(find(/^display busy$/i, 'binary_sensor')) && !linkOk()) c.push(['bt', 'Phone app connected', '']);
+    if (isOn(find(/fault active/i, 'binary_sensor'))) c.push(['lock', 'Fault: see Settings', 'warn']);
+    var up = updInfo();
+    if (up.ready || up.busy) c.push(['star', up.busy ? 'Updating' : 'Update ready', 'on upd']);
+    if (!c.length) return '';
+    return '<div class="caps">' + c.map(function (x) {
+      return /upd/.test(x[2]) ? '<button class="cap ' + x[2] + '" data-act="view" data-n="settings">' + ic(x[0], 16) + esc(x[1]) + '</button>'
+        : '<span class="cap ' + x[2] + '">' + ic(x[0], 16) + esc(x[1]) + '</span>';
+    }).join('') + '</div>';
+  }
+  function battery() {
+    var soc = num(/state of charge|battery so[ch]/i), cur = num(/^battery current$/i), load = num(/^load current$/i);
+    var v = soc === null ? 0 : Math.max(0, Math.min(100, soc)), R = 52, L = 2 * Math.PI * R;
+    var ring = '<svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="' + R + '" class="rt"/>' +
+      '<circle cx="60" cy="60" r="' + R + '" class="rv' + (soc !== null && soc <= 25 ? ' low' : '') + '" stroke-dasharray="' + (L * v / 100).toFixed(1) + ' ' + L.toFixed(1) + '"/></svg>';
+    return '<section class="glass bat">' +
+      '<div class="rw">' + ring + '<div class="rl"><b>' + (soc === null ? '--' : Math.round(soc)) + '<small>%</small></b><span>Battery</span></div></div>' +
+      '<div class="kv">' +
+      kv(fmt(num(/^battery voltage$/i), 1, ' V'), 'Voltage') +
+      kv(cur === null ? '--' : (cur > 0 ? '+' : '') + cur.toFixed(1) + ' A', cur !== null && cur > 0 ? 'Charging' : 'Using') +
+      kv(fmt(load, 1, ' A'), 'Loads') +
+      kv(esc(txt(/charging stage/i) || '--'), 'Stage') + '</div></section>';
+  }
+  function kv(v, l) { return '<div><b>' + v + '</b><span>' + l + '</span></div>'; }
+
+  function sources() {
+    var s = [
+      { n: 'Mains', i: 'plug', on: isOn(find(/mains connected|ac input active/i, 'binary_sensor')), v: num(/mains input current|ac input current/i), u: ' A' },
+      { n: 'Car', i: 'car', on: isOn(find(/car charging|dc input active/i, 'binary_sensor')), v: num(/car input current|dc input current/i), u: ' A' },
+      { n: 'Solar', i: 'sun', on: isOn(find(/solar charging|solar input active/i, 'binary_sensor')), v: num(/^solar power$/i), u: ' W' }
+    ];
+    var h = '<h2>Charging</h2><div class="glass srcs" role="list">';
+    s.forEach(function (x) {
+      var val = !linkOk() ? '--' : x.on ? (x.v === null ? 'Active' : fmt(x.v, x.u === ' W' ? 0 : 1, x.u)) : 'Not charging';
+      h += '<div class="srci' + (x.on && linkOk() ? ' on' : '') + '" role="listitem">' +
+        '<span class="si">' + ic(x.i, 18) + x.n + '</span><b>' + val + '</b>' +
+        (x.on && linkOk() ? '<span class="flow"><i></i></span>' : '') + '</div>';
+    });
+    return h + '</div>';
+  }
+
+  function tankList() {
+    var map = chanMap(), lab = labels(), lay = layout(), list = [];
+    for (var k in ents) {
+      var e = ents[k];
+      if (e.domain !== 'sensor' || !/tank|water/i.test(e.name) || typeof e.value !== 'number' || e.uom !== '%') continue;
+      var lk = look(e.name, map, lab, lay), v = Math.max(0, Math.min(100, e.value)), grey = /grey|gray|black/i.test(lk.name + ' ' + e.name);
+      if (!lk.shown) continue;
+      list.push({ name: lk.name.replace(/ tank$/i, ''), v: v, grey: grey, warn: grey ? v >= 75 : v <= 25, cfg: e.name });
+    }
+    list.sort(function (a, b) { return (a.grey ? 1 : 0) - (b.grey ? 1 : 0) || a.cfg.localeCompare(b.cfg, undefined, { numeric: true }); });
+    return list;
+  }
+  function tanks() {
+    var list = tankList();
+    if (!list.length) return '';
+    var h = '<h2>Water</h2><div class="tanks">';
+    list.forEach(function (t) {
+      h += '<div class="glass tk' + (t.grey ? ' grey' : '') + (t.warn ? ' warn' : '') + '"><div class="lvl"><i style="height:' + t.v + '%"></i></div>' +
+        '<b>' + Math.round(t.v) + '%</b><span>' + esc(t.name) + '</span></div>';
+    });
+    return h + '</div>';
+  }
+
+  function switches(sw) {
+    var groups = { 'Lights': [], 'Water': [], 'Power and devices': [] };
+    sw.forEach(function (x) { if (x.shown) groups[group(x.name)].push(x); });
+    groups.Lights.sort(function (a, b) { return (/^all /i.test(b.cfg) ? 1 : 0) - (/^all /i.test(a.cfg) ? 1 : 0); });
+    var h = '';
+    ['Lights', 'Water', 'Power and devices'].forEach(function (g) {
+      var list = groups[g];
+      if (!list.length) return;
+      var count = list.filter(function (x) { return !/^all /i.test(x.cfg) && isOn(ents['switch/' + x.cfg]); }).length;
+      h += '<h2>' + g + (count ? '<span>' + count + ' on</span>' : '') + '</h2><div class="grid">';
+      list.forEach(function (x) {
+        var on = isOn(ents['switch/' + x.cfg]), all = /^all /i.test(x.cfg), lock = CONFIRM_OFF.test(x.name);
+        h += '<button class="glass tile sw' + (on ? ' on' : '') + (all ? ' all' : '') + '" data-act="sw" data-n="' + esc(x.cfg) + '">' +
+          '<span class="bub">' + ic(x.icon, 22) + '</span><span class="nm">' + esc(x.name) + '</span>' +
+          '<small>' + (on ? 'On' : 'Off') + (lock ? ' ' + ic('lock', 11) : '') + '</small></button>';
+      });
+      h += '</div>';
+    });
+    if (ask) {
+      var a = sw.filter(function (x) { return x.cfg === ask; })[0];
+      h += '<div class="scrim" data-act="cancel"></div><div class="glass sheet"><p>Turn off the ' + esc((a ? a.name : ask).toLowerCase()) + '?</p><div class="row">' +
+        '<button class="b" data-act="cancel">Cancel</button><button class="b warn" data-act="confirm">Turn off</button></div></div>';
+    }
+    return h;
+  }
+
+  function home() {
+    var sw = allSwitches();
+    var h = header() + '<main>' + capsules(sw) + battery();
+    if (live && !linkOk()) {
+      var mode = find(/connection$/i, 'select');
+      if (isOn(find(/^display busy$/i, 'binary_sensor')))
+        h += '<div class="note">The phone app is using the display. Switches and live readings come back once it disconnects.</div>';
+      else h += '<div class="note">Switches work while the unit is connected to the display. ' +
+        (mode && /off/i.test(mode.state) ? 'Connection is set to Off, so the phone app has the display.' :
+          mode && /periodic/i.test(mode.state) ? 'It checks every few minutes. Tap Connect now to switch straight away.' : 'Connecting...') +
+        ' <button class="lnk" data-act="checknow">Connect now</button></div>';
+    }
+    return h + sources() + tanks() + switches(sw) + '<p class="foot">Tap the gear to rename switches, change icons or colours. <button class="lnk" data-act="view" data-n="help">Help</button></p></main>';
+  }
+
+  /* -------------------------------------------------------------- sign-in */
+  function loadAuth() {
+    return fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (j) { auth = j; schedule(); }).catch(function () {});
+  }
+  function authPost(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body || 'x=1', credentials: 'same-origin' })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save.'); return j; }); });
+  }
+  function pwFields(needCurrent) {
+    function f(id, ph, ac) { return '<input id="' + id + '" type="password" autocomplete="' + ac + '" placeholder="' + ph + '" value="' + esc(edit[id] || '') + '">'; }
+    return (needCurrent ? f('pwc', 'Current password', 'current-password') : '') +
+      f('pwn', 'New password (6 or more characters)', 'new-password') + f('pwn2', 'New password again', 'new-password');
+  }
+  function savePw() {
+    var n = edit.pwn || '';
+    if (n.length < 6) { say('Use at least 6 characters.'); return; }
+    if (n !== (edit.pwn2 || '')) { say('The two new passwords are different.'); return; }
+    var first = !auth || !auth.set || !auth.codes;
+    authPost('/auth/password', 'current=' + encodeURIComponent(edit.pwc || '') + '&new=' + encodeURIComponent(n))
+      .then(function () { edit.pwc = edit.pwn = edit.pwn2 = undefined; say('Password saved.');
+        return first ? makeCodes(n) : loadAuth(); })
+      .catch(function (e) { say(e.message); });
+  }
+  function makeCodes(pw) {
+    return authPost('/auth/codes', 'current=' + encodeURIComponent(pw || '')).then(function (j) { codes = j.codes; return loadAuth(); }, function (e) { say(e.message); });
+  }
+  function codesBox() {
+    if (!codes) return '';
+    return '<div class="codes"><p><b>Your backup codes</b></p><p class="mut">Each code signs you in once if you forget the password. ' +
+      'Keep them somewhere safe away from the van, like a note on your phone. This is the only time they are shown.</p>' +
+      '<ol>' + codes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ol>' +
+      '<div class="row"><button class="b" data-act="codecopy">Copy</button><button class="b acc" data-act="codedone">I have saved them</button></div></div>';
+  }
+  function signinCard() {
+    if (!auth) return '';
+    var h = '<section class="glass card"><h3>' + ic('lock', 20) + 'Sign-in</h3>';
+    if (codes) return h + codesBox() + '</section>';
+    if (!auth.set || auth.recovered) {
+      h += '<p class="' + (auth.recovered ? 'warnt' : 'mut') + '">' + (auth.recovered ? 'You signed in with a backup code. Set a new password now.' :
+        'Anyone on the caravan Wi-Fi can open this page and switch things. Set a password to keep it to your family.') + '</p>' +
+        pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save password</button>';
+      return h + '</section>';
+    }
+    h += '<p class="mut">This page asks for a password. Backup codes left: ' + auth.codes + ' of 8.</p>' +
+      '<details><summary>Change password</summary>' + pwFields(true) + '<button class="b wide" data-act="pwsave">Save new password</button>' +
+      '<p class="mut">Changing it signs out every other phone and computer.</p></details>' +
+      '<details><summary>Make new backup codes</summary><p class="mut">The old codes stop working.</p>' +
+      '<input id="pwcd" type="password" autocomplete="current-password" placeholder="Password" value="' + esc(edit.pwcd || '') + '">' +
+      '<button class="b wide" data-act="codesnew">Make new codes</button></details>' +
+      '<div class="row"><button class="b" data-act="signout">Sign out</button><button class="b" data-act="signoutall">Sign out other devices</button></div>';
+    return h + '</section>';
+  }
+
+  /* --------------------------------------------------------- setup wizard */
+  // Opens by itself while no display is paired or no page password is set (unless skipped on this
+  // device), and again from Settings.
+  var laterNow = false;
+  var STEPS = ['Welcome', 'Find your display', 'Pair', 'Your switches', 'Connection', 'Password', 'All done'];
+  function needsSetup() {
+    var mac = find(/display mac/i, 'text');
+    if (laterNow) return false;   // "Finish later": not again until the page is reloaded
+    try { if (localStorage.cvSetupSkipped) return false; } catch (e) {}
+    return !!mac && auth !== null && (!mac.state || !auth.set);
+  }
+  function wizard() {
+    var h = '<header><div class="hd"><h1>Set up</h1><span class="chip">Step ' + (step + 1) + ' of ' + STEPS.length + ': ' + STEPS[step] + '</span></div>' +
+      (step ? '<button class="b sm" data-act="wizlater">Finish later</button>' : '<button class="b sm" data-act="wizskip">Skip</button>') + '</header><main>' +
+      '<div class="dots">' + STEPS.map(function (x, i) { return '<i class="' + (i < step ? 'done' : i === step ? 'cur' : '') + '"></i>'; }).join('') + '</div>' +
+      '<section class="glass card wiz">';
+    var mac = find(/display mac/i, 'text'), found = txt(/display found/i), m = (found.match(/([0-9A-F]{2}:){5}[0-9A-F]{2}/i) || [])[0];
+    var link = txt(/link status/i), ok = linkOk(), names = txt(/^switch names$/i);
+    if (step === 0) {
+      var t = find(/^page title$/i, 'text');
+      h += '<div class="hero">' + ic('fire', 40) + '</div><h3>Welcome</h3>' +
+        '<p>This little unit talks to your RedVision display over Bluetooth, so you can see your battery and water and switch things on from your phone, and from Home Assistant if you use it.</p>' +
+        '<p>Setting up takes about five minutes. Sit somewhere you can see the RedVision display.</p>' +
+        (t ? '<label>What should we call it?<input id="ttl" maxlength="32" placeholder="Caravan" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '"></label>' : '') +
+        (find(/^page theme$/i, 'select') ? '<p class="lab">Pick your colours</p><div class="sw4">' + Object.keys(THEMES).map(function (k) {
+          var th = find(/^page theme$/i, 'select');
+          return '<button class="swatch s-' + k + (String(th.state).toLowerCase() === k ? ' sel' : '') + '" data-act="theme" data-n="' + THEMES[k] + '"><i></i>' + THEMES[k] + '</button>';
+        }).join('') + '</div>' : '');
+    } else if (step === 1) {
+      h += '<div class="hero">' + ic('bt', 40) + '</div><h3>Find your display</h3>' +
+        '<p>Close the RedVision app on every phone and tablet nearby. The display only talks to one device at a time.</p>' +
+        (mac && mac.state ? '<p class="okt">' + ic('check', 18) + ' Display saved: ' + esc(mac.state) + '</p>' :
+          m ? '<p class="okt">' + ic('check', 18) + ' Found: ' + esc(found) + '</p><button class="b wide acc" data-act="usefound">Use this display</button>' :
+            '<p class="mut wait">Looking for the display...</p><p class="mut">If nothing shows within a minute, check the display is on and the RedVision app is closed.</p>');
+    } else if (step === 2) {
+      h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Pair with the display</h3>' +
+        (ok ? '<p class="okt">' + ic('check', 18) + ' Paired and connected.</p>' :
+          '<ol><li>On the display, open <b>Settings</b>, then <b>Bluetooth</b>.</li>' +
+          '<li>Tap <b>Pair now</b> below.</li><li>A 6-digit code appears on the display. Type it here. It sends on the sixth digit.</li></ol>' +
+          (isOn(find(/pairing required/i, 'binary_sensor')) ? '<p class="warnt">The display is waiting for the code.</p>' : '') +
+          '<div class="row"><button class="b acc" data-act="pair">Pair now</button>' +
+          '<input id="code" inputmode="numeric" maxlength="6" placeholder="123456" value="' + esc(codeVal) + '"></div>' +
+          '<p class="mut">Status: ' + esc(link || 'waiting') + '</p>');
+    } else if (step === 3) {
+      var cnt = names ? names.split('; ').filter(function (x) { return !GENERIC.test(x.split('=')[1] || '') && !/input|ignition|master|voltage|current|solenoid/i.test(x); }).length : 0;
+      h += '<div class="hero">' + ic('list', 40) + '</div><h3>Your switches</h3>' +
+        '<p>The unit reads the names you see on the display, so your lights and pumps show up here with the same names.</p>' +
+        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p><p class="mut">You can rename, re-icon or hide any of them later in Settings, Switches.</p>' :
+          ok ? '<button class="b wide acc" data-act="readnames">Read names now</button><p class="mut">Takes about half a minute.</p>' :
+            '<p class="mut">Waiting for the connection to the display...</p>');
+    } else if (step === 4) {
+      var mode = find(/connection$/i, 'select');
+      h += '<div class="hero">' + ic('bt', 40) + '</div><h3>How should it connect?</h3>' +
+        '<p>The display can only talk to one thing at a time: this unit or the RedVision phone app.</p>';
+      if (mode) [['Check periodically', 'Recommended. Checks every few minutes and lets go, and skips a check while the phone app is in use.'],
+        ['Stay connected', 'Switches respond instantly, but the phone app cannot connect while it does.'],
+        ['Off (phone app)', 'Leaves the display to the phone app.']].forEach(function (o) {
+          h += '<button class="opt' + (mode.state === o[0] ? ' sel' : '') + '" data-act="wizmode" data-n="' + o[0] + '"><b>' + o[0] + '</b><span>' + o[1] + '</span></button>';
+        });
+    } else if (step === 5) {
+      h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Protect this page</h3>';
+      if (codes) h += codesBox();
+      else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Password set.</p><p class="mut">Each phone signs in once and stays signed in. Change it any time in Settings, Sign-in.</p>';
+      else h += '<p>Anyone on the caravan Wi-Fi could open this page and switch things on and off. A password keeps it to your family.</p>' +
+        pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save password</button>' +
+        '<p class="mut">Next you get backup codes, in case the password is ever forgotten.</p>';
+    } else {
+      h += '<div class="hero">' + ic('star', 40) + '</div><h3>All done</h3>' +
+        '<p>Bookmark this page, or add it to your home screen (Share, Add to Home Screen).</p>' +
+        '<p><b>Home Assistant:</b> it finds this unit by itself. Open Settings, Devices and services, and add the ESPHome device it offers.</p>' +
+        '<p><b>Away from the van:</b> see the guide for remote access with Tailscale.</p>' +
+        '<p class="mut">Everything here can be changed later under the gear icon.</p>';
+    }
+    var canNext = step === 1 ? !!(mac && mac.state) : step === 2 ? ok : step === 3 ? !!names : step === 5 ? !!(auth && auth.set && !codes) : true;
+    h += '</section><div class="row nav">' + (step ? '<button class="b" data-act="wizback">Back</button>' : '') +
+      (step < STEPS.length - 1 ? '<button class="b acc" data-act="wiznext"' + (canNext ? '' : ' disabled') + '>Next</button>' +
+        (!canNext && step > 0 ? '' : '') : '<button class="b acc" data-act="wizdone">Finish</button>') + '</div>' +
+      (!canNext && (step === 3 || step === 5 && !codes) ? '<p class="foot"><button class="lnk" data-act="wiznext2">Skip this step</button></p>' : '');
+    return h + '</main>';
+  }
+
+  /* ----------------------------------------------------------------- help */
+  function helpView() {
+    var here = window.CARAVAN_HOST || location.host, vpn = txt(/^vpn ip$/i), ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    var steps = function (list) { return '<ol>' + list.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>'; };
+    var iosSteps = steps(['Open this page in <b>Safari</b>.', 'Tap the <b>Share</b> button (the square with an arrow).',
+      'Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.']);
+    var andSteps = steps(['Open this page in <b>Chrome</b>.', 'Tap the <b>three dots</b> menu at the top right.',
+      'Tap <b>Add to Home screen</b> (or <b>Install app</b>), then <b>Add</b>.']);
+    var h = '<header>' + back('settings') + '<div class="hd"><h1>Help</h1></div></header><main>';
+    h += '<section class="glass card"><h3>' + ic('star', 20) + 'Put it on your home screen</h3>' +
+      '<p class="mut">It then opens like an app, full screen, with its own icon.</p>' +
+      '<p class="lab"><b>' + (ios ? 'iPhone and iPad (this device)' : 'iPhone and iPad') + '</b></p>' + iosSteps +
+      '<p class="lab"><b>' + (!ios ? 'Android (this device)' : 'Android') + '</b></p>' + andSteps + '</section>';
+    h += '<section class="glass card"><h3>' + ic('wifi', 20) + 'Which address to use</h3>' +
+      '<p class="mut">The icon opens the address you added it from, so pick the right one first.</p>' +
+      '<p><b>In the van only:</b> <code>http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
+      '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere, as long as the Tailscale app is on on your phone. One icon does both.</p>' +
+      (vpn ? '<p><b>With Tailscale on this unit:</b> <code>http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
+        : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Remote access once it is connected.</p>') +
+      '<p><b>With Home Assistant:</b> use the Home Assistant app instead. It reaches the van through Home Assistant.</p>' +
+      '<p class="mut">Type the address with <b>http://</b> at the front. The unit has no https certificate, so an address starting with https will not open.</p></section>';
+    h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
+      '<p class="mut">The display talks to one Bluetooth device at a time: this unit or the RedVision app. ' +
+      '<b>Check periodically</b> (recommended) connects for a few seconds every few minutes and steps aside while the app is in use. ' +
+      '<b>Stay connected</b> makes switches instant but keeps the app out. <b>Off</b> leaves the display to the app.</p>' +
+      '<p class="mut">Switches only work while connected. Tap <b>Connect now</b> on the home page to connect straight away.</p></section>';
+    h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
+      '<p class="mut">Names come from your RedVision setup. Rename, re-icon or hide any of them in Settings, Switches. ' +
+      'Circuits marked <b>Fixed</b> are held on or off by RedVision itself, so they start hidden. ' +
+      'Circuits marked <b>Option</b> are only fitted to some vans.</p></section>';
+    h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Password and backup codes</h3>' +
+      '<p class="mut">If you forget the password, sign in with a backup code, then set a new password. ' +
+      'If the codes are lost too, hold the button on the unit for 10 seconds, then let go. That clears the password, and the page asks for a new one.</p></section>';
+    h += '<section class="glass card"><h3>' + ic('gear', 20) + 'More help</h3>' +
+      '<p class="mut">Guides for Home Assistant and remote access: github.com/shanelord01/caravan-redvision-esphome</p></section>';
+    return h + '</main>';
+  }
+
+  /* ------------------------------------------------------------- settings */
+  function back(to) { return '<button class="orb" data-act="view" data-n="' + to + '" aria-label="Back">' + ic('back', 22) + '</button>'; }
+  // Firmware updates: the unit checks this project's releases every 12 hours.
+  function updInfo() {
+    var u = find(/^firmware$/i, 'update'), st = u ? String(u.state || '').toUpperCase() : '';
+    return { e: u, ready: st === 'UPDATE AVAILABLE', busy: st === 'INSTALLING', latest: u ? String(u.value || '') : '', cur: u && u.cur };
+  }
+  function updateCard() {
+    var up = updInfo();
+    if (!up.e) return '';
+    var h = '<section class="glass card' + (up.ready ? ' hi' : '') + '"><h3>' + ic('star', 20) + 'Software</h3>';
+    if (up.busy) return h + '<p class="warnt">Updating now. The unit restarts by itself in a minute or two. Leave it plugged in.</p></section>';
+    if (up.ready) {
+      h += '<p>Version <b>' + esc(up.latest) + '</b> is ready' + (up.cur ? ' (you have ' + esc(up.cur) + ')' : '') + '.</p>' +
+        (up.e.sum ? '<p class="mut">' + esc(up.e.sum) + '</p>' : '') +
+        (up.e.url ? '<p class="mut">What\'s new: ' + esc(up.e.url) + '</p>' : '') +
+        '<button class="b wide acc" data-act="upd">Install update</button>' +
+        '<p class="mut">Takes a minute or two. Switches and settings stay as they are.</p>';
+    } else {
+      h += '<p class="mut">' + (up.cur ? 'Version ' + esc(up.cur) + '. ' : '') + 'Up to date. The unit checks for new versions twice a day.</p>' +
+        '<button class="b wide" data-act="updcheck">Check now</button>';
+    }
+    return h + '</section>';
+  }
+  function settings() {
+    var mode = find(/connection$/i, 'select');
+    var found = txt(/display found/i), mac = find(/display mac/i, 'text');
+    var needPair = isOn(find(/pairing required/i, 'binary_sensor'));
+    var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main>';
+
+    if (updInfo().ready || updInfo().busy) h += updateCard();
+    h += lookCard();
+    h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches</h3><p class="mut">Rename switches and tanks, choose their icons, and hide the ones you never use.</p>' +
+      '<button class="b wide" data-act="view" data-n="customise">Customise switches</button></section>';
+
+    h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection</h3><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
+    if (mode) {
+      h += '<label>Connect to the display<select data-act="sel" data-n="' + esc(mode.name) + '">';
+      (opts[mode.name] || [mode.state]).forEach(function (o) {
+        h += '<option' + (o === mode.state ? ' selected' : '') + '>' + esc(o) + '</option>';
+      });
+      h += '</select></label><p class="mut">The display talks to one Bluetooth device at a time. ' +
+        '"Check periodically" leaves it free for the phone app between short checks, and skips a check while the app is connected. "Stay connected" makes switches instant but keeps the phone app out.</p>';
+    }
+    h += '<button class="b" data-act="checknow">Connect now</button></section>';
+
+    h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Pair with the display</h3>' +
+      '<p class="mut">Only needed once. On the display, open Settings, Bluetooth, and get ready to read the 6-digit code.</p>' +
+      '<p class="mut">Display seen nearby: ' + esc(found || 'none yet') + '</p>' +
+      (mac ? '<p class="mut">Paired display: ' + esc(mac.state || 'none') + '</p>' : '') +
+      (needPair ? '<p class="warnt">The display is asking for a pairing code.</p>' : '') +
+      '<ol class="mut"><li>Tap Pair now.</li><li>Type the code the display shows. It sends by itself on the sixth digit.</li></ol>' +
+      '<div class="row"><button class="b" data-act="pair">Pair now</button>' +
+      '<input id="code" inputmode="numeric" maxlength="6" placeholder="123456" value="' + esc(codeVal) + '"></div>' +
+      (found && mac && !mac.state ? '<button class="b wide" data-act="usefound">Use the display seen nearby</button>' : '') + '</section>';
+
+    h += signinCard() + wifiCard() + vpnCard();
+    var faults = txt(/active faults/i);
+    h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(faults || 'None') + '</p></section>';
+    h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
+    if (!(updInfo().ready || updInfo().busy)) h += updateCard();
+    h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
+    h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
+    return h + '</main>';
+  }
+  function lookCard() {
+    var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select'), t = find(/^page title$/i, 'text');
+    if (!th && !md && !t) return '';
+    var cur = th && th.state ? String(th.state).toLowerCase() : 'autumn';
+    var h = '<section class="glass card"><h3>' + ic('palette', 20) + 'Look</h3>';
+    if (t) h += '<label>Title<div class="row"><input id="ttl" maxlength="32" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '">' +
+      '<button class="b" data-act="ttlsave">Save</button></div></label>';
+    if (th) {
+      h += '<p class="lab">Colours</p><div class="sw4">';
+      Object.keys(THEMES).forEach(function (k) {
+        h += '<button class="swatch s-' + k + (k === cur ? ' sel' : '') + '" data-act="theme" data-n="' + THEMES[k] + '"><i></i>' + THEMES[k] + '</button>';
+      });
+      h += '</div>';
+    }
+    if (md) {
+      var m = String(md.state || 'System');
+      h += '<p class="lab">Light or dark</p><div class="seg">';
+      ['System', 'Light', 'Dark'].forEach(function (o) {
+        h += '<button class="' + (o.toLowerCase() === m.toLowerCase() ? 'sel' : '') + '" data-act="tone" data-n="' + o + '">' + o + '</button>';
+      });
+      h += '</div><p class="mut">System follows your phone or computer.</p>';
+    }
+    return h + '</section>';
+  }
+
+  /* ------------------------------------------------------ customise page */
+  function custView() {
+    var sw = allSwitches(), map = chanMap(), lab = labels(), lay = layout();
+    if (!cust && Object.keys(map).length) {
+      cust = {};
+      sw.forEach(function (x) { if (x.key) cust[x.key] = { n: x.name, i: x.icon, s: x.shown, auto: x.auto, ai: guess(x.auto), cfg: x.cfg, fixed: x.fixed, optional: x.optional }; });
+      for (var k in ents) {
+        var e = ents[k];
+        if (e.domain === 'sensor' && map[e.name] && e.uom === '%') {
+          var lk = look(e.name, map, lab, lay);
+          cust[lk.key] = { n: lk.name, i: '', s: lk.shown, auto: lk.auto, ai: '', cfg: e.name, tank: true };
+        }
+      }
+    }
+    var h = '<header>' + back('settings') + '<div class="hd"><h1>Switches</h1></div>' +
+      '<button class="b sm acc" data-act="custsave">Save</button></header><main>' +
+      '<p class="mut">Names start as the ones set in your RedVision system. Change any of them here, pick an icon, or hide what you never use. ' +
+      'Home Assistant keeps its own names. Circuits marked Fixed are held on or off by your RedVision setup, so they start hidden.</p>';
+    var keys = cust ? Object.keys(cust) : [];
+    if (!keys.length) h += '<p class="mut">Waiting for the switch list from the unit...</p>';
+    h += '<div class="glass list">';
+    keys.forEach(function (k) {
+      var c = cust[k];
+      h += '<div class="ci' + (c.s ? '' : ' off') + '">' +
+        (c.tank ? '<span class="bub">' + ic(/grey|black/i.test(c.n + c.cfg) ? 'grey' : 'water', 20) + '</span>' :
+          '<button class="bub pk" data-act="pick" data-n="' + esc(k) + '" aria-label="Choose icon">' + ic(c.i, 20) + '</button>') +
+        '<input data-key="' + esc(k) + '" maxlength="24" value="' + esc(c.n) + '" placeholder="' + esc(c.auto) + '">' +
+        (c.optional && !c.fixed ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' : '') +
+        (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
+        '<button class="orb sm" data-act="vis" data-n="' + esc(k) + '" aria-label="' + (c.s ? 'Hide' : 'Show') + '">' + ic(c.s ? 'eye' : 'eyeoff', 18) + '</button></div>';
+    });
+    h += '</div><div class="row"><button class="b" data-act="custreset">Reset all</button>' +
+      '<button class="b" data-act="readnames">Read names from RedVision</button></div>' +
+      '<p class="mut">Reading names pauses live readings for about half a minute.</p>';
+    if (pickFor && cust[pickFor]) {
+      h += '<div class="scrim" data-act="pickclose"></div><div class="glass sheet"><p>Icon for ' + esc(cust[pickFor].n) + '</p><div class="icons">';
+      PICK.forEach(function (n) {
+        h += '<button class="bub' + (cust[pickFor].i === n ? ' sel' : '') + '" data-act="icon" data-n="' + n + '">' + ic(n, 22) + '</button>';
+      });
+      h += '</div><button class="b wide" data-act="pickclose">Done</button></div>';
+    }
+    return h + '</main>';
+  }
+  function saveCust() {
+    var parts = [];
+    Object.keys(cust).forEach(function (k) {
+      var c = cust[k], n = String(c.n || '').replace(/[~|]/g, '').trim();
+      var nm = n && n !== c.auto ? n : '', icn = c.tank || c.i === c.ai ? '' : c.i;
+      var dflt = !(c.fixed || c.optional);   // always-on circuits and van options start hidden
+      if (nm || icn || c.s !== dflt) parts.push(k + '~' + nm + '~' + icn + '~' + (c.s === dflt ? '' : c.s ? 1 : 0));
+    });
+    var slots = ['', '', '', ''], si = 0;
+    for (var i = 0; i < parts.length; i++) {
+      while (si < 4 && (slots[si] ? bytes(slots[si]) + 1 : 0) + bytes(parts[i]) > 250) si++;
+      if (si >= 4) { say('Too many changes to save. Reset a few names and try again.'); return; }
+      slots[si] += (slots[si] ? '|' : '') + parts[i];
+    }
+    var jobs = [];
+    for (var j = 1; j <= 4; j++) {
+      var t = find(new RegExp('^page layout ' + j + '$', 'i'), 'text');
+      if (t) jobs.push(post('text', t.name, 'set', '?value=' + encodeURIComponent(slots[j - 1])));
+    }
+    if (!jobs.length) { say('This firmware has no place to keep page settings.'); return; }
+    Promise.all(jobs).then(function () { cust = null; say('Saved.'); view = 'settings'; location.hash = 'settings'; },
+      function () { say('Could not save. Check the connection to the unit.'); });
+  }
+
+  function wifiCard() {
+    if (!find(/^wi-fi 1 name$/i, 'text')) return '';
+    var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network on this list that it can find, ' +
+      'and moves down the list if one drops out. The network it was set up with is always kept as the last choice. ' +
+      'If none can be reached, it starts a hotspot called "Caravan Atom Setup" so you can fix the list from your phone.</p>';
+    for (var i = 1; i <= 3; i++) {
+      var ne = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'), saved = ne && ne.state;
+      var nv = edit['wn' + i] !== undefined ? edit['wn' + i] : (saved || '');
+      var pv = edit['wp' + i] || '';
+      h += '<div class="wf"><span class="wn">' + i + '</span><div>' +
+        '<input id="wn' + i + '" autocomplete="off" autocapitalize="off" placeholder="Network name" value="' + esc(nv) + '">' +
+        '<input id="wp' + i + '" type="password" autocomplete="new-password" placeholder="' + (saved ? 'Password (leave blank to keep)' : 'Password') + '" value="' + esc(pv) + '">' +
+        '</div></div>';
+    }
+    return h + '<p class="mut">Saving restarts the unit. It is back in about a minute, on the new network if that one is in range.</p>' +
+      '<button class="b wide" data-act="wifisave">Save and restart</button></section>';
+  }
+  function vpnCard() {
+    var key = find(/vpn auth key override/i, 'text');
+    if (!key) return '';
+    var on = isOn(find(/^vpn connected$/i, 'binary_sensor')), en = find(/^vpn enabled$/i, 'switch');
+    var ip = txt(/^vpn ip$/i), hint = txt(/vpn setup hint/i), src = txt(/vpn auth key source/i);
+    return '<section class="glass card"><h3>' + ic('shield', 20) + 'Remote access (Tailscale)</h3>' +
+      '<p class="mut">Reach this page and Home Assistant from anywhere through your own Tailscale network. ' +
+      'Make an auth key in the Tailscale admin console (Settings, Keys), paste it here and save.</p>' +
+      '<p class="mut">Status: ' + (on ? 'Connected' + (ip ? ', address ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
+      (src ? '<p class="mut">Auth key: ' + esc(src) + '</p>' : '') +
+      '<input id="vpnkey" type="password" autocomplete="off" placeholder="tskey-auth-..." value="' + esc(edit.vpnkey || '') + '">' +
+      '<div class="row"><button class="b" data-act="vpnsave">Save key</button>' +
+      (en ? '<button class="b" data-act="vpntoggle">' + (isOn(en) ? 'Turn off' : 'Turn on') + '</button>' : '') + '</div></section>';
+  }
+  function saveWifi() {
+    var jobs = [];
+    for (var i = 1; i <= 3; i++) {
+      var ne = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'), pe = find(new RegExp('^wi-fi ' + i + ' password$', 'i'), 'text');
+      if (!ne || !pe) continue;
+      var nv = (edit['wn' + i] !== undefined ? edit['wn' + i] : (ne.state || '')).trim();
+      jobs.push(post('text', ne.name, 'set', '?value=' + encodeURIComponent(nv)));
+      if (edit['wp' + i]) jobs.push(post('text', pe.name, 'set', '?value=' + encodeURIComponent(edit['wp' + i])));
+    }
+    var b = find(/save wi-fi/i, 'button');
+    Promise.all(jobs).then(function () { return b && post('button', b.name, 'press'); })
+      .then(function () { edit = {}; say('Saved. The unit is restarting.'); })
+      .catch(function () { say('Could not save. Check the connection to the unit.'); });
+  }
+
+  /* ----------------------------------------------------------------- logs */
+  function logLine(raw) {
+    var m = String(raw).replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+$/, '');
+    if (!m || logPaused) return;
+    logs.push(m);
+    if (logs.length > 400) logs.shift();
+    if (view === 'logs') schedule();
+  }
+  function logsView() {
+    var h = '<header>' + back('settings') + '<div class="hd"><h1>Logs</h1></div><button class="b sm" data-act="logpause">' + (logPaused ? 'Resume' : 'Pause') + '</button>' +
+      '<button class="b sm" data-act="logcopy">Copy</button></header><main class="glass logs">';
+    if (!logs.length) h += '<p class="mut">Waiting for log lines. Lines appear here from the moment this page opened.</p>';
+    logs.forEach(function (l) {
+      var lv = (l.match(/\]\[([EWIDV])\]/) || [])[1] || '';
+      h += '<div class="ll ' + lv + '">' + esc(l) + '</div>';
+    });
+    return h + '</main>';
+  }
+
+  /* --------------------------------------------------------------- render */
+  function schedule() { if (!pend) pend = requestAnimationFrame(render); }
+  function render() {
+    pend = 0;
+    var ae = document.activeElement;
+    if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;   // do not yank an open control
+    if (view === 'home' && !wizAuto && live && needsSetup()) { wizAuto = true; view = 'setup'; step = 0; }
+    var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'customise' ? custView() : home()) +
+      (toast ? '<div class="toast">' + esc(toast) + '</div>' : '');
+    if (html === root._last) return;
+    var y = window.scrollY, m = root.querySelector('main.logs'), top = m ? m.scrollTop : 0;
+    root.innerHTML = html; root._last = html;
+    window.scrollTo(0, y);
+    m = root.querySelector('main.logs');
+    if (m) m.scrollTop = !logPaused ? m.scrollHeight : top;
+  }
+
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-act]');
+    if (!b || b.tagName === 'SELECT') return;
+    var a = b.getAttribute('data-act'), n = b.getAttribute('data-n');
+    if (a === 'view') { if (n !== 'customise') cust = null; view = n; location.hash = n === 'home' ? '' : n; window.scrollTo(0, 0); }
+    else if (a === 'wifisave') saveWifi();
+    else if (a === 'vpnsave') {
+      var k = find(/vpn auth key override/i, 'text'), v = (edit.vpnkey || '').trim();
+      if (!k || !v) say('Paste an auth key first.');
+      else post('text', k.name, 'set', '?value=' + encodeURIComponent(v)).then(function () {
+        edit.vpnkey = ''; var r = find(/vpn reconnect/i, 'button');
+        return r && post('button', r.name, 'press');
+      }).then(function () { say('Key saved. Connecting to Tailscale...'); });
+    }
+    else if (a === 'vpntoggle') { var e2 = find(/^vpn enabled$/i, 'switch'); if (e2) post('switch', e2.name, 'toggle'); }
+    else if (a === 'logpause') logPaused = !logPaused;
+    else if (a === 'logcopy') {
+      var t = logs.join('\n');
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { say('Logs copied.'); },
+        function () { say('Copy is blocked on this connection. Select the text and copy it instead.'); });
+    }
+    else if (a === 'sw') {
+      if (!linkOk()) say('Not connected to the display yet. Tap Connect now.');
+      else if (CONFIRM_OFF.test(n + ' ' + (b.textContent || '')) && isOn(ents['switch/' + n])) ask = n;
+      else post('switch', n, 'toggle');
+    }
+    else if (a === 'cancel') ask = null;
+    else if (a === 'confirm') { post('switch', ask, 'turn_off'); ask = null; }
+    else if (a === 'checknow') {
+      var c = find(/check now/i, 'button');
+      if (c) post('button', c.name, 'press').then(function () { say('Connecting to the display...'); });
+    }
+    else if (a === 'pair') {
+      var p = find(/pair now/i, 'button');
+      if (p) post('button', p.name, 'press').then(function () { say('Pairing for 60 seconds. Type the code shown on the display.'); });
+    }
+    else if (a === 'usefound') {
+      var mac = find(/display mac/i, 'text'), mm = (txt(/display found/i).match(/([0-9A-F]{2}:){5}[0-9A-F]{2}/i) || [])[0];
+      if (mac && mm) post('text', mac.name, 'set', '?value=' + encodeURIComponent(mm)).then(function () { say('Display saved.'); });
+    }
+    else if (a === 'theme' || a === 'tone') {
+      var s = find(a === 'theme' ? /^page theme$/i : /^page mode$/i, 'select');
+      if (s) { s.state = n; applyLook(); post('select', s.name, 'set', '?option=' + encodeURIComponent(n)); }
+    }
+    else if (a === 'ttlsave') {
+      var te = find(/^page title$/i, 'text'), tv = (edit.ttl !== undefined ? edit.ttl : '').trim() || 'Caravan';
+      if (te) post('text', te.name, 'set', '?value=' + encodeURIComponent(tv)).then(function () { edit.ttl = undefined; say('Title saved.'); });
+    }
+    else if (a === 'wiznext' || a === 'wiznext2') {
+      if (step === 0 && edit.ttl !== undefined) {
+        var tt = find(/^page title$/i, 'text');
+        if (tt) post('text', tt.name, 'set', '?value=' + encodeURIComponent(edit.ttl.trim() || 'Caravan'));
+        edit.ttl = undefined;
+      }
+      if (step === 1) {   // pairing needs the unit to stay connected
+        var md0 = find(/connection$/i, 'select');
+        if (md0 && md0.state !== 'Stay connected') post('select', md0.name, 'set', '?option=' + encodeURIComponent('Stay connected'));
+      }
+      step = Math.min(step + 1, STEPS.length - 1); window.scrollTo(0, 0);
+    }
+    else if (a === 'wizback') { step = Math.max(0, step - 1); window.scrollTo(0, 0); }
+    else if (a === 'wizmode') { var md = find(/connection$/i, 'select'); if (md) { md.state = n; post('select', md.name, 'set', '?option=' + encodeURIComponent(n)); } }
+    else if (a === 'wizdone' || a === 'wizskip' || a === 'wizlater') {
+      if (a === 'wizlater') laterNow = true;
+      if (a === 'wizskip') try { localStorage.cvSetupSkipped = '1'; } catch (e) {}
+      view = 'home'; location.hash = ''; window.scrollTo(0, 0);
+    }
+    else if (a === 'pwsave') savePw();
+    else if (a === 'upd') { var ue = updInfo().e; if (ue && confirm('Install version ' + updInfo().latest + ' now? The unit restarts when it is done.')) { ue.state = 'INSTALLING'; post('update', ue.name, 'install'); } }
+    else if (a === 'updcheck') { var cb = find(/check for update/i, 'button'); if (cb) post('button', cb.name, 'press').then(function () { say('Checking for updates...'); }); }
+    else if (a === 'codesnew') { var cp = edit.pwcd; edit.pwcd = undefined; makeCodes(auth && auth.recovered ? '' : cp); }
+    else if (a === 'codedone') codes = null;
+    else if (a === 'codecopy') {
+      var ct = (codes || []).join('\n');
+      (navigator.clipboard ? navigator.clipboard.writeText(ct) : Promise.reject()).then(function () { say('Codes copied.'); },
+        function () { say('Copy is blocked on this connection. Write them down instead.'); });
+    }
+    else if (a === 'signout') authPost('/auth/logout').then(function () { location.replace('/'); });
+    else if (a === 'signoutall') authPost('/auth/signout_all').then(function () { say('Other devices signed out.'); });
+    else if (a === 'wizagain') { step = 0; view = 'setup'; location.hash = 'setup'; window.scrollTo(0, 0); }
+    else if (a === 'pick') pickFor = n;
+    else if (a === 'pickclose') pickFor = null;
+    else if (a === 'icon') { if (cust && pickFor) cust[pickFor].i = n; pickFor = null; }
+    else if (a === 'vis') { if (cust && cust[n]) cust[n].s = !cust[n].s; }
+    else if (a === 'custsave') saveCust();
+    else if (a === 'custreset') { if (cust) Object.keys(cust).forEach(function (k) { var c = cust[k]; c.n = c.auto; c.i = c.ai || c.i; c.s = !(c.fixed || c.optional); }); say('Reset. Tap Save to keep it.'); }
+    else if (a === 'readnames') {
+      var rn = find(/read switch names/i, 'button');
+      if (!linkOk()) say('Connect to the display first.');
+      else if (rn) post('button', rn.name, 'press').then(function () { cust = null; say('Reading names. This takes about half a minute.'); });
+    }
+    root._last = ''; schedule();
+  });
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (t.getAttribute('data-act') === 'sel')
+      post('select', t.getAttribute('data-n'), 'set', '?option=' + encodeURIComponent(t.value));
+    if (t.tagName === 'SELECT') t.blur();
+    root._last = ''; schedule();
+  });
+  document.addEventListener('input', function (ev) {
+    var t = ev.target, key = t.getAttribute('data-key');
+    if (key && cust && cust[key]) { cust[key].n = t.value; return; }
+    if (/^w[np][123]$|^vpnkey$|^ttl$|^pw(c|n|n2|cd)$/.test(t.id)) { edit[t.id] = t.value; return; }
+    if (t.id !== 'code') return;
+    codeVal = t.value.replace(/\D/g, '').slice(0, 6);
+    if (codeVal.length === 6) {   // the display only waits a few seconds: send on the sixth digit
+      var c = find(/pairing code/i, 'number'), v = codeVal;
+      codeVal = ''; t.blur();
+      if (c) post('number', c.name, 'set', '?value=' + parseInt(v, 10)).then(function () { say('Code sent.'); });
+    }
+  });
+  document.addEventListener('focusout', function () { setTimeout(function () { root._last = ''; schedule(); }, 0); });
+  window.addEventListener('hashchange', function () {
+    view = viewFromHash(); if (view !== 'customise') cust = null; if (view === 'settings') loadAuth(); root._last = ''; schedule();
+  });
+  if (dark && dark.addEventListener) dark.addEventListener('change', applyLook);
+
+  /* ---------------------------------------------------------------- style */
+  // Each theme: two backdrop colours, the light, the accent, and the "on" glow, in light and dark.
+  var PAL = {
+    spring: { l: ['#eef5ea', '#f8eaf0', '#ffffff', '#4f8f3a', '#dcefd2'], d: ['#13200f', '#26141c', '#6fbf5a', '#8bd37a', '#1f3a17'] },
+    summer: { l: ['#fdf3df', '#e2f1f8', '#fff7dd', '#d98a1f', '#fbe4bb'], d: ['#211a0c', '#0b1d26', '#f0b050', '#f3b862', '#3d2c0c'] },
+    autumn: { l: ['#f6ece2', '#efe0d2', '#fff2e0', '#b5602b', '#f2d8c3'], d: ['#1e1611', '#2a1c14', '#d98b4b', '#e39a62', '#3f2717'] },
+    winter: { l: ['#ebf1f8', '#f4f5f9', '#ffffff', '#3d7fc0', '#d6e6f6'], d: ['#0d141e', '#171b26', '#7fb2e6', '#8dbcec', '#18304b'] }
+  };
+  function palCss() {
+    var s = '';
+    Object.keys(PAL).forEach(function (k) {
+      ['l', 'd'].forEach(function (t) {
+        var p = PAL[k][t], dk = t === 'd';
+        s += '[data-theme=' + k + '][data-tone=' + (dk ? 'dark' : 'light') + ']{--b1:' + p[0] + ';--b2:' + p[1] + ';--lt:' + p[2] + ';--acc:' + p[3] + ';--onbg:' + p[4] +
+          (dk ? ';--tx:#f4efe9;--mut:rgba(244,239,233,.62);--glass:rgba(255,255,255,.07);--edge:rgba(255,255,255,.12);--hi:rgba(255,255,255,.10);--sh:0 10px 30px rgba(0,0,0,.35);--field:rgba(0,0,0,.25);--warn:#f29b8f;--wbg:rgba(160,40,30,.28)'
+            : ';--tx:#241d18;--mut:rgba(36,29,24,.58);--glass:rgba(255,255,255,.55);--edge:rgba(255,255,255,.75);--hi:rgba(255,255,255,.9);--sh:0 10px 30px rgba(60,40,20,.10);--field:rgba(255,255,255,.7);--warn:#b3372a;--wbg:rgba(220,90,70,.14)') + '}';
+      });
+    });
+    return s;
+  }
+  var CSS = palCss() +
+    '*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}' +
+    'html{background:var(--b1)}body{margin:0;min-height:100vh;color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;' +
+    'background:linear-gradient(160deg,var(--b1),var(--b2));background-attachment:fixed;transition:background .4s}' +
+    // the one moving light
+    'body:before{content:"";position:fixed;width:80vmax;height:80vmax;left:-20vmax;top:-30vmax;border-radius:50%;pointer-events:none;z-index:0;' +
+    'background:radial-gradient(circle,var(--lt) 0,transparent 60%);opacity:.55;animation:drift 38s ease-in-out infinite alternate}' +
+    '@keyframes drift{0%{transform:translate(0,0)}50%{transform:translate(45vw,35vh)}100%{transform:translate(15vw,70vh)}}' +
+    '@media(prefers-reduced-motion:reduce){body:before{animation:none}}' +
+    '#app{position:relative;z-index:1;max-width:620px;margin:0 auto;padding:0 16px 32px}' +
+    'button,select,input{font:inherit;color:inherit}button{cursor:pointer}' +
+    '.glass{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--sh),inset 0 1px 0 var(--hi);-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5)}' +
+    '@media(prefers-reduced-transparency:reduce){.glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--b2)}}' +
+    'header{display:flex;align-items:center;gap:12px;padding:22px 0 14px}.hd{flex:1;min-width:0}' +
+    'h1{margin:0;font-size:30px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);margin-top:4px}.chip i{width:8px;height:8px;border-radius:50%;background:var(--warn)}.chip.ok i{background:#4caf50;box-shadow:0 0 8px #4caf50}' +
+    '.orb{width:44px;height:44px;border-radius:50%;border:1px solid var(--edge);background:var(--glass);display:grid;place-items:center;color:var(--tx);flex:none;' +
+    '-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);box-shadow:var(--sh),inset 0 1px 0 var(--hi)}.orb.sm{width:36px;height:36px;box-shadow:none}' +
+    '.caps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}button.cap{font:inherit;color:var(--acc);cursor:pointer}.card.hi{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}' +
+    '.cap{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;font-size:13px;background:var(--glass);border:1px solid var(--edge);' +
+    '-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}.cap.on{color:var(--acc)}.cap.warn{color:var(--warn);background:var(--wbg)}' +
+    '.bat{display:flex;align-items:center;gap:18px;border-radius:28px;padding:18px}' +
+    '.rw{position:relative;width:120px;height:120px;flex:none}.ring{width:120px;height:120px;transform:rotate(-90deg)}' +
+    '.ring circle{fill:none;stroke-width:11;stroke-linecap:round}.rt{stroke:var(--edge)}.rv{stroke:var(--acc);transition:stroke-dasharray .6s}.rv.low{stroke:var(--warn)}' +
+    '.rl{position:absolute;inset:0;display:grid;place-content:center;text-align:center}.rl b{font-size:32px;font-weight:700;line-height:1}.rl small{font-size:16px}.rl span{font-size:12px;color:var(--mut)}' +
+    '.kv{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:12px 10px}.kv b{display:block;font-size:18px;font-weight:600}.kv span{font-size:12px;color:var(--mut)}' +
+    'h2{display:flex;justify-content:space-between;align-items:baseline;margin:26px 4px 10px;font-size:15px;font-weight:600;color:var(--mut);letter-spacing:.01em}h2 span{font-weight:500;font-size:13px;color:var(--acc)}' +
+    '.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}@media(min-width:560px){.grid{grid-template-columns:repeat(4,1fr)}}' +
+    '.tile{border-radius:22px;padding:14px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;min-height:112px;transition:transform .15s,background .3s}' +
+    '.tile .nm{font-size:14px;font-weight:600;line-height:1.2}.tile small{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:4px;margin-top:auto}' +
+    '.bub{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--field);border:1px solid var(--edge);color:var(--mut);flex:none;transition:all .3s}' +
+    '.tile.on{background:var(--onbg)}.tile.on .bub{background:var(--acc);border-color:transparent;color:#fff;box-shadow:0 0 18px var(--acc)}.tile.on small{color:var(--acc)}' +
+    '.tile:active{transform:scale(.96)}.sw.all{grid-column:1/-1;flex-direction:row;align-items:center;min-height:70px;gap:14px}.sw.all small{margin:0 0 0 auto}' +
+    '.tanks{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}' +
+    '.tk{border-radius:22px;padding:14px 8px;text-align:center}' +
+    '.lvl{height:84px;width:38px;margin:0 auto 8px;border-radius:19px;background:var(--field);border:1px solid var(--edge);position:relative;overflow:hidden}' +
+    '.lvl i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,#5aa9e6,#2f7fc4);transition:height .6s}.tk.grey .lvl i{background:linear-gradient(180deg,#a7a39c,#77736c)}.tk.warn .lvl i{background:linear-gradient(180deg,#ef8d7f,var(--warn))}' +
+    '.tk b{display:block;font-size:17px}.tk span{font-size:12px;color:var(--mut)}' +
+    '.note{margin-top:14px;padding:12px 14px;border-radius:18px;background:var(--wbg);color:var(--warn);font-size:14px}' +
+    '.lnk{border:0;background:none;color:inherit;text-decoration:underline;padding:0}' +
+    '.scrim{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:4}' +
+    '.sheet{position:fixed;left:12px;right:12px;bottom:12px;max-width:596px;margin:0 auto;border-radius:28px;padding:20px;z-index:5;max-height:75vh;overflow:auto}' +
+    '.sheet p{margin:0 0 14px;font-size:17px;font-weight:600;text-align:center}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}' +
+    '.b{border:1px solid var(--edge);background:var(--field);border-radius:14px;padding:12px;font-size:15px;margin-top:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px}' +
+    '.b.warn{background:var(--warn);color:#fff;border-color:transparent}.b.acc{background:var(--acc);color:#fff;border-color:transparent}' +
+    '.card{border-radius:24px;padding:18px;margin-top:14px}.card h3{margin:0 0 8px;font-size:17px;display:flex;align-items:center;gap:8px}.card h3 svg{color:var(--acc)}' +
+    '.mut{color:var(--mut);font-size:14px;margin:6px 0}.warnt{color:var(--warn);font-size:14px}.lab{font-size:14px;margin:14px 0 6px}' +
+    'label{display:block;font-size:14px;margin:10px 0}select,input{display:block;width:100%;margin-top:6px;padding:11px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--field)}' +
+    '.row input{margin-top:8px}input#code{letter-spacing:4px;text-align:center}ol{padding-left:20px}' +
+    '.sw4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.swatch{border:1px solid var(--edge);background:var(--field);border-radius:16px;padding:10px 4px;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:6px}' +
+    '.swatch i{width:34px;height:34px;border-radius:50%;border:2px solid var(--edge)}.swatch.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}' +
+    '.s-spring i{background:linear-gradient(135deg,#9fd48a,#f3b8cf)}.s-summer i{background:linear-gradient(135deg,#ffc35c,#6cc3e8)}.s-autumn i{background:linear-gradient(135deg,#d9874a,#8c4a2a)}.s-winter i{background:linear-gradient(135deg,#9cc8ef,#e8eef6)}' +
+    '.seg{display:flex;background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px;border-radius:11px;font-size:14px}.seg button.sel{background:var(--acc);color:#fff}' +
+    '.wf{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.wn{width:28px;height:28px;border-radius:50%;background:var(--field);display:grid;place-items:center;font-size:13px;margin-top:12px;flex:none}.wf>div{flex:1}' +
+    '.b.wide{display:flex;width:100%;margin-top:14px}.b.sm{padding:7px 12px;font-size:13px;margin:0;flex:none}' +
+    '.list{border-radius:24px;padding:6px 12px;margin:12px 0}.ci{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--edge)}.ci:last-child{border:0}' +
+    '.ci input{margin:0;flex:1}.ci.off input,.ci.off .bub{opacity:.45}.pk{cursor:pointer;color:var(--acc)}' +
+    '.icons{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;justify-items:center}.icons .bub{width:46px;height:46px;cursor:pointer}.icons .bub.sel{background:var(--acc);color:#fff}' +
+    'main.logs{font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;border-radius:18px;padding:10px;overflow-x:auto}' +
+    '.ll{white-space:pre-wrap;word-break:break-word;border-bottom:1px solid var(--edge);padding:2px 0}.ll.E{color:var(--warn)}.ll.W{color:#c98a1b}.ll.D,.ll.V{color:var(--mut)}' +
+    '.dots{display:flex;gap:6px;justify-content:center;margin:4px 0 14px}.dots i{width:8px;height:8px;border-radius:4px;background:var(--edge);transition:all .3s}.dots i.cur{width:26px;background:var(--acc)}.dots i.done{background:var(--acc);opacity:.5}' +
+    '.wiz{padding:22px}.wiz h3{font-size:22px;justify-content:center;margin:6px 0 10px}.wiz p,.wiz ol{font-size:15px}.wiz ol li{margin:6px 0}' +
+    '.hero{width:76px;height:76px;margin:4px auto 6px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;box-shadow:0 0 30px var(--acc)}' +
+    '.okt{display:flex;align-items:center;gap:6px;color:#3f9a47;font-weight:600}.wait{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}' +
+    '.opt{display:block;width:100%;text-align:left;margin:10px 0 0;padding:14px;border-radius:18px;border:1px solid var(--edge);background:var(--field)}.opt b{display:block}.opt span{font-size:13px;color:var(--mut)}.opt.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}' +
+    '.codes ol{columns:2;font:15px/1.9 ui-monospace,Menlo,monospace;padding-left:24px}.codes p{text-align:left}' +
+    'details{margin:10px 0}summary{cursor:pointer;font-size:15px;padding:6px 0}' +
+    '.srcs{display:grid;grid-template-columns:repeat(3,1fr);border-radius:22px;padding:14px 4px}' +
+    '.srci{padding:2px 12px;border-left:1px solid var(--edge);cursor:default;user-select:none}.srci:first-child{border-left:0}' +
+    '.si{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mut)}.srci b{display:block;font-size:17px;font-weight:600;margin-top:4px;color:var(--mut)}' +
+    '.srci.on .si{color:var(--acc)}.srci.on b{color:var(--tx)}' +
+    '.flow{display:block;height:3px;border-radius:2px;background:var(--edge);margin-top:8px;overflow:hidden}.flow i{display:block;height:100%;width:40%;border-radius:2px;background:var(--acc);animation:flow 1.8s linear infinite}' +
+    '@keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(250%)}}@media(prefers-reduced-motion:reduce){.flow i{animation:none;width:100%}}' +
+    '.fx{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--field);border:1px solid var(--edge);color:var(--mut);flex:none}' +
+    '.nav{margin-top:16px}.b:disabled{opacity:.45}' +
+    '.foot{text-align:center;color:var(--mut);font-size:12px;margin-top:26px}' +
+    '.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(20,16,12,.88);color:#fff;padding:11px 18px;border-radius:16px;font-size:14px;z-index:9;max-width:90%}';
+
+  function boot() {
+    var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    var vp = document.createElement('meta'); vp.name = 'viewport'; vp.content = 'width=device-width,initial-scale=1,viewport-fit=cover';
+    document.head.appendChild(vp);
+    applyLook();
+    document.body.innerHTML = '<div id="app"></div>';
+    root = document.getElementById('app');
+    render();
+    var es = new EventSource('/events');
+    es.addEventListener('state', function (m) { try { onState(JSON.parse(m.data)); } catch (e) {} });
+    es.addEventListener('log', function (m) { logLine(m.data); });
+    es.addEventListener('ping', function () { if (!live) { live = true; schedule(); } });
+    es.addEventListener('open', function () { live = true; schedule(); });
+    // Signed out (password changed elsewhere, or signed out here): show the sign-in page.
+    es.addEventListener('error', function () {
+      fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); })
+        .then(function (j) { if (j.set && !j.signed_in) location.replace('/'); }).catch(function () {});
+    });
+    loadAuth();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();

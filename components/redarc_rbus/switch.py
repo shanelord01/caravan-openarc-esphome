@@ -66,10 +66,13 @@ async def to_code(config):
     cg.add(var.set_parent(parent))
     if CONF_CHANNEL in config:
         cg.add(var.set_channel(config[CONF_CHANNEL]))
+        source = -1
         if CONF_NODE_ADDRESS in config:
             cg.add(var.set_node_address(config[CONF_NODE_ADDRESS]))
+            # Each node numbers its own channels, so read back only from this node.
+            source = config[CONF_NODE_ADDRESS]
         # Read-back: Digital IO Status (130304), 7 one-byte slots, state in bits 0-1.
-        cg.add(parent.add_listener(var, 130304, 0, 2, config[CONF_CHANNEL], 7, 1))
+        cg.add(parent.add_listener(var, 130304, 0, 2, config[CONF_CHANNEL], 7, 1, source))
     else:
         cg.add(var.set_on_frame(config[CONF_ON_FRAME]))
         cg.add(var.set_off_frame(config[CONF_OFF_FRAME]))

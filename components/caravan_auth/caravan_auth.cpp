@@ -1,0 +1,391 @@
+#include "caravan_auth.h"
+#include "esphome/core/log.h"
+#include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
+#include "esphome/components/sha256/sha256.h"
+#include <esp_http_server.h>
+#include <cstring>
+#include "esphome/components/web_server_base/origin.h"
+#ifdef USE_CAPTIVE_PORTAL
+#include "esphome/components/captive_portal/captive_portal.h"
+#endif
+
+namespace esphome::caravan_auth {
+
+static const char *const TAG = "caravan_auth";
+static const uint32_t MAGIC = 0xCA2A0001;
+static const uint32_t PREF_KEY = 0x5CA4A071;
+static const int PW_ROUNDS = 2048;
+static const char *const COOKIE = "cvs";
+static const char CODE_CHARS[] = "23456789abcdefghjkmnpqrstuvwxyz";  // no 0/o, 1/l/i
+
+static std::string clean_code(const std::string &in) {
+  std::string out;
+  for (char c : in) {
+    if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')) out += c;
+  }
+  return out;
+}
+static std::string json_str(const std::string &s) {
+  std::string o = "\"";
+  for (char c : s) {
+    if (c == '"' || c == '\\') o += '\\';
+    o += c;
+  }
+  return o + "\"";
+}
+
+void CaravanAuth::setup() {
+  this->pref_ = global_preferences->make_preference<AuthStore>(PREF_KEY, true);
+  if (!this->pref_.load(&this->store_) || this->store_.magic != MAGIC) {
+    memset(&this->store_, 0, sizeof(this->store_));
+    this->store_.magic = MAGIC;
+    random_bytes(this->store_.salt, sizeof(this->store_.salt));
+    if (!this->initial_.empty()) {
+      this->hash_pw_(this->initial_, this->store_.pw);
+      this->store_.has_pw = 1;
+    }
+    this->save_();
+  }
+  this->base_->add_handler_without_auth(this);
+}
+
+void CaravanAuth::dump_config() {
+  ESP_LOGCONFIG(TAG, "Caravan sign-in: password %s, backup codes left %u", this->store_.has_pw ? "set" : "NOT set",
+                this->store_.codes_set ? __builtin_popcount((~this->store_.codes_used) & 0xFF) : 0);
+}
+
+// Requests arrive on the web server's task; flash writes belong on the main loop.
+void CaravanAuth::save_() {
+  this->defer("save", [this]() {
+    this->pref_.save(&this->store_);
+    global_preferences->sync();
+  });
+}
+
+void CaravanAuth::reset() {
+  uint32_t m = this->store_.magic;
+  uint8_t salt[16];
+  memcpy(salt, this->store_.salt, 16);
+  memset(&this->store_, 0, sizeof(this->store_));
+  this->store_.magic = m;
+  memcpy(this->store_.salt, salt, 16);
+  this->recovered_ = 0;
+  this->save_();
+  this->fails_ = 0;
+  this->lock_until_ = 0;
+  ESP_LOGW(TAG, "Password, backup codes and sign-ins cleared: the page is open until a new password is set");
+}
+
+bool CaravanAuth::open_() const { return !this->store_.has_pw; }
+
+void CaravanAuth::hash_pw_(const std::string &pw, uint8_t out[32]) const {
+  sha256::SHA256 h;
+  h.init();
+  h.add(this->store_.salt, sizeof(this->store_.salt));
+  h.add((const uint8_t *) pw.data(), pw.size());
+  h.calculate();
+  h.get_bytes(out);
+  for (int i = 1; i < PW_ROUNDS; i++) {  // slow down guessing from a copied flash dump
+    h.init();
+    h.add(out, 32);
+    h.add(this->store_.salt, sizeof(this->store_.salt));
+    h.calculate();
+    h.get_bytes(out);
+    if ((i & 255) == 0) yield();
+  }
+}
+
+void CaravanAuth::hash_code_(const std::string &code, uint8_t out[32]) const {
+  sha256::SHA256 h;
+  h.init();
+  h.add(this->store_.salt, sizeof(this->store_.salt));
+  h.add((const uint8_t *) "code:", 5);
+  h.add((const uint8_t *) code.data(), code.size());
+  h.calculate();
+  h.get_bytes(out);
+}
+
+int CaravanAuth::session_of_(AsyncWebServerRequest *req) const {
+  char buf[512];
+  size_t n = req->get_header_to("Cookie", buf);
+  if (n == 0 || n == SIZE_MAX) return -1;
+  std::string c(buf, n);
+  size_t p = 0;
+  std::string tok;
+  while (p < c.size()) {
+    while (p < c.size() && (c[p] == ' ' || c[p] == ';')) p++;
+    size_t e = c.find(';', p);
+    if (e == std::string::npos) e = c.size();
+    if (c.compare(p, 4, "cvs=") == 0) tok = c.substr(p + 4, e - p - 4);
+    p = e;
+  }
+  if (tok.size() != 32) return -1;
+  sha256::SHA256 h;
+  h.init();
+  h.add((const uint8_t *) tok.data(), tok.size());
+  h.calculate();
+  static const uint8_t ZERO[32] = {0};
+  for (int i = 0; i < SESSIONS; i++)
+    if (memcmp(this->store_.sessions[i], ZERO, 32) != 0 && h.equals_bytes(this->store_.sessions[i]))
+      return i;
+  return -1;
+}
+
+std::string CaravanAuth::new_session_() {
+  uint8_t raw[16];
+  random_bytes(raw, sizeof(raw));
+  char tok[33];
+  format_hex_to(tok, sizeof(tok), raw, sizeof(raw));
+  sha256::SHA256 h;
+  h.init();
+  h.add((const uint8_t *) tok, 32);
+  h.calculate();
+  uint8_t i = this->store_.next_session % SESSIONS;
+  h.get_bytes(this->store_.sessions[i]);
+  this->recovered_ &= ~(1 << i);
+  this->store_.next_session = (i + 1) % SESSIONS;
+  return std::string(tok, 32);
+}
+
+bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
+  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  StringRef url = request->url_to(url_buf);
+  if (strncmp(url.c_str(), "/auth/", 6) == 0) return true;
+#ifdef USE_CAPTIVE_PORTAL
+  // While the Wi-Fi setup hotspot is up, its own page answers GET requests. Anything that changes
+  // something still needs a sign-in, so nobody in range of the open hotspot can switch outputs.
+  if (request->method() == HTTP_GET && captive_portal::global_captive_portal != nullptr &&
+      captive_portal::global_captive_portal->is_active())
+    return false;
+#endif
+  if (this->open_()) return false;
+  return this->session_of_(request) < 0;  // signed in: let the normal page answer
+}
+
+void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::string &json, const std::string &cookie) {
+  httpd_req_t *r = *req;
+  const char *st = code == 200 ? "200 OK" : code == 401 ? "401 Unauthorized" : code == 403 ? "403 Forbidden"
+                 : code == 429 ? "429 Too Many Requests" : "400 Bad Request";
+  httpd_resp_set_status(r, st);
+  httpd_resp_set_type(r, "application/json");
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  if (!cookie.empty()) httpd_resp_set_hdr(r, "Set-Cookie", cookie.c_str());
+  httpd_resp_send(r, json.data(), json.size());
+}
+
+bool CaravanAuth::locked_(AsyncWebServerRequest *req) {
+  int32_t wait = (int32_t) (this->lock_until_ - millis());
+  if (this->lock_until_ != 0 && wait > 0) {
+    this->send_json_(req, 429, "{\"error\":\"Too many tries.\",\"wait\":" + to_string((wait + 999) / 1000) + "}");
+    return true;
+  }
+  return false;
+}
+void CaravanAuth::failed_() {
+  if (this->fails_ < 250) this->fails_++;
+  if (this->fails_ >= 5) {  // 30 s, doubling to 15 min
+    uint32_t s = 30u << std::min<uint8_t>(this->fails_ - 5, 5);
+    this->lock_until_ = millis() + std::min<uint32_t>(s, 900) * 1000;
+  }
+  ESP_LOGW(TAG, "Sign-in failed (%u in a row)", this->fails_);
+}
+
+void CaravanAuth::login_(AsyncWebServerRequest *req) {
+  if (this->locked_(req)) return;
+  bool keep = req->arg("keep") != "0";
+  bool ok = false, recovered = false;
+  std::string pw = req->arg("password"), code = clean_code(req->arg("code"));
+  if (!pw.empty()) {
+    uint8_t h[32];
+    this->hash_pw_(pw, h);
+    ok = constant_time_equals(h, this->store_.pw, 32);
+  } else if (code.size() == 10 && this->store_.codes_set) {
+    uint8_t h[32];
+    this->hash_code_(code, h);
+    for (int i = 0; i < CODES; i++) {
+      if (!(this->store_.codes_used & (1 << i)) && constant_time_equals(h, this->store_.codes[i], 32)) {
+        this->store_.codes_used |= 1 << i;
+        ok = recovered = true;
+        ESP_LOGW(TAG, "Signed in with backup code %d", i + 1);
+        break;
+      }
+    }
+  }
+  if (!ok) {
+    this->failed_();
+    if (!this->locked_(req))
+      this->send_json_(req, 401, pw.empty() ? "{\"error\":\"That code did not work. Each code works once.\"}"
+                                            : "{\"error\":\"Wrong password.\"}");
+    return;
+  }
+  this->fails_ = 0;
+  this->lock_until_ = 0;
+  std::string tok = this->new_session_();
+  uint8_t idx = (this->store_.next_session + SESSIONS - 1) % SESSIONS;
+  if (recovered) this->recovered_ |= 1 << idx;
+  this->save_();
+  std::string cookie = std::string(COOKIE) + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict" +
+                       (keep ? "; Max-Age=31536000" : "");
+  this->send_json_(req, 200, recovered ? "{\"ok\":true,\"recovered\":true}" : "{\"ok\":true}", cookie);
+}
+
+bool CaravanAuth::same_origin_(AsyncWebServerRequest *req) const {
+  char origin[web_server_base::MAX_ORIGIN_LENGTH + 1];
+  size_t origin_len = req->get_header_to("Origin", origin);
+  if (origin_len == 0) return true;  // not a cross-site browser request
+  if (origin_len == SIZE_MAX) return false;
+  char host[web_server_base::MAX_ORIGIN_LENGTH + 1];
+  size_t host_len = req->get_header_to("Host", host);
+  if (host_len == SIZE_MAX) host_len = 0;
+  return web_server_base::is_origin_allowed(origin, origin_len, host, host_len, nullptr);
+}
+
+void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
+  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  StringRef u = req->url_to(url_buf);
+  std::string url(u.c_str());
+  bool post = req->method() == HTTP_POST;
+  int s = this->session_of_(req);
+  bool in = this->open_() || s >= 0;
+  int left = this->store_.codes_set ? __builtin_popcount((~this->store_.codes_used) & 0xFF) : 0;
+
+  if (url == "/auth/state") {
+    this->send_json_(req, 200, std::string("{\"set\":") + (this->store_.has_pw ? "true" : "false") +
+                                   ",\"signed_in\":" + (s >= 0 ? "true" : "false") + ",\"codes\":" + to_string(left) +
+                                   ",\"recovered\":" + (s >= 0 && (this->recovered_ & (1 << s)) ? "true" : "false") + "}");
+    return;
+  }
+  if (post && !this->same_origin_(req)) {  // another website posting to this page
+    this->send_json_(req, 403, "{\"error\":\"Request from another website refused.\"}");
+    return;
+  }
+  if (url == "/auth/login" && post) { this->login_(req); return; }
+  if (url == "/auth/logout" && post) {
+    if (s >= 0) { memset(this->store_.sessions[s], 0, 32); this->save_(); }
+    this->send_json_(req, 200, "{\"ok\":true}", std::string(COOKIE) + "=; Path=/; Max-Age=0");
+    return;
+  }
+  if (!post || !in) {
+    if (!in && !post && (url == "/" || url == "/index.html")) { this->login_page_(req); return; }
+    this->send_json_(req, 401, "{\"error\":\"Sign in first.\"}");
+    return;
+  }
+  if (url == "/auth/password") {
+    std::string cur = req->arg("current"), nw = req->arg("new");
+    bool allowed = !this->store_.has_pw || (s >= 0 && (this->recovered_ & (1 << s)));
+    if (!allowed) {
+      if (this->locked_(req)) return;
+      uint8_t h[32];
+      this->hash_pw_(cur, h);
+      allowed = constant_time_equals(h, this->store_.pw, 32);
+      if (!allowed) { this->failed_(); this->send_json_(req, 403, "{\"error\":\"Current password is wrong.\"}"); return; }
+    }
+    if (nw.size() < 6) { this->send_json_(req, 400, "{\"error\":\"Use at least 6 characters.\"}"); return; }
+    this->hash_pw_(nw, this->store_.pw);
+    this->store_.has_pw = 1;
+    memset(this->store_.sessions, 0, sizeof(this->store_.sessions));  // sign out everywhere else
+    this->recovered_ = 0;
+    std::string tok = this->new_session_();
+    this->save_();
+    ESP_LOGI(TAG, "Password changed; other devices signed out");
+    this->send_json_(req, 200, "{\"ok\":true}",
+                     std::string(COOKIE) + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+    return;
+  }
+  if (url == "/auth/codes") {
+    if (!this->store_.has_pw) { this->send_json_(req, 400, "{\"error\":\"Set a password first.\"}"); return; }
+    if (!(this->recovered_ & (1 << s))) {  // new codes replace the old ones, so ask for the password
+      if (this->locked_(req)) return;
+      uint8_t h[32];
+      this->hash_pw_(req->arg("current"), h);
+      if (!constant_time_equals(h, this->store_.pw, 32)) {
+        this->failed_();
+        this->send_json_(req, 403, "{\"error\":\"Password is wrong.\"}");
+        return;
+      }
+    }
+    std::string json = "{\"codes\":[";
+    for (int i = 0; i < CODES; i++) {
+      uint8_t raw[10];
+      random_bytes(raw, sizeof(raw));
+      std::string c;
+      for (uint8_t b : raw) c += CODE_CHARS[b % (sizeof(CODE_CHARS) - 1)];
+      this->hash_code_(c, this->store_.codes[i]);
+      json += (i ? "," : "") + json_str(c.substr(0, 5) + "-" + c.substr(5));
+    }
+    this->store_.codes_used = 0;
+    this->store_.codes_set = CODES;
+    this->save_();
+    ESP_LOGI(TAG, "New backup codes made; old ones no longer work");
+    this->send_json_(req, 200, json + "]}");
+    return;
+  }
+  if (url == "/auth/signout_all") {
+    memset(this->store_.sessions, 0, sizeof(this->store_.sessions));
+    this->recovered_ = 0;
+    std::string tok = this->new_session_();
+    this->save_();
+    this->send_json_(req, 200, "{\"ok\":true}",
+                     std::string(COOKIE) + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+    return;
+  }
+  this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}");
+}
+
+// The sign-in page. Same colours as the main page: it reads the theme the main page saved
+// on this device, so it matches from the second visit on.
+static const char LOGIN_HTML[] = R"HTML(<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Sign in</title><style>
+*{box-sizing:border-box}html{background:var(--b1)}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:linear-gradient(160deg,var(--b1),var(--b2));background-attachment:fixed}
+body:before{content:"";position:fixed;width:80vmax;height:80vmax;left:-20vmax;top:-30vmax;border-radius:50%;pointer-events:none;background:radial-gradient(circle,var(--lt) 0,transparent 60%);opacity:.55;animation:d 38s ease-in-out infinite alternate}
+@keyframes d{50%{transform:translate(45vw,35vh)}100%{transform:translate(15vw,70vh)}}@media(prefers-reduced-motion:reduce){body:before{animation:none}}
+.c{position:relative;width:100%;max-width:380px;padding:26px 22px;border-radius:28px;background:var(--gl);border:1px solid var(--ed);box-shadow:0 10px 30px rgba(0,0,0,.18),inset 0 1px 0 var(--hi);-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5)}
+.lk{width:64px;height:64px;margin:0 auto 10px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;box-shadow:0 0 26px var(--acc)}
+h1{margin:0;text-align:center;font-size:26px;letter-spacing:-.02em}p{color:var(--mu);font-size:14px;text-align:center;margin:6px 0 18px}
+input{display:block;width:100%;padding:13px 14px;border-radius:14px;border:1px solid var(--ed);background:var(--fi);color:inherit;font:inherit;margin:8px 0}
+#code{letter-spacing:3px;text-align:center;text-transform:lowercase}
+label{display:flex;gap:8px;align-items:center;font-size:14px;margin:10px 2px}label input{width:auto;margin:0;accent-color:var(--acc)}
+button{width:100%;padding:13px;border-radius:14px;border:0;background:var(--acc);color:#fff;font:inherit;font-weight:600;margin-top:8px;cursor:pointer}
+button:disabled{opacity:.5}.l{background:none;color:var(--mu);font-weight:400;font-size:14px;text-decoration:underline}
+.e{color:var(--wa);text-align:center;font-size:14px;min-height:20px;margin:6px 0 0}.h{display:none}.s{font-size:12px;margin-top:16px}
+</style></head><body><form class="c" id="f"><div class="lk"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z"/></svg></div>
+<h1 id="t">Caravan</h1><p id="sub">Enter the password for this page.</p>
+<div id="pw"><input id="p" type="password" autocomplete="current-password" placeholder="Password" autofocus></div>
+<div id="cd" class="h"><input id="code" autocomplete="one-time-code" autocapitalize="off" placeholder="xxxxx-xxxxx" maxlength="11"></div>
+<label><input type="checkbox" id="k" checked>Keep me signed in on this device</label>
+<button id="go">Sign in</button><div class="e" id="e"></div>
+<button type="button" class="l" id="sw">Use a backup code instead</button>
+<p class="s">Lost the password and the codes: hold the button on the unit for 10 seconds, then let go. That clears the password so you can set a new one.</p></form>
+<script>
+var P={spring:{l:['#eef5ea','#f8eaf0','#ffffff','#4f8f3a'],d:['#13200f','#26141c','#6fbf5a','#8bd37a']},summer:{l:['#fdf3df','#e2f1f8','#fff7dd','#d98a1f'],d:['#211a0c','#0b1d26','#f0b050','#f3b862']},autumn:{l:['#f6ece2','#efe0d2','#fff2e0','#b5602b'],d:['#1e1611','#2a1c14','#d98b4b','#e39a62']},winter:{l:['#ebf1f8','#f4f5f9','#ffffff','#3d7fc0'],d:['#0d141e','#171b26','#7fb2e6','#8dbcec']}};
+var ls={};try{ls=localStorage}catch(x){}
+var th=P[ls.cvTheme]?ls.cvTheme:'autumn',md=ls.cvMode||'system',dk=md==='dark'||(md!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches),c=P[th][dk?'d':'l'],r=document.documentElement.style;
+[['b1',c[0]],['b2',c[1]],['lt',c[2]],['acc',c[3]]].forEach(function(v){r.setProperty('--'+v[0],v[1])});
+var T=dk?{tx:'#f4efe9',mu:'rgba(244,239,233,.62)',gl:'rgba(255,255,255,.07)',ed:'rgba(255,255,255,.12)',hi:'rgba(255,255,255,.1)',fi:'rgba(0,0,0,.25)',wa:'#f29b8f'}:{tx:'#241d18',mu:'rgba(36,29,24,.58)',gl:'rgba(255,255,255,.55)',ed:'rgba(255,255,255,.75)',hi:'rgba(255,255,255,.9)',fi:'rgba(255,255,255,.7)',wa:'#b3372a'};
+for(var k in T)r.setProperty('--'+k,T[k]);
+var $=function(i){return document.getElementById(i)},useCode=false;
+if(ls.cvTitle){$('t').textContent=ls.cvTitle;document.title=ls.cvTitle+': sign in'}
+$('sw').onclick=function(){useCode=!useCode;$('pw').className=useCode?'h':'';$('cd').className=useCode?'':'h';
+$('sub').textContent=useCode?'Type one of your backup codes. Each one works once.':'Enter the password for this page.';
+$('sw').textContent=useCode?'Use the password instead':'Use a backup code instead';$('e').textContent='';(useCode?$('code'):$('p')).focus()};
+$('f').onsubmit=function(ev){ev.preventDefault();var b=$('go');b.disabled=true;$('e').textContent='';
+var body=(useCode?'code='+encodeURIComponent($('code').value):'password='+encodeURIComponent($('p').value))+'&keep='+($('k').checked?1:0);
+fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body,credentials:'same-origin'})
+.then(function(x){return x.json().then(function(j){return[x.status,j]})}).then(function(a){
+if(a[0]===200){location.replace(a[1].recovered?'/#signin':'/');return}
+$('e').textContent=a[1].wait?'Too many tries. Wait '+a[1].wait+' seconds and try again.':(a[1].error||'Could not sign in.');b.disabled=false})
+.catch(function(){$('e').textContent='Could not reach the unit.';b.disabled=false})};
+</script></body></html>)HTML";
+
+void CaravanAuth::login_page_(AsyncWebServerRequest *req) {
+  httpd_req_t *r = *req;
+  httpd_resp_set_status(r, "200 OK");
+  httpd_resp_set_type(r, "text/html");
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  httpd_resp_send(r, LOGIN_HTML, sizeof(LOGIN_HTML) - 1);
+}
+
+}  // namespace esphome::caravan_auth

@@ -125,7 +125,12 @@ CONFIG_SCHEMA = (
             # unit_of_measurement / filters yourself.
             cv.Optional(CONF_ANALOG_CHANNELS): cv.ensure_list(
                 sensor.sensor_schema(accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT).extend(
-                    {cv.Required(CONF_CHANNEL): cv.int_range(min=1, max=250)}
+                    {
+                        cv.Required(CONF_CHANNEL): cv.int_range(min=1, max=250),
+                        # R-Bus address of the node that owns the channel. Needed when several
+                        # nodes (e.g. three Rogues) each number their own channels.
+                        cv.Optional("node_address"): cv.hex_int_range(min=0, max=0xFD),
+                    }
                 )
             ),
             # Minutes to full (+) / flat (-). Unknown when full or beyond 28 days, like the app
@@ -214,7 +219,8 @@ async def to_code(config):
     # Analog IO Status (130306): byte 0 = first channel, then 3 x 16-bit raw channel values.
     for conf in config.get(CONF_ANALOG_CHANNELS, []):
         sens = await sensor.new_sensor(conf)
-        cg.add(var.add_sensor(sens, 130306, 0, 16, 0, 1.0, -1, conf[CONF_CHANNEL], 3, 2))
+        cg.add(var.add_sensor(sens, 130306, 0, 16, 0, 1.0, -1, conf[CONF_CHANNEL], 3, 2,
+                              conf.get("node_address", -1)))
     if CONF_BATTERY_POWER in config:
         sens = await sensor.new_sensor(config[CONF_BATTERY_POWER])
         cg.add(var.set_battery_power_sensor(sens))

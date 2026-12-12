@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caravan RedVision: install</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { --b1:#fdf3df; --b2:#e2f1f8; --acc:#d98a1f; --tx:#241d18; --mu:rgba(36,29,24,.62); --gl:rgba(255,255,255,.6); --ed:rgba(255,255,255,.8); }
+  @media (prefers-color-scheme: dark) {
+    :root { --b1:#211a0c; --b2:#0b1d26; --acc:#f3b862; --tx:#f4efe9; --mu:rgba(244,239,233,.65); --gl:rgba(255,255,255,.07); --ed:rgba(255,255,255,.14); }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; color:var(--tx); font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+         background:linear-gradient(160deg,var(--b1),var(--b2)); background-attachment:fixed; }
+  main { max-width:720px; margin:0 auto; padding:32px 18px 60px; }
+  h1 { font-size:34px; letter-spacing:-.02em; margin:0 0 4px; }
+  h2 { font-size:21px; margin:0 0 8px; }
+  .sub { color:var(--mu); margin:0 0 22px; }
+  .card { background:var(--gl); border:1px solid var(--ed); border-radius:24px; padding:20px; margin:16px 0;
+          -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); box-shadow:0 10px 30px rgba(0,0,0,.08); }
+  .boards { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .boards label { display:block; border:2px solid var(--ed); border-radius:18px; padding:14px; cursor:pointer; background:rgba(255,255,255,.08); }
+  .boards input { accent-color:var(--acc); margin-right:6px; }
+  .boards label:has(input:checked) { border-color:var(--acc); }
+  .boards small { display:block; color:var(--mu); margin-top:4px; font-size:14px; }
+  ol { padding-left:22px; } li { margin:6px 0; }
+  .go { margin-top:14px; }
+  esp-web-install-button button[slot=activate] { width:100%; padding:15px; border:0; border-radius:16px; background:var(--acc); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  .warn { color:#b3372a; } .mu { color:var(--mu); font-size:15px; }
+  img.shot { width:100%; border-radius:18px; margin-top:10px; }
+  a { color:var(--acc); }
+  footer { color:var(--mu); font-size:14px; margin-top:28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Caravan RedVision</h1>
+  <p class="sub">See your battery, charging and water, and switch lights and pumps, from your phone and Home Assistant. Version __VERSION__.</p>
+
+  <section class="card">
+    <h2>1. Which unit do you have?</h2>
+    <div class="boards">
+      <label><input type="radio" name="board" value="atoms3-lite" checked>AtomS3 Lite<small>Small cube with a single light. Remote access goes through Home Assistant or your router.</small></label>
+      <label><input type="radio" name="board" value="atoms3r">AtomS3R<small>Has 8 MB of extra memory. Can join Tailscale by itself for remote access.</small></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Install</h2>
+    <ol>
+      <li>Use <b>Chrome or Edge on a computer</b> (Windows, Mac or Linux). Phones and Safari can't do this step.</li>
+      <li>Plug the Atom into the computer with a USB-C cable that carries data, not just power.</li>
+      <li>Click <b>Install</b>, pick the port that appears (it often mentions "USB JTAG"), and confirm.</li>
+      <li>When it finishes, it asks for your Wi-Fi. Choose the caravan's Wi-Fi and type its password.</li>
+    </ol>
+    <div class="go">
+      <esp-web-install-button id="install" manifest="atoms3-lite.json">
+        <button slot="activate">Install</button>
+        <span slot="unsupported" class="warn">This browser can't install firmware. Open this page in Chrome or Edge on a computer.</span>
+        <span slot="not-allowed" class="warn">This page must be opened over https to install.</span>
+      </esp-web-install-button>
+    </div>
+    <p class="mu">Nothing happens to your RedVision system during this step. Only the Atom is changed.</p>
+  </section>
+
+  <section class="card">
+    <h2>3. Set it up</h2>
+    <p>Unplug the Atom from the computer and plug it into USB power in the caravan, within a few metres of the RedVision display. On your phone, joined to the caravan Wi-Fi, open <b>http://caravan-atom.local</b>. If that doesn't open, use the address shown for "caravan-atom" in your router's device list.</p>
+    <p>A short setup takes you through finding the display, pairing with it, reading your switch names and choosing a password.</p>
+    <img class="shot" src="img/wizard.png" alt="The setup wizard on a phone" onerror="this.remove()">
+  </section>
+
+  <section class="card">
+    <h2>Help</h2>
+    <p>Step-by-step guides, Home Assistant and remote access: <a href="https://github.com/shanelord01/caravan-redvision-esphome#readme">read the guides on GitHub</a>.</p>
+  </section>
+
+  <footer>A community project. Not made, supported or endorsed by REDARC or Zone RV. Use at your own risk.</footer>
+</main>
+<script>
+  document.querySelectorAll('input[name=board]').forEach(function (r) {
+    r.addEventListener('change', function () { document.getElementById('install').setAttribute('manifest', r.value + '.json'); });
+  });
+</script>
+</body>
+</html>

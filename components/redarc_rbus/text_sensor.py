@@ -10,6 +10,7 @@ CONF_REDARC_RBUS_ID = "redarc_rbus_id"
 CONF_CHANNEL_STATUS = "channel_status"
 CONF_CHANNEL = "channel"
 CONF_CHANNEL_NAMES = "channel_names"
+CONF_FIXED_CHANNELS = "fixed_channels"
 CONF_ACTIVE_FAULTS = "active_faults"
 CONF_LAST_CRASH = "last_crash"
 
@@ -80,7 +81,7 @@ CONFIG_SCHEMA = cv.Schema(
             cv.Optional(key): text_sensor.text_sensor_schema(icon=f[5])
             for key, f in FIELDS.items()
         },
-        # Result of the `read_channel_names` button: "4=Name; 5=Name; ...".
+        # Result of the `read_channel_names` button: "node.channel=Name; ...", e.g. "48.15=Lights".
         **{
             cv.Optional(key): text_sensor.text_sensor_schema(icon=l[4])
             for key, l in LOGS.items()
@@ -94,6 +95,11 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_TIME_REMAINING_TEXT): text_sensor.text_sensor_schema(icon="mdi:timer-sand"),
         cv.Optional(CONF_CHANNEL_NAMES): text_sensor.text_sensor_schema(
             icon="mdi:tag-text-outline", entity_category="diagnostic"
+        ),
+        # Outputs the system holds on or off itself (RedVision logic, or disabled), as
+        # "node.channel" list, e.g. "48.12 49.14". The caravan page hides these switches.
+        cv.Optional(CONF_FIXED_CHANNELS): text_sensor.text_sensor_schema(
+            icon="mdi:lock-outline", entity_category="diagnostic"
         ),
         **{
             cv.Optional(key): text_sensor.text_sensor_schema(icon=d[1], entity_category="diagnostic")
@@ -127,6 +133,9 @@ async def to_code(config):
     if CONF_CHANNEL_NAMES in config:
         sens = await text_sensor.new_text_sensor(config[CONF_CHANNEL_NAMES])
         cg.add(parent.set_labels_sensor(sens))
+    if CONF_FIXED_CHANNELS in config:
+        sens = await text_sensor.new_text_sensor(config[CONF_FIXED_CHANNELS])
+        cg.add(parent.set_fixed_sensor(sens))
     if CONF_TIME_REMAINING_TEXT in config:
         sens = await text_sensor.new_text_sensor(config[CONF_TIME_REMAINING_TEXT])
         cg.add(parent.set_time_remaining_text_sensor(sens))
