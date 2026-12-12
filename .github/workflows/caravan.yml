@@ -84,6 +84,7 @@ jobs:
           set -e
           mkdir -p site
           cp -R installer/. site/
+          mkdir -p site/img && cp docs/images/wizard.png site/img/
           python3 - "${{ steps.v.outputs.version }}" <<'PY'
           import hashlib, json, os, shutil, sys
           v = sys.argv[1]
