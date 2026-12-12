@@ -391,10 +391,13 @@ sensor:
       name: "Solar Energy Today"
     solar_energy_yesterday:
       name: "Solar Energy Yesterday"
+      state_class: measurement   # one value a day, kept in Home Assistant's long-term statistics
     soc_min_last_day:
       name: "Battery Lowest Yesterday"
+      state_class: measurement   # one value a day, kept in Home Assistant's long-term statistics
     soc_max_last_day:
       name: "Battery Highest Yesterday"
+      state_class: measurement   # one value a day, kept in Home Assistant's long-term statistics
     dc_input_voltage:
       name: "Car Input Voltage"
     dc_input_current:
