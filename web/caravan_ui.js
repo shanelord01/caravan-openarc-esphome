@@ -726,7 +726,7 @@
       'Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.']);
     var andSteps = steps(['Open this page in <b>Chrome</b>.', 'Tap the <b>three dots</b> menu at the top right.',
       'Tap <b>Add to Home screen</b> (or <b>Install app</b>), then <b>Add</b>.']);
-    var h = '<header>' + back('settings') + '<div class="hd"><h1>Help</h1></div></header><main>';
+    var h = '<header>' + back('settings') + '<div class="hd"><h1>Help</h1></div></header><main class="two"><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('star', 20) + 'Put it on your home screen</h3>' +
       '<p class="mut">It then opens like an app, full screen, with its own icon.</p>' +
       '<p class="lab"><b>' + (ios ? 'iPhone and iPad (this device)' : 'iPhone and iPad') + '</b></p>' + iosSteps +
@@ -739,6 +739,7 @@
         : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Remote access once it is connected.</p>') +
       '<p><b>With Home Assistant:</b> use the Home Assistant app instead. It reaches the van through Home Assistant.</p>' +
       '<p class="mut">Type the address with <b>http://</b> at the front. The unit has no https certificate, so an address starting with https will not open.</p></section>';
+    h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
       '<p class="mut">The display talks to one Bluetooth device at a time: this unit or the RedVision app. ' +
       '<b>Check periodically</b> (recommended) connects for a few seconds every few minutes and steps aside while the app is in use. ' +
@@ -753,7 +754,7 @@
       'If the codes are lost too, hold the button on the unit for 10 seconds, then let go. That clears the password, and the page asks for a new one.</p></section>';
     h += '<section class="glass card"><h3>' + ic('gear', 20) + 'More help</h3>' +
       '<p class="mut">Guides for Home Assistant and remote access: github.com/shanelord01/caravan-redvision-esphome</p></section>';
-    return h + '</main>';
+    return h + '</div></main>';
   }
 
   /* ------------------------------------------------------------- settings */
@@ -784,7 +785,7 @@
     var mode = find(/connection$/i, 'select');
     var found = txt(/display found/i), mac = find(/display mac/i, 'text');
     var needPair = isOn(find(/pairing required/i, 'binary_sensor'));
-    var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main>';
+    var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main class="two"><div class="scol">';
 
     if (updInfo().ready || updInfo().busy) h += updateCard();
     h += lookCard();
@@ -812,14 +813,14 @@
       '<input id="code" inputmode="numeric" maxlength="6" placeholder="123456" value="' + esc(codeVal) + '"></div>' +
       (found && mac && !mac.state ? '<button class="b wide" data-act="usefound">Use the display seen nearby</button>' : '') + '</section>';
 
-    h += signinCard() + wifiCard() + vpnCard();
+    h += '</div><div class="scol">' + signinCard() + wifiCard() + vpnCard();
     var faults = txt(/active faults/i);
     h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(faults || 'None') + '</p></section>';
     h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
     if (!(updInfo().ready || updInfo().busy)) h += updateCard();
     h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
     h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
-    return h + '</main>';
+    return h + '</div></main>';
   }
   function lookCard() {
     var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select'), t = find(/^page title$/i, 'text');
@@ -1248,8 +1249,8 @@
       '#app.v-home,#app.v-settings,#app.v-help,#app.v-logs,#app.v-history{max-width:1060px}' +
       '.home{display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);column-gap:24px;align-items:start}' +
       '.home>.caps,.home>.foot{grid-column:1/-1}.hcol.r>h2:first-child{margin-top:4px}' +
-      '.v-settings main,.v-help main{columns:2;column-gap:18px}.v-settings main>*,.v-help main>*{break-inside:avoid}' +
-      '.v-settings main>.card,.v-help main>.card{display:inline-block;width:100%;margin:0 0 14px}' +
+      'main.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:18px;align-items:start}' +
+      'main.two>.scol>.card:first-child{margin-top:0}' +
       '.hist{display:grid;grid-template-columns:1fr 1fr;gap:16px}.hist>.card{margin:0}.hist>.hnote{grid-column:1/-1;margin-top:0}' +
     '}' +
     '@media(min-width:1100px) and (min-height:480px){' +
