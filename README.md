@@ -1,6 +1,6 @@
 # Caravan RedVision
 
-See your caravan's battery and water tanks on your phone, and switch the lights and pumps from anywhere in the van. It also works with Home Assistant, and with Tailscale if you want to check the van from home.
+See your caravan's battery and water tanks on your phone, tablet or computer, and switch the lights and pumps from anywhere in the van. It also works with Home Assistant, and with Tailscale if you want to check the van from home.
 
 It runs on a small M5Stack Atom that plugs into USB power near your REDARC RedVision display and talks to it over Bluetooth. Nothing is wired into the caravan, and nothing on the REDARC system is changed.
 
@@ -22,6 +22,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Charging:** whether mains, the car or solar is charging, and how much.
 - **Water:** each tank's level, with a warning when water is low or grey water is nearly full.
 - **Switches:** lights, pumps, fridge, inverter, Starlink and more, with the names you set in RedVision. Rename them, change icons, or hide ones you never use.
+- **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.
 - **Looks:** spring, summer, autumn and winter colours, in light or dark mode.
 - **Password:** the page asks for a password, with backup codes in case you forget it.
 - **Updates:** the page tells you when a new version is out, and installs it with one tap.
