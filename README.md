@@ -20,6 +20,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 
 - **Battery:** charge level, voltage, current in and out, and charging stage.
 - **Charging:** whether mains, the car or solar is charging, and how much.
+- **History:** tap the battery to see its charge over the last 24 hours, its lowest and highest charge each day for a month, and solar each day and hour. The RedVision display keeps this history, so it covers times the page wasn't open.
 - **Water:** each tank's level, with a warning when water is low or grey water is nearly full. Tanks show in name order with grey water last, and you can change the order.
 - **Switches:** lights, pumps, fridge, inverter, Starlink and more, with the names you set in RedVision. Rename them, change icons, or hide ones you never use.
 - **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.

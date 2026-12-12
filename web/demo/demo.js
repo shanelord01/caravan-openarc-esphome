@@ -70,6 +70,27 @@
   add('text_sensor', 'Charging Stage', 'Bulk');
   add('text_sensor', 'Switch Names', NAMES.map(function (n) { return n[0] + '=' + n[1]; }).join('; '));
   add('text_sensor', 'Fixed Channels', '');
+  // History the display keeps, newest first: a sunny month with a couple of cloudy spells.
+  (function () {
+    var wave = function (i, a, b) { return Math.sin(i * a + b) * 0.5 + 0.5; }, hrs = [], lo = [], hi = [], sd = [], sh = [], i;
+    for (i = 0; i < 24; i++) {            // i hours ago, early evening now
+      var hod = (18 - i + 24) % 24, sun = Math.max(0, Math.sin((hod - 6) / 13 * Math.PI));
+      sh.push(Math.round(sun * 310 * (0.85 + 0.15 * wave(i, 2.1, 1))));
+      hrs.push(Math.round(hod >= 7 && hod <= 17 ? Math.min(100, 74 + (hod - 7) * 4) : hod > 17 ? 98 - (hod - 18) * 1.5 : 80 - hod * 1.2));
+    }
+    for (i = 0; i < 30; i++) {
+      var cloud = (i >= 8 && i <= 10) || i === 19 ? 0.35 : 1;
+      sd.push(Math.round((1500 + 900 * wave(i, 0.9, 2)) * cloud));
+      lo.push(Math.round(cloud < 1 ? 58 + 10 * wave(i, 1.7, 0) : 72 + 14 * wave(i, 1.3, 1)));
+      hi.push(cloud < 1 ? Math.round(84 + 8 * wave(i, 2.3, 0)) : 100);
+    }
+    sd[0] = sh.reduce(function (a, b) { return a + b; }, 0);
+    add('text_sensor', 'Battery Hourly Log', hrs.join(','));
+    add('text_sensor', 'Battery Daily Lowest Log', lo.join(','));
+    add('text_sensor', 'Battery Daily Highest Log', hi.join(','));
+    add('text_sensor', 'Solar Daily Log', sd.join(','));
+    add('text_sensor', 'Solar Hourly Log', sh.join(','));
+  })();
   add('text_sensor', 'Channel Map', NAMES.map(function (n) { return slotName(n[0]) + '=' + n[0]; }).join(';'));
   switchKeys.forEach(function (k) {
     add('switch', slotName(k), saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
