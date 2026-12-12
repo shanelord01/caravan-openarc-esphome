@@ -15,6 +15,9 @@ Home Assistant finds the Atom by itself when both are on the same network.
 | Load Current | What the van is drawing |
 | Mains, Car and Solar Charging; Mains Input Voltage and Current; Solar Voltage, Current and Power | Charging sources |
 | Charging Stage, Charger Output Current | The charger |
+| Solar Energy Today, Solar Energy Yesterday | Solar energy in Wh. Solar Energy Today works in the Energy dashboard |
+| Battery Lowest Yesterday, Battery Highest Yesterday | Yesterday's lowest and highest charge |
+| Battery Hourly Log, Battery Daily Lowest Log, Battery Daily Highest Log, Solar Daily Log, Solar Hourly Log | The history the RedVision display keeps, under the device's Diagnostic section (see below) |
 | Rogue 1 Tank 1, Rogue 1 Tank 2 and so on | Tank levels in % |
 | Rogue 1 Output 1 to Rogue 4 Output 10, All Lights | The outputs you can switch |
 | Fault Active, Active Faults | REDARC faults |
@@ -45,8 +48,73 @@ entities:
 
 Entity names start with your device's name, so check them in **Settings**, **Entities** if a card shows "Entity not available".
 
+## History from the RedVision display
+
+The RedVision display keeps its own history, and the Atom reads it every 15 minutes: the charge for each of the last 24 hours, the lowest and highest charge for each of the last 30 days, and solar for each day and hour. The Atom's page shows it on the **History** page (tap the battery).
+
+In Home Assistant the five logs are text, newest first, such as `10,1232,557,...`. The first entry of **Solar Daily Log** is today. The two daily battery logs start with yesterday, and the hourly logs with this hour. Home Assistant's own charts only cover times it was connected, while these logs also cover times it wasn't, so a chart drawn from the logs shows the full month straight away.
+
+Home Assistant's built-in cards can't draw a list like this. The [ApexCharts card](https://github.com/RomRider/apexcharts-card) can: install it from **Settings**, **Marketplace** (search for apexcharts), then add cards like these. Change `sensor.caravan_` to match your device's entities.
+
+```yaml
+type: custom:apexcharts-card
+header:
+  show: true
+  title: Battery each day
+graph_span: 30d
+span:
+  end: day
+yaxis:
+  - min: 0
+    max: 100
+series:
+  - entity: sensor.caravan_battery_daily_lowest_log
+    name: Lowest
+    unit: "%"
+    curve: straight
+    data_generator: |
+      if (!/^[0-9,]+$/.test(entity.state)) return [];
+      const d = new Date(); d.setHours(12, 0, 0, 0);
+      return entity.state.split(',').map((x, i) => [d.getTime() - (i + 1) * 86400000, Number(x)]).reverse();
+  - entity: sensor.caravan_battery_daily_highest_log
+    name: Highest
+    unit: "%"
+    curve: straight
+    data_generator: |
+      if (!/^[0-9,]+$/.test(entity.state)) return [];
+      const d = new Date(); d.setHours(12, 0, 0, 0);
+      return entity.state.split(',').map((x, i) => [d.getTime() - (i + 1) * 86400000, Number(x)]).reverse();
+```
+
+```yaml
+type: custom:apexcharts-card
+header:
+  show: true
+  title: Solar each day
+graph_span: 30d
+span:
+  end: day
+yaxis:
+  - min: 0
+    decimals: 1
+series:
+  - entity: sensor.caravan_solar_daily_log
+    name: Solar
+    type: column
+    unit: kWh
+    float_precision: 1
+    data_generator: |
+      if (!/^[0-9,]+$/.test(entity.state)) return [];
+      const d = new Date(); d.setHours(12, 0, 0, 0);
+      return entity.state.split(',').map((x, i) => [d.getTime() - i * 86400000, Number(x) / 1000]).reverse();
+```
+
+For solar by the hour, use `sensor.caravan_solar_hourly_log` with `graph_span: 24h`, no `span`, and in the generator `d.setMinutes(30, 0, 0)` with `i * 3600000` in place of the day sums.
+
+**Solar Energy Yesterday**, **Battery Lowest Yesterday** and **Battery Highest Yesterday** are kept in Home Assistant's long-term statistics, so they also build a daily record over time. Each arrives just after midnight, so Home Assistant files it under the day after the one it describes.
+
 ## Home Assistant away from the van
 
 If Home Assistant runs at home and the Atom is in the van, Home Assistant needs a network path to the van. See [remote access](remote-access.md): with Tailscale on the caravan router, install the Tailscale add-on in Home Assistant and turn on **Accept routes**, then add the Atom by its address, like `192.168.2.124`.
 
-Home Assistant keeps trying to reconnect while the van is out of reach, and catches up when it comes back. The Atom doesn't restart when Home Assistant is away.
+Home Assistant keeps trying to reconnect while the van is out of reach, and catches up when it comes back. Its own history has a gap for that time, but the display's history logs above cover it. The Atom doesn't restart when Home Assistant is away.

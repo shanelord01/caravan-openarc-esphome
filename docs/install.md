@@ -2,7 +2,7 @@
 
 This takes about 15 minutes. You need the Atom, a USB-C cable that carries data (some cheap cables only carry power), and a computer with Chrome or Edge.
 
-Want to see it first? The **[demo](https://shanelord01.github.io/caravan-redvision-esphome/demo/)** runs the full page with a sample caravan in your browser. Switch things, change colours and run the setup. Nothing is connected to a real van.
+Want to see it first? The **[demo](https://shanelord01.github.io/caravan-redvision-esphome/demo/)** runs the full page with a sample caravan in your browser. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real van.
 
 ## Which Atom to buy
 
