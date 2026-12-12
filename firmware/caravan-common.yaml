@@ -362,7 +362,9 @@ sensor:
     id: redarc_hub
     ble_client_id: redarc_display
     keep_awake: false
-    history_interval: 0s
+    # Asks the display for its charge and solar history every 15 minutes (read only; the display
+    # answers from its own memory). Readings below and the logs under text_sensor.
+    history_interval: 15min
     disconnects:
       name: "Bluetooth Disconnects"
     rssi:
@@ -387,6 +389,12 @@ sensor:
       name: "Solar Current"
     solar_energy_today:
       name: "Solar Energy Today"
+    solar_energy_yesterday:
+      name: "Solar Energy Yesterday"
+    soc_min_last_day:
+      name: "Battery Lowest Yesterday"
+    soc_max_last_day:
+      name: "Battery Highest Yesterday"
     dc_input_voltage:
       name: "Car Input Voltage"
     dc_input_current:
@@ -454,3 +462,19 @@ text_sensor:
     fixed_channels:
       name: "Fixed Channels"
       disabled_by_default: true
+    # History from the display, newest first, comma separated.
+    soc_hourly_log:
+      name: "Battery Hourly Log"
+      entity_category: diagnostic
+    soc_daily_min_log:
+      name: "Battery Daily Lowest Log"
+      entity_category: diagnostic
+    soc_daily_max_log:
+      name: "Battery Daily Highest Log"
+      entity_category: diagnostic
+    solar_daily_log:
+      name: "Solar Daily Log"
+      entity_category: diagnostic
+    solar_hourly_log:
+      name: "Solar Hourly Log"
+      entity_category: diagnostic
