@@ -816,8 +816,8 @@
     h += '</div><div class="scol">' + signinCard() + wifiCard() + vpnCard();
     var faults = txt(/active faults/i);
     h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(faults || 'None') + '</p></section>';
-    h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
     if (!(updInfo().ready || updInfo().busy)) h += updateCard();
+    h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
     h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
     h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
     return h + '</div></main>';
