@@ -41,6 +41,6 @@ on until they are renamed there.
 
 ## Adding your van
 
-Set the page up the way you want it, then use Settings, Switches, "Save as a file". Add the file
+Set the page up the way you want it, then use Settings, Switches, "Save as a file". The file holds the page's title and every RedVision name, so check them for anything personal (like a family name) before sharing. Add the file
 here, add a line for it to `index.json`, and open a pull request. Check that `match` lists only
 outputs every van of that model has.

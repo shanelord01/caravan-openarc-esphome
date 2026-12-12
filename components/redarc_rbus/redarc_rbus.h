@@ -280,10 +280,11 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // The RedVision names of the outputs and tanks in use ("48.15=Ceiling Lights; ..."), kept so the
   // page has them straight after a restart, before the next name read.
   struct SlotNames {
-    char text[768];
+    char text[1536];
   };
   ESPPreferenceObject names_pref_;
   void save_slot_names_(const std::string &names);
+  uint8_t layout_reads_{0};    // layout reads tried without finding anything
   uint32_t layout_read_at_{0};  // when to read the layout if none is saved (0 = not yet planned)
 
   void configure_security_();

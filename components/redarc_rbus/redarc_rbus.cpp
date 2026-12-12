@@ -137,7 +137,8 @@ void RedarcRbus::loop() {
       this->layout_read_at_ = now + 30000;
     } else if ((int32_t) (now - this->layout_read_at_) >= 0) {
       ESP_LOGI(TAG, "No saved layout: reading the RedVision layout to find switches and tanks");
-      this->layout_read_at_ = now + 5 * 60 * 1000;
+      // Every 5 minutes at first, then hourly, for a system with nothing named yet.
+      this->layout_read_at_ = now + (++this->layout_reads_ < 4 ? 5 : 60) * 60 * 1000;
       this->read_channel_labels();
     }
   }
@@ -979,7 +980,14 @@ void RedarcRbus::setup_slots_() {
   }
 }
 
-static bool starts_with(const std::string &s, const char *prefix) { return s.rfind(prefix, 0) == 0; }
+// RedVision's own name for an unused channel ("Dimmable Output 7", "Generic Analog Input 2"),
+// also when its last chunks were lost ("Dimmab", "Dimmable Out").
+static bool is_default_name(const std::string &s, const char *base) {
+  const size_t n = strlen(base);
+  if (s.size() >= n)
+    return s.compare(0, n, base) == 0;
+  return s.size() >= 6 && std::string(base).compare(0, s.size(), s) == 0;
+}
 
 // After a label read: an output is a switch when RedVision gives it a name of its own and does
 // not hold it on or disable it ("Overridden by Logic" or "Channel Disabled"). A sensor input is
@@ -989,47 +997,99 @@ void RedarcRbus::save_layout_from_labels_() {
   std::map<uint16_t, std::string> names;
   std::set<uint8_t> nodes;
   for (auto &ch : this->labels_) {
-    std::string s;
-    for (auto &chunk : ch.second)
-      s += chunk.second;
-    names[ch.first] = s;
     nodes.insert(ch.first >> 8);
+    // A label with a chunk missing from its start or middle is not an answer: its channel keeps
+    // what was saved. (A missing last chunk cannot be told apart, see is_default_name.)
+    std::string s;
+    uint8_t want = 0;
+    bool whole = true;
+    for (auto &chunk : ch.second) {
+      if (chunk.first != want++) {
+        whole = false;
+        break;
+      }
+      s += chunk.second;
+    }
+    if (whole)
+      names[ch.first] = s;
   }
+  // Each Rogue keeps the slot position it was first given, so Home Assistant's "Rogue 2 Output 6"
+  // always means the same output. A Rogue or channel that did not answer this read keeps what was
+  // saved: only a name RedVision actually reports changes the layout.
   SlotLayout l;
   memset(&l, 0, sizeof(l));
   l.version = LAYOUT_VERSION;
+  if (this->layout_valid_) {
+    l.count = this->layout_.count;
+    memcpy(l.rogue, this->layout_.rogue, sizeof(l.rogue));
+  }
+  auto slot_of = [&l](uint8_t node) -> int {
+    for (uint8_t r = 0; r < l.count; r++)
+      if (l.rogue[r] == node)
+        return r;
+    return -1;
+  };
   for (uint8_t node : nodes) {
-    if (l.count >= SLOT_ROGUES) {
-      ESP_LOGW(TAG, "Layout: more than %u Rogues, node 0x%02x left out", SLOT_ROGUES, node);
-      continue;
-    }
     uint16_t outputs = 0;
     uint8_t tanks = 0;
+    const int old = slot_of(node);
     for (uint8_t i = 0; i < SLOT_OUTPUTS; i++) {
       const uint16_t key = ((uint16_t) node << 8) | (SLOT_OUTPUT_FIRST + i);
       auto n = names.find(key);
-      if (n == names.end() || n->second.empty() || starts_with(n->second, "Dimmable Output"))
+      if (n == names.end()) {  // no answer for this channel: keep what was saved
+        if (old >= 0 && ((this->layout_.outputs[old] >> i) & 1))
+          outputs |= 1 << i;
+        continue;
+      }
+      if (n->second.empty() || is_default_name(n->second, "Dimmable Output"))
         continue;
 #ifdef USE_TEXT_SENSOR
       auto o = this->origins_.find(key);
-      if (o == this->origins_.end() || o->second == 5 || o->second == 62)
+      if (o == this->origins_.end()) {  // no IO status for it yet: keep what was saved
+        if (old >= 0 && ((this->layout_.outputs[old] >> i) & 1))
+          outputs |= 1 << i;
+        continue;
+      }
+      if (o->second == 5 || o->second == 62)
         continue;
 #endif
       outputs |= 1 << i;
     }
     for (uint8_t i = 0; i < SLOT_TANKS; i++) {
       auto n = names.find(((uint16_t) node << 8) | (SLOT_TANK_FIRST + i));
-      if (n != names.end() && !n->second.empty() && !starts_with(n->second, "Generic Analog Input"))
+      if (n == names.end()) {
+        if (old >= 0 && ((this->layout_.tanks[old] >> i) & 1))
+          tanks |= 1 << i;
+        continue;
+      }
+      if (!n->second.empty() && !is_default_name(n->second, "Generic Analog Input"))
         tanks |= 1 << i;
     }
-    if (outputs == 0 && tanks == 0)
-      continue;  // nothing on this node to show
-    l.rogue[l.count] = node;
-    l.outputs[l.count] = outputs;
-    l.tanks[l.count] = tanks;
-    l.count++;
+    int r = old;
+    if (r < 0) {
+      if (outputs == 0 && tanks == 0)
+        continue;  // nothing on this node to show
+      if (l.count >= SLOT_ROGUES) {
+        ESP_LOGW(TAG, "Layout: more than %u Rogues, node 0x%02x left out", SLOT_ROGUES, node);
+        continue;
+      }
+      r = l.count++;
+      l.rogue[r] = node;
+    }
+    l.outputs[r] = outputs;
+    l.tanks[r] = tanks;
   }
-  if (l.count == 0) {
+  // Rogues that did not answer at all keep their saved outputs and tanks.
+  for (uint8_t r = 0; r < l.count; r++)
+    if (this->layout_valid_ && r < this->layout_.count && !nodes.count(l.rogue[r])) {
+      l.outputs[r] = this->layout_.outputs[r];
+      l.tanks[r] = this->layout_.tanks[r];
+      ESP_LOGW(TAG, "Layout: node 0x%02x did not answer; keeping its saved outputs", l.rogue[r]);
+    }
+  bool any = false;
+  for (uint8_t r = 0; r < l.count; r++)
+    any = any || l.outputs[r] || l.tanks[r];
+  if (l.count == 0 || !any) {
     ESP_LOGW(TAG, "Layout read found no switches or tanks; keeping the saved layout");
     return;
   }

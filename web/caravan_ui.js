@@ -188,7 +188,15 @@
     for (var k in m) o[m[k]] = true;
     return o;
   }
-  function okTemplate(t) { return t && t.format === 1 && typeof t.name === 'string' && t.name && (!t.outputs || typeof t.outputs === 'object'); }
+  function isObj(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
+  function okTemplate(t) {
+    return isObj(t) && t.format === 1 && typeof t.name === 'string' && !!t.name &&
+      (t.about === undefined || typeof t.about === 'string') &&
+      (t.match === undefined || Array.isArray(t.match)) &&
+      (t.outputs === undefined || isObj(t.outputs)) &&
+      (t.groups === undefined || isObj(t.groups) && (t.groups['All Lights'] === undefined || Array.isArray(t.groups['All Lights'])));
+  }
+  function tplOrder(a, b) { return (fits(b) ? 1 : 0) - (fits(a) ? 1 : 0) || a.name.localeCompare(b.name); }
   function fits(t) {
     var have = vanKeys(), m = t.match || [];
     return m.length > 0 && m.every(function (k) { return have[k]; });
@@ -233,11 +241,19 @@
     return t ? post('text', t.name, 'set', '?value=' + encodeURIComponent(v)) : Promise.resolve();
   }
   function clean(v, max) { return String(v || '').replace(/[~|]/g, '').trim().slice(0, max); }
+  // Asks first, naming what All Lights will switch: a template file comes from someone else.
+  function confirmTemplate(t) {
+    var lab = labels(), have = vanKeys();
+    var g = ((t.groups || {})['All Lights'] || []).filter(function (k) { return have[k]; })
+      .map(function (k) { return lab[k] || k; });
+    if (confirm('Use the ' + t.name + ' template?\n\nIt replaces names and icons changed on this page.\n\n' +
+      (g.length ? 'All Lights will switch: ' + g.join(', ') + '.' : 'All Lights will switch nothing.'))) applyTemplate(t);
+  }
   function applyTemplate(t) {
     var parts = [], outs = t.outputs || {};
     Object.keys(outs).forEach(function (k) {
       if (!/^\d+\.\d+$/.test(k)) return;
-      var o = outs[k] || {}, ic0 = P[o.icon] ? o.icon : '';
+      var o = isObj(outs[k]) ? outs[k] : {}, ic0 = PICK.indexOf(o.icon) >= 0 ? o.icon : '';
       var sh = o.hidden === true ? (o.option ? '' : 0) : o.hidden === false ? 1 : '';
       parts.push(k + '~' + clean(o.name, 24) + '~' + ic0 + '~' + sh + '~' + (o.option ? 'o' : ''));
     });
@@ -255,9 +271,11 @@
       var n = lab[k] || '';
       if (/light|lamp/i.test(n) && !/master|external|outside|spot|flood|awning|strip|tunnel|step/i.test(n)) g.push(k);
     });
-    return setText(/^all lights group$/i, g.join(' '))
+    return writeLayout([])
+      .then(function () { return setText(/^all lights group$/i, g.join(' ')); })
       .then(function () { return setText(/^van template$/i, 'None'); })
-      .then(function () { say('Using the names from RedVision.'); });
+      .then(function () { cust = null; say('Using the names from RedVision.'); },
+        function () { say('Could not save. Check the connection to the unit.'); });
   }
   function exportTemplate() {
     var lay = layout(), lab = labels(), have = vanKeys(), outs = {}, names = {};
@@ -282,13 +300,24 @@
     document.body.appendChild(a); a.click(); a.remove();
     say('Saved ' + t.id + '.json');
   }
+  // One file input, kept outside the page that is redrawn, so the chosen file is never lost.
+  var picker = null;
+  function filePicker() {
+    if (!picker) {
+      picker = document.createElement('input');
+      picker.type = 'file'; picker.accept = '.json,application/json'; picker.style.display = 'none';
+      picker.addEventListener('change', function () { if (picker.files && picker.files[0]) importTemplate(picker.files[0]); picker.value = ''; });
+      document.body.appendChild(picker);
+    }
+    return picker;
+  }
   function importTemplate(file) {
     var r = new FileReader();
     r.onload = function () {
       var t = null;
       try { t = JSON.parse(r.result); } catch (e) {}
       if (!okTemplate(t)) { say('That file is not a van template.'); return; }
-      applyTemplate(t);
+      confirmTemplate(t);
     };
     r.readAsText(file);
   }
@@ -296,19 +325,19 @@
   function tplBlock() {
     if (!tpls) loadTemplates();
     var cur = (find(/^van template$/i, 'text') || {}).state || '', list = (tpls || []).slice();
-    list.sort(function (a, b) { return (fits(b) ? 1 : 0) - (fits(a) ? 1 : 0) || a.name.localeCompare(b.name); });
+    list.sort(tplOrder);
     var h = '<p class="lab">Template' + (cur ? ': <b>' + esc(cur) + '</b>' : '') + '</p>' +
       '<p class="mut">A template sets the names, icons, hidden options and All Lights for a brand or model of caravan. It replaces names and icons changed on this page.</p>';
     list.forEach(function (t, i) {
-      h += '<button class="opt' + (cur === t.name ? ' sel' : '') + '" data-act="tpluse" data-n="' + i + '"><b>' + esc(t.name) +
+      h += '<button class="opt' + (cur === t.name ? ' sel' : '') + '" data-act="tpluse" data-n="' + esc(t.id || t.name) + '"><b>' + esc(t.name) +
         (fits(t) ? ' (matches your van)' : '') + '</b><span>' + esc(t.about || '') + '</span></button>';
     });
     h += '<button class="opt' + (cur === 'None' ? ' sel' : '') + '" data-act="tplnone"><b>No template</b><span>Use the names from RedVision.</span></button>';
     if (tplsLoading) h += '<p class="mut wait">Looking for more templates online...</p>';
     else if (!tplsOnline) h += '<p class="mut">The online list could not be reached, so only the templates that came with this version are shown.</p>';
-    h += '<div class="row"><label class="b">Load from a file<input type="file" accept=".json,application/json" data-act="tplfile" style="display:none"></label>' +
+    h += '<div class="row"><button class="b" data-act="tplload">Load from a file</button>' +
       '<button class="b" data-act="tplsave">Save as a file</button></div>' +
-      '<p class="mut">Save as a file writes your setup as a template, to share with owners of the same van or add to the project.</p>';
+      '<p class="mut">Save as a file writes your setup as a template, to share with owners of the same van or add to the project. It holds this page\'s title and your RedVision names, so check them before sharing.</p>';
     return h;
   }
 
@@ -884,7 +913,6 @@
     var b = ev.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT') return;
     var a = b.getAttribute('data-act'), n = b.getAttribute('data-n');
-    if (a === 'tplfile') return;   // the file picker opens; redrawing now would lose its answer
     if (a === 'view') { if (n !== 'customise') cust = null; view = n; location.hash = n === 'home' ? '' : n; window.scrollTo(0, 0); }
     else if (a === 'wifisave') saveWifi();
     else if (a === 'vpnsave') {
@@ -967,11 +995,11 @@
     else if (a === 'vis') { if (cust && cust[n]) cust[n].s = !cust[n].s; }
     else if (a === 'custsave') saveCust();
     else if (a === 'tpluse') {
-      var tl = (tpls || []).slice();
-      tl.sort(function (x, y) { return (fits(y) ? 1 : 0) - (fits(x) ? 1 : 0) || x.name.localeCompare(y.name); });
-      if (tl[+n]) applyTemplate(tl[+n]);
+      var tm = (tpls || []).filter(function (x) { return (x.id || x.name) === n; })[0];
+      if (tm) confirmTemplate(tm);
     }
-    else if (a === 'tplnone') noTemplate();
+    else if (a === 'tplnone') { if (confirm('Use the names from RedVision?\n\nThis clears names, icons and hidden switches changed on this page.')) noTemplate(); }
+    else if (a === 'tplload') filePicker().click();
     else if (a === 'tplsave') exportTemplate();
     else if (a === 'custreset') { if (cust) Object.keys(cust).forEach(function (k) { var c = cust[k]; c.n = c.auto; c.i = c.ai || c.i; c.s = !(c.fixed || c.optional); }); say('Reset. Tap Save to keep it.'); }
     else if (a === 'readnames') {
@@ -985,7 +1013,6 @@
     var t = ev.target;
     if (t.getAttribute('data-act') === 'sel')
       post('select', t.getAttribute('data-n'), 'set', '?option=' + encodeURIComponent(t.value));
-    if (t.getAttribute('data-act') === 'tplfile' && t.files && t.files[0]) { importTemplate(t.files[0]); t.value = ''; t.blur(); }
     if (t.tagName === 'SELECT') t.blur();
     root._last = ''; schedule();
   });
