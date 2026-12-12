@@ -60,7 +60,7 @@ ZIGBEE_EXPOSE_ADDED_2 = [
     r"solar energy (today|yesterday)$",
     r"soc (min|max) \(last day\)$",
     r"voltage input \d$",
-    r" code$",  # Zigbee-only template sensors (see common.yaml)
+    r" code$",  # Zigbee-only template sensors
     r"charger derating$",
     r"low battery (soc|voltage) alarm$",
     r"load disconnect active$",

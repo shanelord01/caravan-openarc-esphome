@@ -1,5 +1,10 @@
 # REDARC RedVision → ESPHome
 
+> This is the original component's documentation, kept for how the R-Bus link works and what each entity reads.
+> The caravan firmware is set up in [`firmware/`](../firmware): the sections on installing the component on its own,
+> other boards, Zigbee and the original web page are left out.
+
+
 An [ESPHome](https://esphome.io) external component that reads battery, charger,
 inverter and alarm telemetry from a **REDARC RedVision TVMS** (DISP4300 Display)
 over Bluetooth Low Energy and exposes it to Home Assistant — no wiring into the
@@ -41,47 +46,6 @@ extraction: `raw = (payload_le_u64 >> (byte*8 + bit)) & mask`, then
 `value = (raw + offset) * scale`. Raw values in the J1939 "not available /
 error" range are dropped. Field positions, offsets and scales come from the
 app's generated PGN catalogue.
-
-## Install
-
-1. Add the component and BLE stack to your ESPHome config (see
-   [`example.yaml`](example.yaml)):
-
-   ```yaml
-   external_components:
-     - source:
-         type: git
-         url: https://github.com/duarte-hub/redarc-rbus-esphome
-       components: [redarc_rbus]
-
-   esp32_ble_tracker:
-   esp32_ble:
-     io_capability: keyboard_only
-
-   ble_client:
-     - mac_address: D4:CA:6E:B6:1E:5F   # your Display's u-blox module MAC
-       id: redarc_display
-
-   sensor:
-     - platform: redarc_rbus
-       ble_client_id: redarc_display
-       passkey: 123456                  # the code shown on Settings -> Bluetooth
-       state_of_charge:
-         name: "Battery State of Charge"
-       voltage:
-         name: "Battery Voltage"
-   ```
-
-2. **Requirements**
-   - An **ESP32 with Bluetooth** (e.g. `esp32dev`).
-   - **`framework: type: esp-idf`** — the Arduino framework doesn't expose the
-     passkey/bonding GAP calls this uses.
-   - The Display's BLE **MAC address**. The default above is a u-blox NINA-B1
-     address; if yours differs, run an `esp32_ble_tracker:` scan and look for
-     `REDARC DISP4300 …` in the logs.
-   - The **6-digit passkey**. Open *Settings → Bluetooth* on the Display to show
-     it. (The Display advertises only while that screen is open, so keep it open
-     for the very first pairing.)
 
 ## First-time pairing
 
@@ -268,7 +232,6 @@ Analog values are raw: tank probes read in % (0/25/50/75/100 for a 5-pin probe),
 other channels may be millivolts — compare with the Display and add a
 `unit_of_measurement` / `filters` to suit.
 
-See [`example.yaml`](example.yaml) for every entity configured.
 
 ## Battery time remaining
 
@@ -363,221 +326,3 @@ by REDARC's installer app, so they are exposed read-only.
 For personal interoperability with your own equipment. "REDARC" and "RedVision"
 are trademarks of REDARC Electronics; this project is not affiliated with or
 endorsed by REDARC. No REDARC firmware or app binaries are redistributed here.
-
-## RedVision-style web page (optional)
-
-`web/` holds a replacement for ESPHome's built-in web page that looks like the RedVision phone
-app (Home, Controls, Charts and Config tabs, plus a menu with Pair Now and the Wi-Fi / Bluetooth
-signal strength). It reads live values from the node's `/events` stream, so it needs no extra
-firmware code, and entities that are not in your config are simply left out.
-
-```
-python3 web/build.py        # writes web/redarc_ui.js with generic Material Icons
-```
-
-For a private build you can use the app's own icons instead. Those are REDARC's artwork, so they
-are not in this repo and must never go into a published firmware: extract
-`assets/flutter_assets/assets/` from an APK you have and run
-`python3 web/build.py path/to/assets/flutter_assets/assets`.
-
-Copy `redarc_ui.js` next to your device yaml and point the web server at it:
-
-```yaml
-web_server:
-  port: 80
-  version: 2
-  js_include: redarc_ui.js
-  js_url: ""
-```
-
-To preview without a device, run `python3 -m http.server` in `web/` and open `dev.html`
-(`mock.js` fakes the node).
-
-## Public firmware and updates from GitHub
-
-The public firmware has nothing private compiled in, so the binaries are public. There is one
-file per board; everything else is shared in `firmware/common.yaml`:
-
-| Board | File | Flash / PSRAM | Notes |
-|---|---|---|---|
-| Seeed XIAO ESP32-C6 | `firmware/redarc-camper.yaml` | 4 MB / none | RF switch set to the U.FL antenna at boot; asserts compiled silent to fit |
-| Seeed XIAO ESP32-C5 | `firmware/redarc-camper-c5.yaml` | 8 MB / 8 MB | 3.75 MB app slots, 384 KB NVS, Improv over Bluetooth too, dual-band Wi-Fi 6; status LED is the onboard user LED (GPIO27) |
-
-Pushing a tag like `v2026.11.1` runs `.github/workflows/firmware.yml`, which builds every board
-and publishes one `manifest.json` (a build per chip) and the images to the `ota` branch (served
-from `raw.githubusercontent.com`) and to a GitHub release. Each unit installs the build for its
-own chip.
-
-### Setting up a new XIAO ESP32-C5
-
-1. Flash `redarc-camper-c5-<version>.factory.bin` from the release at https://web.esphome.io
-   (*Connect*, *Install*), or `esphome run firmware/redarc-camper-c5.yaml` over USB.
-2. Wi-Fi: *Configure Wi-Fi* on the same page (Improv over USB), or the *Improv via BLE*
-   discovery in the Home Assistant app.
-3. Add the device in Home Assistant, which provisions the API key.
-4. Config tab: enter the Display MAC, then *Pair Now* and the code the Display shows.
-5. Zigbee (optional): *permit join* in Zigbee2MQTT, then *Zigbee Pair*.
-
-Both boards use the node name `redarc-camper`, so switch the old unit off (or change `name:`)
-before bringing the new one up.
-
-A unit checks the manifest every 12 hours. The web page's Config tab shows the running and latest
-version with **Check for update** and **Install & reboot**; Home Assistant shows the same update
-entity. The unit downloads the image over HTTPS, checks its MD5 and reboots into it.
-
-Each unit keeps its own settings in flash (NVS), which updates leave alone:
-
-| Setting | How it is set |
-|---|---|
-| Wi-Fi | USB Improv on a new unit (web.esphome.io, *Connect*, *Configure Wi-Fi*). A setup hotspot is not allowed together with Zigbee. |
-| API key | Home Assistant provisions it when the device is added; ESPHome OTA uploads then use it too. |
-| Display MAC | Config tab, or the *Display MAC* text entity |
-| Pairing | Config tab: *Pair Now*, then the code the Display shows (the bond is kept in flash) |
-
-To move a unit that runs a private build (Wi-Fi, key and MAC compiled in), install
-`firmware/migrate.example.yaml` once from ESPHome: it saves those settings into flash, after
-which *Install & reboot* switches it to the GitHub firmware.
-
-Flash is the limit on the C6: with HTTPS updates the image fills about 96% of a 1.875 MB app
-slot on the 4 MB board. New features go on the 8 MB ESP32-C5.
-
-## Zigbee (optional, ESP32-C5/C6/H2)
-
-ESPHome's `zigbee:` component can expose the node to Zigbee2MQTT or ZHA as an end device next to
-Wi-Fi. By default it exposes *every* named sensor, binary sensor, switch and number, and the only
-ESPHome opt-out (`internal: true`) also hides the entity from Home Assistant. This component ships
-a small filter (`zigbee_filter.py`, applied automatically when `zigbee:` is in the config) that
-leaves entities as normal ESPHome entities but only puts a short list on Zigbee: battery SoC,
-voltage, current, power, temperature, time remaining, solar power, voltage and current, the
-240V AC / vehicle / solar inputs (active, voltage, current), charger output and load current,
-inverter on and power, tank levels, fault active, the Wi-Fi / BLE signal sensors, and all
-switches. For a dashboard that runs on Zigbee alone it also exposes the settings and alarms
-(battery and charger configuration, load disconnect and alarm set points, solar energy, daily SoC
-range, voltage inputs, ignition, tank and low battery alarms, charger derating). Zigbee carries no
-text, selects or buttons, so `common.yaml` adds Zigbee-only stand-ins, hidden in Home Assistant by
-default: `... Code` sensors for the charging stage, battery chemistry, load disconnect trigger and
-first active fault (the raw R-Bus value), `... Setting` numbers for the two selects (option index),
-and `... Command` switches that press the Read Channel Names, Sync SoC and Pair Now buttons. Edit
-the `ZIGBEE_EXPOSE*` lists in that file to change it.
-
-```yaml
-zigbee:
-  router: false          # end device; a router next to Wi-Fi makes the Zigbee network unstable
-
-button:
-  - platform: template
-    name: "Zigbee Pair"
-    on_press:
-      - zigbee.factory_reset   # leave the current network and search for a new one
-```
-
-Turn on *permit join* in Zigbee2MQTT / ZHA, then press the button (or **Zigbee Pair** in the web
-page menu). After any change to the entity list, remove the device in Zigbee2MQTT / ZHA and
-pair it again. *Zigbee Pair* also wipes the Bluetooth bond with the Display (ESPHome keeps
-Zigbee data in the same NVS partition), so pair the Display again after it. The ESP32-C5/C6 share one radio between Wi-Fi, Bluetooth and Zigbee, so watch the
-Display link after enabling it; ESPHome's docs note C6 boards that only work close to the
-coordinator.
-
-The values are sent to the coordinator as attribute reports without bindings
-(`zigbee_sync.cpp`): the ESP32 binding table holds 16 entries, fewer than the values exposed, so
-*configure reporting* in Zigbee2MQTT / ZHA fails (TABLE_FULL) for the rest. You do not need to set
-up reporting (and Zigbee2MQTT's *Reporting* tab has no effect on this device). Binary inputs and
-switches are sent at once when they change and at least every 5 minutes; everything is sent again
-after each join (which also corrects flags the stack restored from flash at boot).
-
-Sensors work like Zigbee reporting, with three settings per kind of value: a minimum change, a
-minimum interval and a maximum interval. A sensor is sent when it has moved by at least the change,
-but no more often than the minimum interval, and at least every maximum interval even if it has not
-changed. Set them on the web page's ESP tab (*Zigbee reporting*) or in the `Zigbee Reporting` text
-entity; they are kept in flash.
-
-| Kind (key) | Values | Default change | Min / max interval |
-|---|---|---|---|
-| Voltage (`V`) | battery, solar, DC and AC input voltage | 0.2 V | 30 s / 5 min |
-| Current (`A`) | battery, load, solar, charger, DC and AC current | 0.5 A | 30 s / 5 min |
-| Power (`W`) | battery, solar and inverter power | 20 W | 30 s / 5 min |
-| Percent (`P`) | state of charge, tank levels | 1 % | 30 s / 10 min |
-| Temperature (`T`) | battery temperature | 0.5 °C | 30 s / 10 min |
-| Time (`M`) | battery time remaining | 10 min | 60 s / 10 min |
-| Signal (`S`) | Bluetooth and Wi-Fi signal | 5 dB | 60 s / 10 min |
-
-The text form is `V:0.2,30,300;A:0.5,30,300;...` (key: change, minimum and maximum seconds); an
-empty value restores the defaults. A change of 0 sends every change (still limited by the minimum
-interval). The kind is picked from the sensor's unit when the firmware is built.
-
-### Zigbee signal strength
-
-`components/zigbee_link` adds the RSSI and LQI of the link to the Zigbee parent (the coordinator
-or router the ESP joined through), read from the stack's neighbor table. ESPHome has no sensor
-for this. Add it to `external_components` and to `sensor:`:
-
-```yaml
-external_components:
-  - source: github://duarte-hub/redarc-rbus-esphome@main
-    components: [redarc_rbus, zigbee_link]
-
-sensor:
-  - platform: zigbee_link
-    lqi:
-      name: "Zigbee LQI"
-    # rssi:                    # optional: the same link in dBm
-    #   name: "Zigbee Signal"
-    update_interval: 30s
-```
-
-Both read as unknown until the ESP has joined a network. They are not exposed back over Zigbee
-(Zigbee2MQTT already shows `linkquality`). The web page reports the link quality (LQI, 0-255) in
-its menu and on the ESP tab when a sensor named like "Zigbee LQI" exists. It falls back to the
-dBm sensor ("Zigbee Signal") only when there is no LQI sensor.
-
-## Tailscale
-
-`components/tailscale` lets the ESP join your tailnet as its own node (its own `100.x` address),
-so the web page and API are reachable from anywhere. It is a copy of the community project
-[esphome-tailscale](https://github.com/Csontikka/esphome-tailscale) (MIT) with its bundled
-libraries in `microlink/`; see `components/tailscale/UPSTREAM.md` for the source commit, the
-changes made here and the licenses.
-
-**ESP32-C5 firmware:** included (`firmware/tailscale.yaml`) and off until you enter an auth key
-in the Tailscale card on the web page's **ESP** tab. Its task stacks, queues and buffers are in
-PSRAM, since internal RAM is what Wi-Fi, Bluetooth and Zigbee need. If it crashes the unit 3 times
-in a row within 10 minutes of starting, it stays off and the *VPN Setup Hint* says so until you
-press *Reconnect*. The C6 firmware does not include it (4 MB of flash, no PSRAM).
-
-**Your own config** (for example a C6 with room for it):
-
-```yaml
-external_components:
-  - source: github://duarte-hub/redarc-rbus-esphome@main
-    components: [redarc_rbus, zigbee_link, tailscale]
-
-packages:
-  tailscale: !include common/tailscale.yaml   # copy tailscale.example.yaml there
-```
-
-Put the include in a subfolder: the ESPHome dashboard lists every top-level `.yaml` as a device.
-Create a Tailscale auth key (tagged, pre-approved, ephemeral, minimal ACL). You do not put it
-in the YAML: after flashing, paste it into the Tailscale card on the web page's **ESP** tab (or
-the `VPN Auth Key Override` entity). It is saved on the device and survives reboots and OTA
-updates, and the same box replaces an expired key without reflashing. Until a key is entered,
-the status line reads "No auth key yet" and the client does not contact Tailscale. If you would
-rather bake a key into the firmware, set `auth_key: !secret tailscale_auth_key` under `tailscale:`.
-
-## Partitions (ESP32-C6, 4 MB flash)
-
-Zigbee needs a `zb_fct` partition and Tailscale needs a lot of flash, which ESPHome's default
-table (two 1.75 MB app slots, 448 KB NVS) does not leave. Use a custom table next to your
-device yaml (`esp32: partitions: partitions.csv`):
-
-```
-otadata,  data, ota,     0x9000,   0x2000,
-phy_init, data, phy,     0xB000,   0x1000,
-zb_fct,   data, fat,     0xC000,   0x1000,
-app0,     app,  ota_0,   0x10000,  0x1F0000,
-app1,     app,  ota_1,   0x200000, 0x1F0000,
-nvs,      data, nvs,     0x3F0000, 0x10000,
-```
-
-That gives two 1.94 MB app slots with 64 KB of NVS. A partition table is only written by a full
-(USB) flash, never by OTA, and moving NVS loses the Bluetooth bond and the Zigbee join. Do not
-use web.esphome.io for repeated flashes: it erases the whole flash every time.

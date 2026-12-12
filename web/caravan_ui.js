@@ -15,7 +15,7 @@
  *     a file, and the owner's own setup can be saved as one.
  *   - switches matching CONFIRM_OFF ask before turning off.
  * Works without internet: no fonts, icons or scripts come from anywhere else.
- * Icons: Material Design Icons by Pictogrammers (Apache-2.0). */
+ * Icons: Material Design Icons by Pictogrammers (Apache-2.0, see licenses/material-design-icons-LICENSE). */
 (function () {
   'use strict';
 
