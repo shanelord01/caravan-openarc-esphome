@@ -6,7 +6,7 @@ The Atom's page normally only works on the caravan Wi-Fi. To reach it from home 
 |---|---|---|
 | **A. Tailscale on the caravan router** | A router that runs Tailscale (for example Teltonika RUTX50, RUT241, GL.iNet) | Reaching the Atom and anything else in the van. Works with either Atom. |
 | **B. Through Home Assistant** | Home Assistant in the van with the Tailscale add-on | People already using Home Assistant in the van |
-| **C. Tailscale on the Atom** | An AtomS3R | No router support and no Home Assistant |
+| **C. Tailscale on the unit** | An AtomS3R or a Freenove ESP32-S3 board | No router support and no Home Assistant |
 
 In every case, install the **Tailscale app** on your phone and sign in with the same Tailscale account. The van needs internet (Starlink, 4G or 5G) for remote access to work.
 
@@ -36,9 +36,9 @@ If Home Assistant runs in the van:
 
 You control the van through Home Assistant's dashboards rather than the Atom's own page.
 
-## C. Tailscale on the Atom (AtomS3R)
+## C. Tailscale on the unit (AtomS3R or Freenove)
 
-> Not yet tested on real hardware.
+> Tested on a Freenove board. Not yet tested on a real AtomS3R.
 
 1. **Make a key** as in option A, step 1. Turn on **Pre-approved**. If you use tags, add one (for example `tag:caravan`) so the key can't be used to add other machines to your account.
 2. On the Atom's page, open **Settings**, **Remote access**, paste the key and save.

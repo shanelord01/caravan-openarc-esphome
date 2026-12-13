@@ -1,28 +1,29 @@
 # Install and set up
 
-This takes about 15 minutes. You need the Atom, a USB-C cable that carries data (some cheap cables only carry power), and a computer with Chrome or Edge.
+This takes about 15 minutes. You need the board (an Atom or a Freenove board), a USB-C cable that carries data (some cheap cables only carry power), and a computer with Chrome or Edge.
 
 Want to see it first? The **[demo](https://shanelord01.github.io/caravan-redvision-esphome/demo/)** runs the full page with a sample caravan in your browser. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real van.
 
-## Which Atom to buy
+## Which board to buy
 
-| | AtomS3 Lite | AtomS3R |
-|---|---|---|
-| Price | Cheaper | A little more |
-| Page, switches, Home Assistant | Yes | Yes |
-| Remote access through your router's Tailscale or Home Assistant | Yes | Yes |
-| Runs Tailscale on the Atom itself | No (not enough memory) | Yes |
+| | AtomS3 Lite | AtomS3R | Freenove ESP32-S3-WROOM (N8R8) |
+|---|---|---|---|
+| Price | Cheaper | A little more | About the same as the AtomS3R |
+| Size | Tiny, in its own case | Tiny, in its own case | A bare board: needs a case |
+| Page, switches, Home Assistant | Yes | Yes | Yes |
+| Remote access through your router's Tailscale or Home Assistant | Yes | Yes | Yes |
+| Runs Tailscale by itself | No (not enough memory) | Yes | Yes |
 
-If your caravan router already runs Tailscale (for example a Teltonika RUTX50), or you use Home Assistant, the **AtomS3 Lite** does everything you need. Buy the **AtomS3R** if you want the Atom to join Tailscale by itself. See [remote access](remote-access.md).
+If your caravan router already runs Tailscale (for example a Teltonika RUTX50), or you use Home Assistant, the **AtomS3 Lite** does everything you need. Buy the **AtomS3R** or a **Freenove** board if you want the unit to join Tailscale by itself. See [remote access](remote-access.md). Buy the Freenove board with 8 MB flash and 8 MB PSRAM (sold as N8R8).
 
-> The AtomS3R build has not yet been tested on real hardware. The AtomS3 Lite build has been running in a Zone RV van.
+> The AtomS3 Lite build has been running in a Zone RV van. The Freenove build has been tested with Wi-Fi and Tailscale, but not yet with a RedVision display. The AtomS3R build has not yet been tested on real hardware.
 
 ## Install the software
 
 1. On a computer, open the **[web installer](https://shanelord01.github.io/caravan-redvision-esphome/)** in Chrome or Edge.
-2. Choose your Atom: **AtomS3 Lite** or **AtomS3R**.
-3. Plug the Atom into the computer.
-4. Click **Install**, pick the port that appears (it often mentions "USB JTAG"), and confirm. Tick **Erase device** if asked.
+2. Choose your board: **AtomS3 Lite**, **AtomS3R** or **Freenove ESP32-S3**.
+3. Plug the board into the computer. On a Freenove board, use the USB port marked **USB-UART**.
+4. Click **Install**, pick the port that appears (on an Atom it often mentions "USB JTAG", on a Freenove board "USB Single Serial"), and confirm. Tick **Erase device** if asked.
 5. When it finishes, the installer offers to set up Wi-Fi. Pick the caravan's Wi-Fi and type its password.
 
 Unplug the Atom and take it to the van.
@@ -61,7 +62,7 @@ A short setup opens by itself:
 3. **Pair.** Keep the display on **Settings**, **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
 4. **Your switches.** The Atom reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the Atom can't switch them.
 5. **Connection.** Choose how the Atom shares the display with the RedVision phone app. **Check periodically** suits most people.
-6. **Admin password.** Choose the admin password and save your backup codes. Afterwards, Settings, Access sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
+6. **Admin password.** Choose the admin password and save your backup codes. Afterwards, the **Who can use this page** card in Settings sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
 7. **All done.**
 
 **Finish later** leaves the setup for now. It opens again next time you load the page.

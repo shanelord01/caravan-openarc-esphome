@@ -553,7 +553,7 @@
       '<ol>' + codes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ol>' +
       '<div class="row"><button class="b" data-act="codecopy">Copy</button><button class="b acc" data-act="codedone">I have saved them</button></div></div>';
   }
-  // Settings, Access: two cards. Each row says where it stands and offers one action; its form
+  // Settings: the Who can use this page and Admin cards. Each row says where it stands and offers one action; its form
   // opens in place only when asked for (accOpen).
   var accOpen = null;
   function accRow(label, value, act, btn) {
@@ -671,8 +671,8 @@
     } else if (step === 5) {
       h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Admin password</h3>';
       if (codes) h += codesBox();
-      else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Admin password set.</p><p class="mut">In Settings, Access you can add an access password, choose what people on the caravan Wi-Fi can do, and set up a kiosk tablet.</p>';
-      else h += '<p>Settings like Wi-Fi, pairing, switches, remote access and updates need this password. Everyone on the caravan Wi-Fi can still see the page and switch things until you change that in Settings, Access.</p>' +
+      else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Admin password set.</p><p class="mut">In Settings, on the Who can use this page card, you can add an access password, choose what people on the caravan Wi-Fi can do, and set up a kiosk tablet.</p>';
+      else h += '<p>Settings like Wi-Fi, pairing, switches, remote access and updates need this password. Everyone on the caravan Wi-Fi can still see the page and switch things until you change that in Settings, Who can use this page.</p>' +
         pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save admin password</button>' +
         '<p class="mut">Next you get backup codes, in case the password is ever forgotten.</p>';
     } else {
@@ -795,7 +795,7 @@
       'Circuits RedVision holds on or off itself are left out, as switching them would do nothing. ' +
       'Circuits marked <b>Option</b> are only fitted to some vans.</p></section>';
     h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Access and passwords</h3>' +
-      '<p class="mut">Settings need the admin password. An admin can add an access password for family and friends, choose what people on the caravan Wi-Fi can do, and make a tablet a kiosk, under Settings, Access.</p>' +
+      '<p class="mut">Settings need the admin password. An admin can add an access password for family and friends, choose what people on the caravan Wi-Fi can do, and make a tablet a kiosk, on the Who can use this page card in Settings.</p>' +
       '<p class="mut">If you forget the admin password, type a backup code instead, then set a new password. ' +
       'If the codes are lost too, hold the button on the unit for 10 seconds, then let go. That clears both passwords and the kiosks, and the page asks for a new admin password.</p></section>';
     h += '<section class="glass card"><h3>' + ic('gear', 20) + 'More help</h3>' +
@@ -875,7 +875,7 @@
     h += '</div><div class="scol"><section class="glass card"><h3>' + ic('lock', 20) + 'Admin</h3>';
     if (auth && auth.role === 'kiosk')
       h += '<p class="mut">This device is a kiosk' + (auth.name ? ': ' + esc(auth.name) : '') + '. It stays signed in and can switch things and change the colours. ' +
-        'Other settings are changed from an admin\'s phone or computer, under Settings, Access.</p>';
+        'Other settings are changed from an admin\'s phone or computer, on the Who can use this page card in Settings.</p>';
     else
       h += '<p class="mut">Connection, Wi-Fi, switches, pairing, remote access and updates need the admin password.' +
         (auth && auth.signed_in && auth.role === 'admin' ? ' Your admin sign-in timed out.' : '') + '</p>' +

@@ -33,7 +33,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 
 | | |
 |---|---|
-| **An M5Stack Atom** | AtomS3 Lite (cheapest) or AtomS3R (has extra memory, so it can run Tailscale by itself). Both are sold by [M5Stack](https://shop.m5stack.com) and electronics shops. See [which one to buy](docs/install.md#which-atom-to-buy). |
+| **A small ESP32-S3 board** | An M5Stack AtomS3 Lite (cheapest) or AtomS3R, or a Freenove ESP32-S3-WROOM (N8R8). The AtomS3R and the Freenove board have extra memory, so they can run Tailscale by themselves. See [which board to buy](docs/install.md#which-board-to-buy). |
 | **A USB-C cable and power** | A USB socket in the van near the RedVision display. The Atom uses very little power. |
 | **A computer with Chrome or Edge** | Only for the first install. After that, updates come over Wi-Fi. |
 | **Wi-Fi in the van** | Your caravan's router or a phone hotspot. |
@@ -64,7 +64,7 @@ Versions are numbered like `1.00.00`: the last two digits go up for fixes, the m
 - Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in, access levels, backup codes and kiosks).
 - Page: [`web/caravan_ui.js`](web/caravan_ui.js), served by ESPHome's web server.
 - Demo: [`web/demo/demo.js`](web/demo/demo.js) stands in for the unit, so the page runs in a browser with a sample caravan. Each release publishes it at `/demo/` with that release's page.
-- Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds both boards, publishes the web installer and update files to GitHub Pages, and makes a GitHub release.
+- Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds every board, publishes the web installer and update files to GitHub Pages, and makes a GitHub release.
 - The protocol notes and original component documentation are in [docs/upstream-readme.md](docs/upstream-readme.md).
 
 Build locally:
