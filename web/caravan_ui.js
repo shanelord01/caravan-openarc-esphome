@@ -61,7 +61,15 @@
     var e = ents[id] || (ents[id] = { domain: dom, name: name });
     if (dom === 'switch' && order.indexOf(name) < 0 && !/^vpn /i.test(name)) order.push(name);
     e.state = d.state; e.value = d.value; e.uom = d.uom || e.uom;
-    if (d.current_version !== undefined) { e.cur = d.current_version; e.url = d.release_url; e.sum = d.summary; }
+    // The unit sends the summary and release link only in the first full event; later events
+    // carry just the new version. When the version moves on, fetch the full details again.
+    if (d.current_version !== undefined) { e.cur = d.current_version; e.url = d.release_url; e.sum = d.summary; e.for = d.value; }
+    else if (dom === 'update' && d.value && d.value !== e.for) {
+      e.for = d.value; e.url = e.sum = '';
+      fetch('/update/' + encodeURIComponent(name) + '?detail=all').then(function (r) { return r.json(); })
+        .then(function (j) { if (j.current_version !== undefined) { e.cur = j.current_version; e.url = j.release_url; e.sum = j.summary; e.for = j.value; schedule(); } })
+        .catch(function () {});
+    }
     if (dom === 'select' && !opts[name]) {
       opts[name] = [];
       fetch('/select/' + encodeURIComponent(name) + '?detail=all').then(function (r) { return r.json(); })
