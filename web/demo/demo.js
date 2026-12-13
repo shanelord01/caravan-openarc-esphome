@@ -263,7 +263,8 @@
     });
     return o;
   }
-  var authState = { set: true, signed_in: true, codes: 5, recovered: false };
+  var authState = { set: true, access: false, guest: 'control', signed_in: true, role: 'admin', level: 3, admin: true, codes: 5, recovered: false,
+    kiosks: [{ id: 3, name: 'Lounge tablet' }] };
   function handle(path, query, method, body) {
     var parts = path.split('/').map(decodeURIComponent);   // ['', dom, name, action]
     var dom = parts[1], name = parts[2], act = parts[3], q = form(body || query);
@@ -271,6 +272,10 @@
       if (name === 'state') return reply(authState);
       if (name === 'password') return reply({ ok: true });
       if (name === 'codes') return reply({ codes: ['DEMO-1111', 'DEMO-2222', 'DEMO-3333', 'DEMO-4444', 'DEMO-5555'] });
+      if (name === 'guest') { authState.guest = q.mode; return reply({ ok: true }); }
+      if (name === 'access') { authState.access = !!q['new']; return reply({ ok: true }); }
+      if (name === 'kiosk_remove') { authState.kiosks = authState.kiosks.filter(function (k) { return String(k.id) !== q.id; }); return reply({ ok: true }); }
+      if (name === 'kiosk') return reply({ error: 'The demo stays an admin, so you can keep exploring.' }, 400);
       return reply({ error: 'Signing out does nothing in the demo.' }, 400);
     }
     var id = dom + '/' + name, e = E[id];

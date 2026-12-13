@@ -1,4 +1,5 @@
 #include "caravan_auth.h"
+#include "esphome/core/application.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -13,11 +14,29 @@
 namespace esphome::caravan_auth {
 
 static const char *const TAG = "caravan_auth";
-static const uint32_t MAGIC = 0xCA2A0001;
-static const uint32_t PREF_KEY = 0x5CA4A071;
+static const uint32_t MAGIC = 0xCA2A0002;
+static const uint32_t PREF_KEY = 0x5CA4A072;
+static const uint32_t MAGIC_V1 = 0xCA2A0001;
+static const uint32_t PREF_KEY_V1 = 0x5CA4A071;
 static const int PW_ROUNDS = 2048;
 static const char *const COOKIE = "cvs";
 static const char CODE_CHARS[] = "23456789abcdefghjkmnpqrstuvwxyz";  // no 0/o, 1/l/i
+static const uint32_t ADMIN_IDLE_MS = 15 * 60 * 1000;            // admin sign-in lapses after this
+static const char *const GUEST_NAMES[] = {"control", "view", "off"};
+
+// The store before access levels (v1.03): one password, eight sessions. Read once to carry the
+// password, the backup codes and the sign-ins over; those sign-ins become ordinary users.
+struct AuthStoreV1 {
+  uint32_t magic;
+  uint8_t salt[16];
+  uint8_t pw[32];
+  uint8_t has_pw;
+  uint8_t codes_used;
+  uint8_t codes_set;
+  uint8_t next_session;
+  uint8_t codes[8][32];
+  uint8_t sessions[8][32];
+} __attribute__((packed));
 
 static std::string clean_code(const std::string &in) {
   std::string out;
@@ -31,9 +50,14 @@ static std::string json_str(const std::string &s) {
   std::string o = "\"";
   for (char c : s) {
     if (c == '"' || c == '\\') o += '\\';
-    o += c;
+    if ((uint8_t) c >= 0x20) o += c;
   }
   return o + "\"";
+}
+static bool is_zero(const uint8_t *p, size_t n) {
+  for (size_t i = 0; i < n; i++)
+    if (p[i]) return false;
+  return true;
 }
 
 void CaravanAuth::setup() {
@@ -41,10 +65,28 @@ void CaravanAuth::setup() {
   if (!this->pref_.load(&this->store_) || this->store_.magic != MAGIC) {
     memset(&this->store_, 0, sizeof(this->store_));
     this->store_.magic = MAGIC;
-    random_bytes(this->store_.salt, sizeof(this->store_.salt));
-    if (!this->initial_.empty()) {
-      this->hash_pw_(this->initial_, this->store_.pw);
-      this->store_.has_pw = 1;
+    AuthStoreV1 old{};
+    auto old_pref = global_preferences->make_preference<AuthStoreV1>(PREF_KEY_V1, true);
+    if (old_pref.load(&old) && old.magic == MAGIC_V1) {
+      memcpy(this->store_.salt, old.salt, 16);
+      memcpy(this->store_.pw, old.pw, 32);
+      this->store_.has_pw = old.has_pw;
+      this->store_.codes_used = old.codes_used;
+      this->store_.codes_set = old.codes_set;
+      memcpy(this->store_.codes, old.codes, sizeof(old.codes));
+      for (int i = 0; i < 8; i++) {
+        if (is_zero(old.sessions[i], 32)) continue;
+        memcpy(this->store_.sessions[i].hash, old.sessions[i], 32);
+        this->store_.sessions[i].role = ROLE_USER;
+      }
+      this->store_.next_session = 8 % SESSIONS;
+      ESP_LOGI(TAG, "Sign-in carried over: the old page password is now the admin password");
+    } else {
+      random_bytes(this->store_.salt, sizeof(this->store_.salt));
+      if (!this->initial_.empty()) {
+        this->hash_pw_(this->initial_, this->store_.pw);
+        this->store_.has_pw = 1;
+      }
     }
     this->save_();
   }
@@ -52,7 +94,11 @@ void CaravanAuth::setup() {
 }
 
 void CaravanAuth::dump_config() {
-  ESP_LOGCONFIG(TAG, "Caravan sign-in: password %s, backup codes left %u", this->store_.has_pw ? "set" : "NOT set",
+  int kiosks = 0;
+  for (auto &x : this->store_.sessions) kiosks += x.role == ROLE_KIOSK;
+  ESP_LOGCONFIG(TAG, "Caravan sign-in: admin password %s, access password %s, guests %s, kiosks %d, backup codes left %u",
+                this->store_.has_pw ? "set" : "NOT set", this->store_.has_access ? "set" : "not set",
+                GUEST_NAMES[this->store_.guest % 3], kiosks,
                 this->store_.codes_set ? __builtin_popcount((~this->store_.codes_used) & 0xFF) : 0);
 }
 
@@ -72,13 +118,12 @@ void CaravanAuth::reset() {
   this->store_.magic = m;
   memcpy(this->store_.salt, salt, 16);
   this->recovered_ = 0;
+  memset(this->admin_seen_, 0, sizeof(this->admin_seen_));
   this->save_();
   this->fails_ = 0;
   this->lock_until_ = 0;
-  ESP_LOGW(TAG, "Password, backup codes and sign-ins cleared: the page is open until a new password is set");
+  ESP_LOGW(TAG, "Passwords, backup codes, kiosks and sign-ins cleared: the page is open until a new admin password is set");
 }
-
-bool CaravanAuth::open_() const { return !this->store_.has_pw; }
 
 void CaravanAuth::hash_pw_(const std::string &pw, uint8_t out[32]) const {
   sha256::SHA256 h;
@@ -126,14 +171,25 @@ int CaravanAuth::session_of_(AsyncWebServerRequest *req) const {
   h.init();
   h.add((const uint8_t *) tok.data(), tok.size());
   h.calculate();
-  static const uint8_t ZERO[32] = {0};
   for (int i = 0; i < SESSIONS; i++)
-    if (memcmp(this->store_.sessions[i], ZERO, 32) != 0 && h.equals_bytes(this->store_.sessions[i]))
+    if (this->store_.sessions[i].role != ROLE_EMPTY && h.equals_bytes(this->store_.sessions[i].hash))
       return i;
   return -1;
 }
 
-std::string CaravanAuth::new_session_() {
+// Takes a free slot if there is one, else the oldest ordinary sign-in. Kiosks are only replaced
+// when every slot is a kiosk.
+std::string CaravanAuth::new_session_(Role role, const std::string &name) {
+  int slot = -1;
+  for (int k = 0; k < SESSIONS && slot < 0; k++) {
+    int i = (this->store_.next_session + k) % SESSIONS;
+    if (this->store_.sessions[i].role == ROLE_EMPTY) slot = i;
+  }
+  for (int k = 0; k < SESSIONS && slot < 0; k++) {
+    int i = (this->store_.next_session + k) % SESSIONS;
+    if (this->store_.sessions[i].role != ROLE_KIOSK) slot = i;
+  }
+  if (slot < 0) slot = this->store_.next_session % SESSIONS;
   uint8_t raw[16];
   random_bytes(raw, sizeof(raw));
   char tok[33];
@@ -142,11 +198,72 @@ std::string CaravanAuth::new_session_() {
   h.init();
   h.add((const uint8_t *) tok, 32);
   h.calculate();
-  uint8_t i = this->store_.next_session % SESSIONS;
-  h.get_bytes(this->store_.sessions[i]);
-  this->recovered_ &= ~(1 << i);
-  this->store_.next_session = (i + 1) % SESSIONS;
+  Session &x = this->store_.sessions[slot];
+  memset(&x, 0, sizeof(x));
+  h.get_bytes(x.hash);
+  x.role = role;
+  strncpy(x.name, name.c_str(), NAME_LEN - 1);
+  this->recovered_ &= ~(1 << slot);
+  this->admin_seen_[slot] = role == ROLE_ADMIN ? (millis() | 1) : 0;
+  this->store_.next_session = (slot + 1) % SESSIONS;
   return std::string(tok, 32);
+}
+
+std::string CaravanAuth::cookie_(const std::string &tok, bool keep) const {
+  return std::string(COOKIE) + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict" + (keep ? "; Max-Age=31536000" : "");
+}
+
+void CaravanAuth::clear_sessions_(bool keep_kiosks) {
+  for (int i = 0; i < SESSIONS; i++) {
+    if (keep_kiosks && this->store_.sessions[i].role == ROLE_KIOSK) continue;
+    memset(&this->store_.sessions[i], 0, sizeof(Session));
+    this->recovered_ &= ~(1 << i);
+    this->admin_seen_[i] = 0;
+  }
+}
+
+bool CaravanAuth::admin_fresh_(int s) const {
+  if (s < 0 || this->store_.sessions[s].role != ROLE_ADMIN || this->admin_seen_[s] == 0) return false;
+  return millis() - this->admin_seen_[s] < ADMIN_IDLE_MS;
+}
+
+Level CaravanAuth::level_of_(int s) const {
+  if (!this->store_.has_pw) return LEVEL_ADMIN;  // new unit: open until the setup wizard sets the admin password
+  if (s >= 0) return this->admin_fresh_(s) ? LEVEL_ADMIN : LEVEL_CONTROL;
+  if (this->store_.has_access) return LEVEL_NONE;
+  switch (this->store_.guest) {
+    case GUEST_CONTROL: return LEVEL_CONTROL;
+    case GUEST_VIEW: return LEVEL_VIEW;
+    default: return LEVEL_NONE;
+  }
+}
+
+// What a request needs. Reading is VIEW. Changing something is ADMIN, except switching an output
+// (a switch with no entity category), "Check Now", and the page's theme and light or dark.
+Level CaravanAuth::needed_(AsyncWebServerRequest *req) const {
+  if (req->method() == HTTP_GET) return LEVEL_VIEW;
+  if (req->method() != HTTP_POST) return LEVEL_ADMIN;
+  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  StringRef u = req->url_to(url_buf);
+  const char *p = u.c_str(), *end = p + u.size();
+  if (u.size() < 2 || *p != '/') return LEVEL_ADMIN;
+  const char *d = p + 1, *d_end = (const char *) memchr(d, '/', end - d);
+  if (!d_end) return LEVEL_ADMIN;
+  const char *id = d_end + 1, *id_end = (const char *) memchr(id, '/', end - id);
+  if (!id_end || memchr(id_end + 1, '/', end - id_end - 1)) return LEVEL_ADMIN;  // /domain/entity/action only
+  std::string dom(d, d_end - d);
+  StringRef name(id, id_end - id);
+#ifdef USE_SWITCH
+  if (dom == "switch") {
+    for (auto *sw : App.get_switches())
+      if (!sw->is_internal() && sw->name_equals(name))
+        return sw->get_entity_category() == ENTITY_CATEGORY_NONE ? LEVEL_CONTROL : LEVEL_ADMIN;
+    return LEVEL_ADMIN;
+  }
+#endif
+  if (dom == "button" && name == "Check Now") return LEVEL_CONTROL;
+  if (dom == "select" && (name == "Page Theme" || name == "Page Mode")) return LEVEL_CONTROL;
+  return LEVEL_ADMIN;
 }
 
 bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
@@ -160,8 +277,14 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
       captive_portal::global_captive_portal->is_active())
     return false;
 #endif
-  if (this->open_()) return false;
-  return this->session_of_(request) < 0;  // signed in: let the normal page answer
+  int s = this->session_of_(request);
+  Level need = this->needed_(request);
+  if (this->level_of_(s) >= need) {
+    // An admin change keeps the admin sign-in alive for another 15 minutes.
+    if (need == LEVEL_ADMIN && this->admin_fresh_(s)) const_cast<CaravanAuth *>(this)->admin_seen_[s] = millis() | 1;
+    return false;  // allowed: let the normal page answer
+  }
+  return true;
 }
 
 void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::string &json, const std::string &cookie) {
@@ -192,28 +315,49 @@ void CaravanAuth::failed_() {
   ESP_LOGW(TAG, "Sign-in failed (%u in a row)", this->fails_);
 }
 
+// The admin password (or a session signed in with a backup code) for changes that replace a
+// password or the codes. Sends the error itself when it fails.
+bool CaravanAuth::check_admin_pw_(AsyncWebServerRequest *req, int s, const char *field) {
+  if (!this->store_.has_pw || (s >= 0 && (this->recovered_ & (1 << s)))) return true;
+  if (this->locked_(req)) return false;
+  uint8_t h[32];
+  this->hash_pw_(req->arg(field), h);
+  if (constant_time_equals(h, this->store_.pw, 32)) return true;
+  this->failed_();
+  this->send_json_(req, 403, "{\"error\":\"Admin password is wrong.\"}");
+  return false;
+}
+
 void CaravanAuth::login_(AsyncWebServerRequest *req) {
   if (this->locked_(req)) return;
+  int cur = this->session_of_(req);
+  if (cur >= 0 && this->store_.sessions[cur].role == ROLE_KIOSK) {  // signing in would orphan the kiosk
+    this->send_json_(req, 403, "{\"error\":\"This device is a kiosk. An admin can remove it from the kiosk list first.\"}");
+    return;
+  }
   bool keep = req->arg("keep") != "0";
-  bool ok = false, recovered = false;
+  Role role = ROLE_EMPTY;
+  bool recovered = false;
   std::string pw = req->arg("password"), code = clean_code(req->arg("code"));
   if (!pw.empty()) {
     uint8_t h[32];
     this->hash_pw_(pw, h);
-    ok = constant_time_equals(h, this->store_.pw, 32);
+    if (this->store_.has_pw && constant_time_equals(h, this->store_.pw, 32)) role = ROLE_ADMIN;
+    else if (this->store_.has_access && constant_time_equals(h, this->store_.access, 32)) role = ROLE_USER;
   } else if (code.size() == 10 && this->store_.codes_set) {
     uint8_t h[32];
     this->hash_code_(code, h);
     for (int i = 0; i < CODES; i++) {
       if (!(this->store_.codes_used & (1 << i)) && constant_time_equals(h, this->store_.codes[i], 32)) {
         this->store_.codes_used |= 1 << i;
-        ok = recovered = true;
+        role = ROLE_ADMIN;
+        recovered = true;
         ESP_LOGW(TAG, "Signed in with backup code %d", i + 1);
         break;
       }
     }
   }
-  if (!ok) {
+  if (role == ROLE_EMPTY) {
     this->failed_();
     if (!this->locked_(req))
       this->send_json_(req, 401, pw.empty() ? "{\"error\":\"That code did not work. Each code works once.\"}"
@@ -222,13 +366,16 @@ void CaravanAuth::login_(AsyncWebServerRequest *req) {
   }
   this->fails_ = 0;
   this->lock_until_ = 0;
-  std::string tok = this->new_session_();
+  int s = this->session_of_(req);  // signing in again on this device replaces its old sign-in
+  if (s >= 0 && this->store_.sessions[s].role != ROLE_KIOSK) memset(&this->store_.sessions[s], 0, sizeof(Session));
+  std::string tok = this->new_session_(role);
   uint8_t idx = (this->store_.next_session + SESSIONS - 1) % SESSIONS;
   if (recovered) this->recovered_ |= 1 << idx;
   this->save_();
-  std::string cookie = std::string(COOKIE) + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict" +
-                       (keep ? "; Max-Age=31536000" : "");
-  this->send_json_(req, 200, recovered ? "{\"ok\":true,\"recovered\":true}" : "{\"ok\":true}", cookie);
+  ESP_LOGI(TAG, "Signed in as %s", role == ROLE_ADMIN ? "admin" : "user");
+  this->send_json_(req, 200, std::string("{\"ok\":true,\"admin\":") + (role == ROLE_ADMIN ? "true" : "false") +
+                                 (recovered ? ",\"recovered\":true}" : "}"),
+                   this->cookie_(tok, keep));
 }
 
 bool CaravanAuth::same_origin_(AsyncWebServerRequest *req) const {
@@ -242,70 +389,141 @@ bool CaravanAuth::same_origin_(AsyncWebServerRequest *req) const {
   return web_server_base::is_origin_allowed(origin, origin_len, host, host_len, nullptr);
 }
 
+void CaravanAuth::state_(AsyncWebServerRequest *req, int s) {
+  Level lv = this->level_of_(s);
+  int left = this->store_.codes_set ? __builtin_popcount((~this->store_.codes_used) & 0xFF) : 0;
+  uint8_t role = s >= 0 ? this->store_.sessions[s].role : ROLE_EMPTY;
+  static const char *const ROLES[] = {"guest", "user", "kiosk", "admin"};
+  std::string j = std::string("{\"set\":") + (this->store_.has_pw ? "true" : "false") +
+                  ",\"access\":" + (this->store_.has_access ? "true" : "false") +
+                  ",\"guest\":\"" + GUEST_NAMES[this->store_.guest % 3] + "\"" +
+                  ",\"signed_in\":" + (s >= 0 ? "true" : "false") + ",\"role\":\"" + ROLES[role % 4] + "\"" +
+                  ",\"level\":" + to_string((int) lv) + ",\"admin\":" + (lv == LEVEL_ADMIN ? "true" : "false") +
+                  ",\"codes\":" + to_string(left) +
+                  ",\"recovered\":" + (s >= 0 && (this->recovered_ & (1 << s)) ? "true" : "false");
+  if (role == ROLE_KIOSK) j += ",\"name\":" + json_str(this->store_.sessions[s].name);
+  if (lv == LEVEL_ADMIN) {
+    j += ",\"kiosks\":[";
+    bool first = true;
+    for (int i = 0; i < SESSIONS; i++) {
+      if (this->store_.sessions[i].role != ROLE_KIOSK) continue;
+      j += std::string(first ? "" : ",") + "{\"id\":" + to_string(i) + ",\"name\":" + json_str(this->store_.sessions[i].name) +
+           (i == s ? ",\"this\":true}" : "}");
+      first = false;
+    }
+    j += "]";
+  }
+  this->send_json_(req, 200, j + "}");
+}
+
 void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef u = req->url_to(url_buf);
   std::string url(u.c_str());
   bool post = req->method() == HTTP_POST;
   int s = this->session_of_(req);
-  bool in = this->open_() || s >= 0;
-  int left = this->store_.codes_set ? __builtin_popcount((~this->store_.codes_used) & 0xFF) : 0;
+  Level lv = this->level_of_(s);
 
-  if (url == "/auth/state") {
-    this->send_json_(req, 200, std::string("{\"set\":") + (this->store_.has_pw ? "true" : "false") +
-                                   ",\"signed_in\":" + (s >= 0 ? "true" : "false") + ",\"codes\":" + to_string(left) +
-                                   ",\"recovered\":" + (s >= 0 && (this->recovered_ & (1 << s)) ? "true" : "false") + "}");
-    return;
-  }
+  if (url == "/auth/state") { this->state_(req, s); return; }
   if (post && !this->same_origin_(req)) {  // another website posting to this page
     this->send_json_(req, 403, "{\"error\":\"Request from another website refused.\"}");
     return;
   }
   if (url == "/auth/login" && post) { this->login_(req); return; }
   if (url == "/auth/logout" && post) {
-    if (s >= 0) { memset(this->store_.sessions[s], 0, 32); this->save_(); }
+    if (s >= 0) { memset(&this->store_.sessions[s], 0, sizeof(Session)); this->admin_seen_[s] = 0; this->save_(); }
     this->send_json_(req, 200, "{\"ok\":true}", std::string(COOKIE) + "=; Path=/; Max-Age=0");
     return;
   }
-  if (!post || !in) {
-    if (!in && !post && (url == "/" || url == "/index.html")) { this->login_page_(req); return; }
-    this->send_json_(req, 401, "{\"error\":\"Sign in first.\"}");
+
+  bool is_auth = url.compare(0, 6, "/auth/") == 0;
+  if (!is_auth) {  // a page or entity request this level may not make
+    if (lv == LEVEL_NONE && !post && (url == "/" || url == "/index.html")) { this->login_page_(req); return; }
+    if (lv == LEVEL_NONE) { this->send_json_(req, 401, "{\"error\":\"Sign in first.\"}"); return; }
+    if (lv == LEVEL_VIEW) { this->send_json_(req, 403, "{\"error\":\"View only. Sign in to switch things.\",\"signin\":true}"); return; }
+    this->send_json_(req, 403, "{\"error\":\"Sign in as admin to change this.\",\"admin\":true}");
     return;
   }
-  if (url == "/auth/password") {
-    std::string cur = req->arg("current"), nw = req->arg("new");
-    bool allowed = !this->store_.has_pw || (s >= 0 && (this->recovered_ & (1 << s)));
-    if (!allowed) {
-      if (this->locked_(req)) return;
-      uint8_t h[32];
-      this->hash_pw_(cur, h);
-      allowed = constant_time_equals(h, this->store_.pw, 32);
-      if (!allowed) { this->failed_(); this->send_json_(req, 403, "{\"error\":\"Current password is wrong.\"}"); return; }
-    }
+  if (!post) { this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}"); return; }
+  if (lv != LEVEL_ADMIN) {  // everything below changes sign-in settings
+    this->send_json_(req, lv == LEVEL_NONE ? 401 : 403, "{\"error\":\"Sign in as admin to change this.\",\"admin\":true}");
+    return;
+  }
+  if (s >= 0 && this->admin_fresh_(s)) this->admin_seen_[s] = millis() | 1;
+
+  if (url == "/auth/password") {  // the admin password
+    std::string nw = req->arg("new");
+    if (!this->check_admin_pw_(req, s, "current")) return;
     if (nw.size() < 6) { this->send_json_(req, 400, "{\"error\":\"Use at least 6 characters.\"}"); return; }
     this->hash_pw_(nw, this->store_.pw);
     this->store_.has_pw = 1;
-    memset(this->store_.sessions, 0, sizeof(this->store_.sessions));  // sign out everywhere else
+    for (int i = 0; i < SESSIONS; i++)  // other admins drop to ordinary sign-ins
+      if (i != s && this->store_.sessions[i].role == ROLE_ADMIN) this->store_.sessions[i].role = ROLE_USER;
     this->recovered_ = 0;
-    std::string tok = this->new_session_();
+    if (s >= 0) memset(&this->store_.sessions[s], 0, sizeof(Session));
+    std::string tok = this->new_session_(ROLE_ADMIN);
     this->save_();
-    ESP_LOGI(TAG, "Password changed; other devices signed out");
-    this->send_json_(req, 200, "{\"ok\":true}",
-                     std::string(COOKIE) + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+    ESP_LOGI(TAG, "Admin password changed");
+    this->send_json_(req, 200, "{\"ok\":true}", this->cookie_(tok, true));
+    return;
+  }
+  if (url == "/auth/access") {  // set, change or clear (empty) the access password
+    std::string nw = req->arg("new");
+    if (!nw.empty() && nw.size() < 6) { this->send_json_(req, 400, "{\"error\":\"Use at least 6 characters.\"}"); return; }
+    if (!nw.empty()) {
+      uint8_t h[32];
+      this->hash_pw_(nw, h);
+      if (this->store_.has_pw && constant_time_equals(h, this->store_.pw, 32)) {
+        this->send_json_(req, 400, "{\"error\":\"Use a different password from the admin password.\"}");
+        return;
+      }
+      memcpy(this->store_.access, h, 32);
+    } else {
+      memset(this->store_.access, 0, 32);
+    }
+    this->store_.has_access = !nw.empty();
+    for (int i = 0; i < SESSIONS; i++)  // ordinary sign-ins need the new password
+      if (this->store_.sessions[i].role == ROLE_USER) { memset(&this->store_.sessions[i], 0, sizeof(Session)); this->recovered_ &= ~(1 << i); }
+    this->save_();
+    ESP_LOGI(TAG, "Access password %s", nw.empty() ? "removed" : "set");
+    this->send_json_(req, 200, "{\"ok\":true}");
+    return;
+  }
+  if (url == "/auth/guest") {
+    std::string m = req->arg("mode");
+    int g = m == "control" ? GUEST_CONTROL : m == "view" ? GUEST_VIEW : m == "off" ? GUEST_OFF : -1;
+    if (g < 0) { this->send_json_(req, 400, "{\"error\":\"Unknown choice.\"}"); return; }
+    this->store_.guest = g;
+    this->save_();
+    ESP_LOGI(TAG, "Guests: %s", GUEST_NAMES[g]);
+    this->send_json_(req, 200, "{\"ok\":true}");
+    return;
+  }
+  if (url == "/auth/kiosk") {  // make this device a kiosk: it stays signed in, without admin
+    std::string name = req->arg("name");
+    if (name.empty()) name = "Kiosk";
+    if (s >= 0) memset(&this->store_.sessions[s], 0, sizeof(Session));
+    std::string tok = this->new_session_(ROLE_KIOSK, name);
+    this->save_();
+    ESP_LOGI(TAG, "Kiosk added: %s", name.c_str());
+    this->send_json_(req, 200, "{\"ok\":true}", this->cookie_(tok, true));
+    return;
+  }
+  if (url == "/auth/kiosk_remove") {
+    int i = atoi(req->arg("id").c_str());
+    if (i < 0 || i >= SESSIONS || this->store_.sessions[i].role != ROLE_KIOSK) {
+      this->send_json_(req, 400, "{\"error\":\"No such kiosk.\"}");
+      return;
+    }
+    ESP_LOGI(TAG, "Kiosk removed: %s", this->store_.sessions[i].name);
+    memset(&this->store_.sessions[i], 0, sizeof(Session));
+    this->save_();
+    this->send_json_(req, 200, "{\"ok\":true}");
     return;
   }
   if (url == "/auth/codes") {
-    if (!this->store_.has_pw) { this->send_json_(req, 400, "{\"error\":\"Set a password first.\"}"); return; }
-    if (!(this->recovered_ & (1 << s))) {  // new codes replace the old ones, so ask for the password
-      if (this->locked_(req)) return;
-      uint8_t h[32];
-      this->hash_pw_(req->arg("current"), h);
-      if (!constant_time_equals(h, this->store_.pw, 32)) {
-        this->failed_();
-        this->send_json_(req, 403, "{\"error\":\"Password is wrong.\"}");
-        return;
-      }
-    }
+    if (!this->store_.has_pw) { this->send_json_(req, 400, "{\"error\":\"Set the admin password first.\"}"); return; }
+    if (!this->check_admin_pw_(req, s, "current")) return;
     std::string json = "{\"codes\":[";
     for (int i = 0; i < CODES; i++) {
       uint8_t raw[10];
@@ -322,13 +540,14 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
     this->send_json_(req, 200, json + "]}");
     return;
   }
-  if (url == "/auth/signout_all") {
-    memset(this->store_.sessions, 0, sizeof(this->store_.sessions));
-    this->recovered_ = 0;
-    std::string tok = this->new_session_();
+  if (url == "/auth/signout_all") {  // every other phone and computer; kiosks stay
+    Session keep{};
+    bool had = s >= 0;
+    if (had) keep = this->store_.sessions[s];
+    this->clear_sessions_(true);
+    if (had) { this->store_.sessions[s] = keep; this->admin_seen_[s] = millis() | 1; }
     this->save_();
-    this->send_json_(req, 200, "{\"ok\":true}",
-                     std::string(COOKIE) + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+    this->send_json_(req, 200, "{\"ok\":true}");
     return;
   }
   this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}");
@@ -358,7 +577,7 @@ button:disabled{opacity:.5}.l{background:none;color:var(--mu);font-weight:400;fo
 <label><input type="checkbox" id="k" checked>Keep me signed in on this device</label>
 <button id="go">Sign in</button><div class="e" id="e"></div>
 <button type="button" class="l" id="sw">Use a backup code instead</button>
-<p class="s">Lost the password and the codes: hold the button on the unit for 10 seconds, then let go. That clears the password so you can set a new one.</p></form>
+<p class="s">Backup codes are for the admin password. Lost the admin password and the codes: hold the button on the unit for 10 seconds, then let go. That clears the passwords so you can set new ones.</p></form>
 <script>
 var P={spring:{l:['#eef5ea','#f8eaf0','#ffffff','#4f8f3a'],d:['#13200f','#26141c','#6fbf5a','#8bd37a']},summer:{l:['#fdf3df','#e2f1f8','#fff7dd','#d98a1f'],d:['#211a0c','#0b1d26','#f0b050','#f3b862']},autumn:{l:['#f6ece2','#efe0d2','#fff2e0','#b5602b'],d:['#1e1611','#2a1c14','#d98b4b','#e39a62']},winter:{l:['#ebf1f8','#f4f5f9','#ffffff','#3d7fc0'],d:['#0d141e','#171b26','#7fb2e6','#8dbcec']}};
 var ls={};try{ls=localStorage}catch(x){}
@@ -375,7 +594,7 @@ $('f').onsubmit=function(ev){ev.preventDefault();var b=$('go');b.disabled=true;$
 var body=(useCode?'code='+encodeURIComponent($('code').value):'password='+encodeURIComponent($('p').value))+'&keep='+($('k').checked?1:0);
 fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body,credentials:'same-origin'})
 .then(function(x){return x.json().then(function(j){return[x.status,j]})}).then(function(a){
-if(a[0]===200){location.replace(a[1].recovered?'/#signin':'/');return}
+if(a[0]===200){location.replace(a[1].recovered?'/#settings':'/');return}
 $('e').textContent=a[1].wait?'Too many tries. Wait '+a[1].wait+' seconds and try again.':(a[1].error||'Could not sign in.');b.disabled=false})
 .catch(function(){$('e').textContent='Could not reach the unit.';b.disabled=false})};
 </script></body></html>)HTML";

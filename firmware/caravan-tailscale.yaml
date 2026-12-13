@@ -40,6 +40,7 @@ switch:
     vpn_enabled:
       name: "VPN Enabled"
       restore_mode: RESTORE_DEFAULT_ON
+      entity_category: config   # admin only on the page
 
 text:
   - platform: tailscale

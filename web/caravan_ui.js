@@ -87,7 +87,13 @@
     var o = { method: 'POST', credentials: 'same-origin' };
     if (q) { o.headers = { 'Content-Type': 'application/x-www-form-urlencoded' }; o.body = q.replace(/^\?/, ''); }
     return fetch('/' + dom + '/' + encodeURIComponent(name) + '/' + action, o).then(function (r) {
-      if (!r.ok) { say(r.status === 401 ? 'Signed out. Reload the page and sign in.' : 'That did not save. Try again.'); throw new Error('HTTP ' + r.status); }
+      if (!r.ok) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          say(r.status === 401 ? 'Signed out. Reload the page and sign in.' : j.error || 'That did not save. Try again.');
+          if (r.status === 403) loadAuth();
+          throw new Error('HTTP ' + r.status);
+        });
+      }
       return r;
     });
   }
@@ -511,6 +517,9 @@
   }
 
   /* -------------------------------------------------------------- sign-in */
+  // 0 sign-in page only, 1 view, 2 also switch outputs and pick colours, 3 admin (everything).
+  function level() { return auth ? auth.level : 2; }
+  function isAdmin() { return level() >= 3; }
   function loadAuth() {
     return fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); })
       .then(function (j) { auth = j; schedule(); }).catch(function () {});
@@ -521,7 +530,7 @@
   }
   function pwFields(needCurrent) {
     function f(id, ph, ac) { return '<input id="' + id + '" type="password" autocomplete="' + ac + '" placeholder="' + ph + '" value="' + esc(edit[id] || '') + '">'; }
-    return (needCurrent ? f('pwc', 'Current password', 'current-password') : '') +
+    return (needCurrent ? f('pwc', 'Current admin password', 'current-password') : '') +
       f('pwn', 'New password (6 or more characters)', 'new-password') + f('pwn2', 'New password again', 'new-password');
   }
   function savePw() {
@@ -530,7 +539,7 @@
     if (n !== (edit.pwn2 || '')) { say('The two new passwords are different.'); return; }
     var first = !auth || !auth.set || !auth.codes;
     authPost('/auth/password', 'current=' + encodeURIComponent(edit.pwc || '') + '&new=' + encodeURIComponent(n))
-      .then(function () { edit.pwc = edit.pwn = edit.pwn2 = undefined; say('Password saved.');
+      .then(function () { edit.pwc = edit.pwn = edit.pwn2 = undefined; say('Admin password saved.');
         return first ? makeCodes(n) : loadAuth(); })
       .catch(function (e) { say(e.message); });
   }
@@ -544,23 +553,51 @@
       '<ol>' + codes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ol>' +
       '<div class="row"><button class="b" data-act="codecopy">Copy</button><button class="b acc" data-act="codedone">I have saved them</button></div></div>';
   }
-  function signinCard() {
+  function accessCard() {
     if (!auth) return '';
-    var h = '<section class="glass card"><h3>' + ic('lock', 20) + 'Sign-in</h3>';
+    var h = '<section class="glass card"><h3>' + ic('lock', 20) + 'Access</h3>';
     if (codes) return h + codesBox() + '</section>';
     if (!auth.set || auth.recovered) {
-      h += '<p class="' + (auth.recovered ? 'warnt' : 'mut') + '">' + (auth.recovered ? 'You signed in with a backup code. Set a new password now.' :
-        'Anyone on the caravan Wi-Fi can open this page and switch things. Set a password to keep it to your family.') + '</p>' +
-        pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save password</button>';
+      h += '<p class="' + (auth.recovered ? 'warnt' : 'mut') + '">' + (auth.recovered ? 'You signed in with a backup code. Set a new admin password now.' :
+        'Set an admin password. It is needed to change settings, and only admins can see this card.') + '</p>' +
+        pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save admin password</button>';
       return h + '</section>';
     }
-    h += '<p class="mut">This page asks for a password. Backup codes left: ' + auth.codes + ' of 8.</p>' +
-      '<details><summary>Change password</summary>' + pwFields(true) + '<button class="b wide" data-act="pwsave">Save new password</button>' +
-      '<p class="mut">Changing it signs out every other phone and computer.</p></details>' +
+    // Who can open the page
+    h += '<p class="lab">Who can use this page</p>';
+    if (auth.access) h += '<p class="mut">Everyone signs in with the access password once on each device, then stays signed in. Kiosks and admins do not need it.</p>';
+    else {
+      h += '<div class="seg">' + [['control', 'Anyone'], ['view', 'View only'], ['off', 'Nobody']].map(function (o) {
+        return '<button class="' + (auth.guest === o[0] ? 'sel' : '') + '" data-act="guest" data-n="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div><p class="mut">' + ({
+        control: 'Anyone on the caravan Wi-Fi can see the page and switch things, without signing in.',
+        view: 'Anyone on the caravan Wi-Fi can see the page without signing in, but not switch things.',
+        off: 'Only kiosks and admins can open the page.' })[auth.guest] + '</p>';
+    }
+    h += '<details><summary>' + (auth.access ? 'Change or remove the access password' : 'Set an access password') + '</summary>' +
+      '<p class="mut">A password for family and friends: they can switch things, but not change settings.' + (auth.access ? ' Changing it signs everyone out except kiosks and admins.' : '') + '</p>' +
+      '<input id="ac1" type="password" autocomplete="new-password" placeholder="Access password (6 or more characters)" value="' + esc(edit.ac1 || '') + '">' +
+      '<input id="ac2" type="password" autocomplete="new-password" placeholder="Access password again" value="' + esc(edit.ac2 || '') + '">' +
+      '<div class="row"><button class="b acc" data-act="accsave">Save</button>' + (auth.access ? '<button class="b" data-act="accclear">Remove</button>' : '') + '</div></details>';
+    // Kiosks
+    var ks = auth.kiosks || [];
+    h += '<p class="lab">Kiosks</p><p class="mut">A tablet that stays on in the van as a control panel. It stays signed in, can switch things and change the colours, and cannot change settings.</p>';
+    ks.forEach(function (k) {
+      h += '<div class="row kio"><span>' + esc(k.name) + (k['this'] ? ' (this device)' : '') + '</span><button class="b" data-act="kioskdel" data-n="' + k.id + '">Remove</button></div>';
+    });
+    h += '<details><summary>Make this device a kiosk</summary>' +
+      '<input id="kname" maxlength="23" placeholder="Name, like Lounge tablet" value="' + esc(edit.kname || '') + '">' +
+      '<button class="b wide" data-act="kioskadd">Make this device a kiosk</button>' +
+      '<p class="mut">This device stops being an admin. To keep the tablet on this page, use its own setting for that: Guided Access on an iPad, screen pinning on Android, or a kiosk browser app.</p></details>';
+    // Admin password and codes
+    h += '<p class="lab">Admin password</p><p class="mut">Backup codes left: ' + auth.codes + ' of 8. Admin sign-in lasts 15 minutes after the last change.</p>' +
+      '<details><summary>Change admin password</summary>' + pwFields(true) + '<button class="b wide" data-act="pwsave">Save new admin password</button>' +
+      '<p class="mut">Other admins sign in again. Everyone else stays signed in.</p></details>' +
       '<details><summary>Make new backup codes</summary><p class="mut">The old codes stop working.</p>' +
-      '<input id="pwcd" type="password" autocomplete="current-password" placeholder="Password" value="' + esc(edit.pwcd || '') + '">' +
+      '<input id="pwcd" type="password" autocomplete="current-password" placeholder="Admin password" value="' + esc(edit.pwcd || '') + '">' +
       '<button class="b wide" data-act="codesnew">Make new codes</button></details>' +
-      '<div class="row"><button class="b" data-act="signout">Sign out</button><button class="b" data-act="signoutall">Sign out other devices</button></div>';
+      '<div class="row"><button class="b" data-act="signout">Sign out</button><button class="b" data-act="signoutall">Sign out other devices</button></div>' +
+      '<p class="mut">Sign out other devices keeps kiosks signed in.</p>';
     return h + '</section>';
   }
 
@@ -568,7 +605,7 @@
   // Opens by itself while no display is paired or no page password is set (unless skipped on this
   // device), and again from Settings.
   var laterNow = false;
-  var STEPS = ['Welcome', 'Find your display', 'Pair', 'Your switches', 'Connection', 'Password', 'All done'];
+  var STEPS = ['Welcome', 'Find your display', 'Pair', 'Your switches', 'Connection', 'Admin password', 'All done'];
   function needsSetup() {
     var mac = find(/display mac/i, 'text');
     if (laterNow) return false;   // "Finish later": not again until the page is reloaded
@@ -594,14 +631,15 @@
         }).join('') + '</div>' : '');
     } else if (step === 1) {
       h += '<div class="hero">' + ic('bt', 40) + '</div><h3>Find your display</h3>' +
-        '<p>Close the RedVision app on every phone and tablet nearby. The display only talks to one device at a time.</p>' +
+        '<ol><li>On the display, open <b>Settings</b>, <b>Bluetooth</b>, and get ready to read the 6-digit code.</li>' +
+        '<li>Close the RedVision app on every phone and tablet nearby. The display only talks to one device at a time.</li></ol>' +
         (mac && mac.state ? '<p class="okt">' + ic('check', 18) + ' Display saved: ' + esc(mac.state) + '</p>' :
           m ? '<p class="okt">' + ic('check', 18) + ' Found: ' + esc(found) + '</p><button class="b wide acc" data-act="usefound">Use this display</button>' :
-            '<p class="mut wait">Looking for the display...</p><p class="mut">If nothing shows within a minute, check the display is on and the RedVision app is closed.</p>');
+            '<p class="mut wait">Looking for the display...</p><p class="mut">If nothing shows within a minute, check the display is on its Settings, Bluetooth screen and the RedVision app is closed.</p>');
     } else if (step === 2) {
       h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Pair with the display</h3>' +
         (ok ? '<p class="okt">' + ic('check', 18) + ' Paired and connected.</p>' :
-          '<ol><li>On the display, open <b>Settings</b>, then <b>Bluetooth</b>.</li>' +
+          '<ol><li>Keep the display on <b>Settings</b>, <b>Bluetooth</b>.</li>' +
           '<li>Tap <b>Pair now</b> below.</li><li>A 6-digit code appears on the display. Type it here. It sends on the sixth digit.</li></ol>' +
           (isOn(find(/pairing required/i, 'binary_sensor')) ? '<p class="warnt">The display is waiting for the code.</p>' : '') +
           '<div class="row"><button class="b acc" data-act="pair">Pair now</button>' +
@@ -624,11 +662,11 @@
           h += '<button class="opt' + (mode.state === o[0] ? ' sel' : '') + '" data-act="wizmode" data-n="' + o[0] + '"><b>' + o[0] + '</b><span>' + o[1] + '</span></button>';
         });
     } else if (step === 5) {
-      h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Protect this page</h3>';
+      h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Admin password</h3>';
       if (codes) h += codesBox();
-      else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Password set.</p><p class="mut">Each phone signs in once and stays signed in. Change it any time in Settings, Sign-in.</p>';
-      else h += '<p>Anyone on the caravan Wi-Fi could open this page and switch things on and off. A password keeps it to your family.</p>' +
-        pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save password</button>' +
+      else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Admin password set.</p><p class="mut">In Settings, Access you can add an access password, choose what people on the caravan Wi-Fi can do, and set up a kiosk tablet.</p>';
+      else h += '<p>Settings like Wi-Fi, pairing, switches, remote access and updates need this password. Everyone on the caravan Wi-Fi can still see the page and switch things until you change that in Settings, Access.</p>' +
+        pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save admin password</button>' +
         '<p class="mut">Next you get backup codes, in case the password is ever forgotten.</p>';
     } else {
       h += '<div class="hero">' + ic('star', 40) + '</div><h3>All done</h3>' +
@@ -641,7 +679,7 @@
     h += '</section><div class="row nav">' + (step ? '<button class="b" data-act="wizback">Back</button>' : '') +
       (step < STEPS.length - 1 ? '<button class="b acc" data-act="wiznext"' + (canNext ? '' : ' disabled') + '>Next</button>' +
         (!canNext && step > 0 ? '' : '') : '<button class="b acc" data-act="wizdone">Finish</button>') + '</div>' +
-      (!canNext && (step === 3 || step === 5 && !codes) ? '<p class="foot"><button class="lnk" data-act="wiznext2">Skip this step</button></p>' : '');
+      (!canNext && step === 3 ? '<p class="foot"><button class="lnk" data-act="wiznext2">Skip this step</button></p>' : '');
     return h + '</main>';
   }
 
@@ -749,9 +787,10 @@
       '<p class="mut">Names come from your RedVision setup. Rename, re-icon or hide any of them in Settings, Switches. ' +
       'Circuits RedVision holds on or off itself are left out, as switching them would do nothing. ' +
       'Circuits marked <b>Option</b> are only fitted to some vans.</p></section>';
-    h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Password and backup codes</h3>' +
-      '<p class="mut">If you forget the password, sign in with a backup code, then set a new password. ' +
-      'If the codes are lost too, hold the button on the unit for 10 seconds, then let go. That clears the password, and the page asks for a new one.</p></section>';
+    h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Access and passwords</h3>' +
+      '<p class="mut">Settings need the admin password. An admin can add an access password for family and friends, choose what people on the caravan Wi-Fi can do, and make a tablet a kiosk, under Settings, Access.</p>' +
+      '<p class="mut">If you forget the admin password, type a backup code instead, then set a new password. ' +
+      'If the codes are lost too, hold the button on the unit for 10 seconds, then let go. That clears both passwords and the kiosks, and the page asks for a new admin password.</p></section>';
     h += '<section class="glass card"><h3>' + ic('gear', 20) + 'More help</h3>' +
       '<p class="mut">Guides for Home Assistant and remote access: github.com/shanelord01/caravan-redvision-esphome</p></section>';
     return h + '</div></main>';
@@ -782,13 +821,14 @@
     return h + '</section>';
   }
   function settings() {
+    if (!isAdmin()) return settingsLimited();
     var mode = find(/connection$/i, 'select');
     var found = txt(/display found/i), mac = find(/display mac/i, 'text');
     var needPair = isOn(find(/pairing required/i, 'binary_sensor'));
     var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main class="two"><div class="scol">';
 
     if (updInfo().ready || updInfo().busy) h += updateCard();
-    h += lookCard();
+    h += lookCard(true);
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches</h3><p class="mut">Rename switches and tanks, choose their icons, and hide the ones you never use.</p>' +
       '<button class="b wide" data-act="view" data-n="customise">Customise switches</button></section>';
 
@@ -813,7 +853,7 @@
       '<input id="code" inputmode="numeric" maxlength="6" placeholder="123456" value="' + esc(codeVal) + '"></div>' +
       (found && mac && !mac.state ? '<button class="b wide" data-act="usefound">Use the display seen nearby</button>' : '') + '</section>';
 
-    h += '</div><div class="scol">' + signinCard() + wifiCard() + vpnCard();
+    h += '</div><div class="scol">' + accessCard() + wifiCard() + vpnCard();
     var faults = txt(/active faults/i);
     h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(faults || 'None') + '</p></section>';
     if (!(updInfo().ready || updInfo().busy)) h += updateCard();
@@ -822,8 +862,24 @@
     h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
     return h + '</div></main>';
   }
-  function lookCard() {
-    var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select'), t = find(/^page title$/i, 'text');
+  // Settings for kiosks, signed-in users and guests: colours, light or dark, and admin sign-in.
+  function settingsLimited() {
+    var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main class="two"><div class="scol">' + lookCard(false);
+    h += '</div><div class="scol"><section class="glass card"><h3>' + ic('lock', 20) + 'Admin</h3>';
+    if (auth && auth.role === 'kiosk')
+      h += '<p class="mut">This device is a kiosk' + (auth.name ? ': ' + esc(auth.name) : '') + '. It stays signed in and can switch things and change the colours. ' +
+        'Other settings are changed from an admin\'s phone or computer, under Settings, Access.</p>';
+    else
+      h += '<p class="mut">Connection, Wi-Fi, switches, pairing, remote access and updates need the admin password.' +
+        (auth && auth.signed_in && auth.role === 'admin' ? ' Your admin sign-in timed out.' : '') + '</p>' +
+        '<input id="adm" type="password" autocomplete="current-password" placeholder="Admin password or backup code" value="' + esc(edit.adm || '') + '">' +
+        '<button class="b wide acc" data-act="adminin">Sign in as admin</button>';
+    h += '</section><button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
+    if (auth && auth.signed_in && auth.role !== 'kiosk') h += '<button class="b wide" data-act="signout">Sign out</button>';
+    return h + '</div></main>';
+  }
+  function lookCard(admin) {
+    var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select'), t = admin ? find(/^page title$/i, 'text') : null;
     if (!th && !md && !t) return '';
     var cur = th && th.state ? String(th.state).toLowerCase() : 'autumn';
     var h = '<section class="glass card"><h3>' + ic('palette', 20) + 'Look</h3>';
@@ -988,6 +1044,7 @@
     var ae = document.activeElement;
     if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;   // do not yank an open control
     if (view === 'home' && !wizAuto && live && needsSetup()) { wizAuto = true; view = 'setup'; step = 0; }
+    if (!isAdmin() && /^(setup|logs|customise)$/.test(view) && auth && auth.set) view = 'settings';
     var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'history' ? historyView() : view === 'customise' ? custView() : home()) +
       (toast ? '<div class="toast">' + esc(toast) + '</div>' : '');
     root.className = 'v-' + view;
@@ -1020,6 +1077,7 @@
       (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { say('Logs copied.'); },
         function () { say('Copy is blocked on this connection. Select the text and copy it instead.'); });
     }
+    else if (a === 'sw' && level() < 2) say('View only. Sign in to switch things.');
     else if (a === 'sw') {
       if (!linkOk()) say('Not connected to the display yet. Tap Connect now.');
       else if (CONFIRM_OFF.test(n + ' ' + (b.textContent || '')) && isOn(ents['switch/' + n])) ask = n;
@@ -1076,6 +1134,27 @@
       (navigator.clipboard ? navigator.clipboard.writeText(ct) : Promise.reject()).then(function () { say('Codes copied.'); },
         function () { say('Copy is blocked on this connection. Write them down instead.'); });
     }
+    else if (a === 'adminin') {
+      var pw = edit.adm || '';
+      if (!pw) say('Type the admin password.');
+      else authPost('/auth/login', (/^[a-z0-9]{5}-[a-z0-9]{5}$/i.test(pw.trim()) ? 'code=' : 'password=') + encodeURIComponent(pw.trim()) + '&keep=1').then(function (j) {
+        edit.adm = undefined;
+        say(j.recovered ? 'Signed in with a backup code. Set a new admin password now.' : j.admin ? 'Signed in as admin.' : 'That is the access password. Settings need the admin password.');
+        return loadAuth();
+      }, function (e) { say(e.message); });
+    }
+    else if (a === 'guest') authPost('/auth/guest', 'mode=' + n).then(loadAuth, function (e) { say(e.message); });
+    else if (a === 'accsave') {
+      var a1 = edit.ac1 || '';
+      if (a1.length < 6) say('Use at least 6 characters.');
+      else if (a1 !== (edit.ac2 || '')) say('The two passwords are different.');
+      else authPost('/auth/access', 'new=' + encodeURIComponent(a1)).then(function () { edit.ac1 = edit.ac2 = undefined; say('Access password saved.'); return loadAuth(); }, function (e) { say(e.message); });
+    }
+    else if (a === 'accclear') authPost('/auth/access', 'new=').then(function () { say('Access password removed.'); return loadAuth(); }, function (e) { say(e.message); });
+    else if (a === 'kioskadd') authPost('/auth/kiosk', 'name=' + encodeURIComponent((edit.kname || '').trim())).then(function () {
+      edit.kname = undefined; say('This device is now a kiosk.'); view = 'home'; location.hash = ''; return loadAuth();
+    }, function (e) { say(e.message); });
+    else if (a === 'kioskdel') authPost('/auth/kiosk_remove', 'id=' + n).then(function () { say('Kiosk removed.'); return loadAuth(); }, function (e) { say(e.message); });
     else if (a === 'signout') authPost('/auth/logout').then(function () { location.replace('/'); });
     else if (a === 'signoutall') authPost('/auth/signout_all').then(function () { say('Other devices signed out.'); });
     else if (a === 'wizagain') { step = 0; view = 'setup'; location.hash = 'setup'; window.scrollTo(0, 0); }
@@ -1117,7 +1196,7 @@
   document.addEventListener('input', function (ev) {
     var t = ev.target, key = t.getAttribute('data-key');
     if (key && cust && cust[key]) { cust[key].n = t.value; return; }
-    if (/^w[np][123]$|^vpnkey$|^ttl$|^pw(c|n|n2|cd)$/.test(t.id)) { edit[t.id] = t.value; return; }
+    if (/^w[np][123]$|^vpnkey$|^ttl$|^pw(c|n|n2|cd)$|^adm$|^ac[12]$|^kname$/.test(t.id)) { edit[t.id] = t.value; return; }
     if (t.id !== 'code') return;
     codeVal = t.value.replace(/\D/g, '').slice(0, 6);
     if (codeVal.length === 6) {   // the display only waits a few seconds: send on the sixth digit
@@ -1194,7 +1273,7 @@
     '.lnk{border:0;background:none;color:inherit;text-decoration:underline;padding:0}' +
     '.scrim{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:4}' +
     '.sheet{position:fixed;left:12px;right:12px;bottom:12px;max-width:596px;margin:0 auto;border-radius:28px;padding:20px;z-index:5;max-height:75vh;overflow:auto}' +
-    '.sheet p{margin:0 0 14px;font-size:17px;font-weight:600;text-align:center}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}' +
+    '.sheet p{margin:0 0 14px;font-size:17px;font-weight:600;text-align:center}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.row.kio{margin:6px 0}.row.kio>button{flex:0 0 auto}' +
     '.b{border:1px solid var(--edge);background:var(--field);border-radius:14px;padding:12px;font-size:15px;margin-top:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px}' +
     '.b.warn{background:var(--warn);color:#fff;border-color:transparent}.b.acc{background:var(--acc);color:#fff;border-color:transparent}' +
     '.bat.tap{cursor:pointer}.hl{grid-column:1/-1;justify-self:start;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--acc);' +

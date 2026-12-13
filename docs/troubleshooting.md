@@ -34,9 +34,9 @@ The Atom finds them by reading RedVision. It counts an output as a switch when R
 
 All Lights switches the lights your template lists. Choose a template in Settings, **Switches**, or choose **No template**, which picks the inside lights by their names.
 
-## Forgot the password
+## Forgot the admin password
 
-See [Password and backup codes](sign-in.md).
+See [Access, passwords and kiosks](sign-in.md).
 
 ## Home Assistant can't connect
 

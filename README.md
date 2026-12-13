@@ -25,7 +25,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Switches:** lights, pumps, fridge, inverter, Starlink and more, with the names you set in RedVision. Rename them, change icons, or hide ones you never use.
 - **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.
 - **Looks:** spring, summer, autumn and winter colours, in light or dark mode.
-- **Password:** the page asks for a password, with backup codes in case you forget it.
+- **Access:** an admin password for settings, with backup codes, an optional access password for family and friends, and kiosk mode for a tablet in the van.
 - **Updates:** the page tells you when a new version is out, and installs it with one tap.
 - **Home Assistant:** everything shows up in Home Assistant automatically.
 
@@ -41,7 +41,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 ## Get started
 
 1. **[Install](docs/install.md)** the software onto the Atom from your web browser, and connect it to your Wi-Fi.
-2. **[Set it up](docs/install.md#set-it-up):** open the page, find your display, pair, and choose a password. A step-by-step setup walks you through it.
+2. **[Set it up](docs/install.md#set-it-up):** open the page, find your display, pair, and choose an admin password. A step-by-step setup walks you through it.
 3. **[Put it on your home screen](docs/home-screen.md)** so it opens like an app.
 
 Then, if you want:
@@ -49,7 +49,7 @@ Then, if you want:
 - **[Add it to Home Assistant](docs/home-assistant.md)**
 - **[Check the van from anywhere with Tailscale](docs/remote-access.md)**
 
-If something isn't working, see [Troubleshooting](docs/troubleshooting.md) and [Password and backup codes](docs/sign-in.md).
+If something isn't working, see [Troubleshooting](docs/troubleshooting.md) and [Access, passwords and kiosks](docs/sign-in.md).
 
 ## Updates
 
@@ -61,7 +61,7 @@ Versions are numbered like `1.00.00`: the last two digits go up for fixes, the m
 
 - Firmware: [`firmware/`](firmware) (shared config in `caravan-common.yaml`, switches and tanks in `caravan-switches.yaml`, one file per board).
 - Van templates: [`templates/`](templates), with the format and how to add a van.
-- Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in page and backup codes).
+- Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in, access levels, backup codes and kiosks).
 - Page: [`web/caravan_ui.js`](web/caravan_ui.js), served by ESPHome's web server.
 - Demo: [`web/demo/demo.js`](web/demo/demo.js) stands in for the unit, so the page runs in a browser with a sample caravan. Each release publishes it at `/demo/` with that release's page.
 - Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds both boards, publishes the web installer and update files to GitHub Pages, and makes a GitHub release.

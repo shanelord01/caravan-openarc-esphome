@@ -6,20 +6,42 @@
 
 namespace esphome::caravan_auth {
 
-static const uint8_t SESSIONS = 8;
+static const uint8_t SESSIONS = 12;
 static const uint8_t CODES = 8;
+static const uint8_t NAME_LEN = 24;
+
+// What a request may do. Each level includes the ones below it.
+enum Level : uint8_t {
+  LEVEL_NONE = 0,     // nothing but the sign-in page
+  LEVEL_VIEW = 1,     // see the page
+  LEVEL_CONTROL = 2,  // also switch outputs, connect now, theme and light or dark
+  LEVEL_ADMIN = 3,    // everything
+};
+// Who a signed-in device is.
+enum Role : uint8_t { ROLE_EMPTY = 0, ROLE_USER = 1, ROLE_KIOSK = 2, ROLE_ADMIN = 3 };
+// What someone who has not signed in gets, while no access password is set.
+enum Guest : uint8_t { GUEST_CONTROL = 0, GUEST_VIEW = 1, GUEST_OFF = 2 };
+
+struct Session {
+  uint8_t hash[32];
+  uint8_t role;
+  char name[NAME_LEN];  // kiosks only
+} __attribute__((packed));
 
 // What the unit keeps across restarts. Only hashes: no password, code or session token is stored.
 struct AuthStore {
   uint32_t magic;
   uint8_t salt[16];
-  uint8_t pw[32];
+  uint8_t pw[32];  // admin password
   uint8_t has_pw;
+  uint8_t access[32];  // access password, optional
+  uint8_t has_access;
+  uint8_t guest;
   uint8_t codes_used;  // bit per code
   uint8_t codes_set;   // number of codes made (0 or CODES)
   uint8_t next_session;
   uint8_t codes[CODES][32];
-  uint8_t sessions[SESSIONS][32];
+  Session sessions[SESSIONS];
 } __attribute__((packed));
 
 class CaravanAuth : public AsyncWebHandler, public Component {
@@ -34,18 +56,24 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
 
-  /// Forget the password, backup codes and every sign-in: the page is open until a new
-  /// password is set. For a long press of the unit's button.
+  /// Forget both passwords, the backup codes and every sign-in, kiosks included: the page is
+  /// open until a new admin password is set. For a long press of the unit's button.
   void reset();
 
  protected:
   int session_of_(AsyncWebServerRequest *req) const;  // index, or -1
-  bool open_() const;
+  Level level_of_(int s) const;
+  Level needed_(AsyncWebServerRequest *req) const;
+  bool admin_fresh_(int s) const;
+  bool check_admin_pw_(AsyncWebServerRequest *req, int s, const char *field);
   void hash_pw_(const std::string &pw, uint8_t out[32]) const;
   void hash_code_(const std::string &code, uint8_t out[32]) const;
-  std::string new_session_();
+  std::string new_session_(Role role, const std::string &name = "");
+  std::string cookie_(const std::string &tok, bool keep) const;
+  void clear_sessions_(bool keep_kiosks);
   void save_();
   void send_json_(AsyncWebServerRequest *req, int code, const std::string &json, const std::string &cookie = "");
+  void state_(AsyncWebServerRequest *req, int s);
   void login_(AsyncWebServerRequest *req);
   void login_page_(AsyncWebServerRequest *req);
   bool locked_(AsyncWebServerRequest *req);
@@ -56,7 +84,8 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   std::string initial_;
   AuthStore store_{};
   ESPPreferenceObject pref_;
-  uint8_t recovered_{0};  // bit per session signed in with a backup code
+  uint16_t recovered_{0};             // bit per session signed in with a backup code
+  uint32_t admin_seen_[SESSIONS]{};   // millis of each admin session's last admin sign-in or change
   uint8_t fails_{0};
   uint32_t lock_until_{0};
 };

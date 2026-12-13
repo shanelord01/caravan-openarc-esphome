@@ -1,4 +1,5 @@
-"""Sign-in page for the caravan web page: password, "keep me signed in", backup codes.
+"""Sign-in for the caravan web page: admin password with backup codes, optional access password,
+guest access (control, view only or off) and kiosks.
 
 Replaces the browser's password popup (web_server auth). Leave web_server's own auth out.
 """
@@ -19,7 +20,7 @@ CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(CaravanAuth),
         cv.GenerateID(web_server_base.CONF_WEB_SERVER_BASE_ID): cv.use_id(web_server_base.WebServerBase),
-        # Used only until a password is set on the page. Without it the page is open until the
+        # Used only until an admin password is set on the page. Without it the page is open until the
         # owner sets one (the setup wizard asks).
         cv.Optional(CONF_INITIAL_PASSWORD): cv.string,
     }

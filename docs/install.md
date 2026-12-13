@@ -57,11 +57,11 @@ A short setup opens by itself:
 <p align="center"><img src="images/wizard.png" width="260" alt="The setup steps"></p>
 
 1. **Welcome.**
-2. **Find your display.** The Atom looks for RedVision displays nearby. Tap yours.
-3. **Pair.** On the RedVision display, open **Settings**, then **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
+2. **Find your display.** On the RedVision display, open **Settings**, **Bluetooth**, and get ready to read the 6-digit code. Close the RedVision app on nearby phones and tablets. The Atom looks for RedVision displays nearby. Tap yours.
+3. **Pair.** Keep the display on **Settings**, **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
 4. **Your switches.** The Atom reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the Atom can't switch them.
 5. **Connection.** Choose how the Atom shares the display with the RedVision phone app. **Check periodically** suits most people.
-6. **Password.** Choose a password for the page and save your backup codes. See [Password and backup codes](sign-in.md).
+6. **Admin password.** Choose the admin password and save your backup codes. Afterwards, Settings, Access sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
 7. **All done.**
 
 **Finish later** leaves the setup for now. It opens again next time you load the page.
