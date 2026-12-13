@@ -48,6 +48,9 @@ Then, if you want:
 
 - **[Add it to Home Assistant](docs/home-assistant.md)**
 - **[Check the van from anywhere with Tailscale](docs/remote-access.md)**
+- **[Read about security](docs/security.md)**, especially if the van is stored away from home
+
+Every feature is explained with screenshots in the **[wiki](https://github.com/shanelord01/caravan-redvision-esphome/wiki)**. Questions and van templates go in **[Discussions](https://github.com/shanelord01/caravan-redvision-esphome/discussions)**.
 
 If something isn't working, see [Troubleshooting](docs/troubleshooting.md) and [Access, passwords and kiosks](docs/sign-in.md).
 

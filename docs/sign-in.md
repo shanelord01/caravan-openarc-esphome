@@ -61,6 +61,8 @@ Anyone in the van can do this, so keep the unit somewhere out of reach of visito
 
 ## What the passwords cover
 
+For the whole picture, including remote access and a van stored away from home, see [security](security.md).
+
 The passwords protect the page. They do not cover:
 
 - **Home Assistant.** Home Assistant uses its own key, set when you add the unit. Add it to Home Assistant within an hour of plugging it in. After that, a unit with no key refuses new connections until it is restarted. See [Home Assistant](home-assistant.md).

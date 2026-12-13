@@ -8,7 +8,11 @@ The Atom's page normally only works on the caravan Wi-Fi. To reach it from home 
 | **B. Through Home Assistant** | Home Assistant in the van with the Tailscale add-on | People already using Home Assistant in the van |
 | **C. Tailscale on the unit** | An AtomS3R or a Freenove ESP32-S3 board | No router support and no Home Assistant |
 
-In every case, install the **Tailscale app** on your phone and sign in with the same Tailscale account. The van needs internet (Starlink, 4G or 5G) for remote access to work.
+In every case, install the **Tailscale app** on your phone and sign in with the same Tailscale account. The van needs internet (Starlink, 4G or 5G) for remote access to work, left on while the van is stored.
+
+**Don't forward a port instead.** Opening a port on the router to the unit puts its page on the internet with no encryption. Tailscale opens nothing on the router: only devices signed into your account can reach the van, and the connection is encrypted the whole way. See [security](security.md).
+
+**Turning something on from home.** Open the page through Tailscale and tap the switch, the same as in the van. The fridge, for example, can be running before you leave home.
 
 ## A. Tailscale on the caravan router
 
@@ -40,11 +44,14 @@ You control the van through Home Assistant's dashboards rather than the Atom's o
 
 > Tested on a Freenove board. Not yet tested on a real AtomS3R.
 
-1. **Make a key** as in option A, step 1. Turn on **Pre-approved**. If you use tags, add one (for example `tag:caravan`) so the key can't be used to add other machines to your account.
-2. On the Atom's page, open **Settings**, **Remote access**, paste the key and save.
-3. After a minute, the page shows the Atom's Tailscale address, like `100.101.102.103`. Open `http://` and that address from your phone with the Tailscale app on.
+1. **Make a key** as in option A, step 1. Leave **Reusable** off so the key only adds this one unit. Turn on **Pre-approved** if your account approves new devices by hand. If you use tags, add one (for example `tag:caravan`).
+2. On the unit's page, sign in as admin, open **Settings**, **Remote access (Tailscale)**, paste the key and tap **Save key**.
+3. After a minute, the page shows **Connected** and the unit's Tailscale address, like `100.101.102.103`. It also appears in the admin console under **Machines**. If it says **Needs approval** there, approve it.
+4. Open `http://` and that address from your phone with the Tailscale app on.
 
-The key is stored on the Atom. Anyone who takes the Atom could read it from the chip, so use a key that only adds this one machine, and remove the Atom in the Tailscale admin console if it is lost.
+**Stop it dropping off after a few months.** A device added with an untagged key has to sign in again when its Tailscale key expires (180 days by default). In the admin console, open **Machines**, the unit's menu, **Disable key expiry**. Devices added with a tagged key don't expire.
+
+The key is stored on the unit. Anyone who takes the unit could read it from the chip, so use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it is lost.
 
 ## Then add it to your home screen
 

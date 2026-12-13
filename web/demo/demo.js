@@ -115,6 +115,13 @@
   };
   Object.keys(TEXTS).forEach(function (n) { add('text', n, saved.txt[n] !== undefined ? saved.txt[n] : TEXTS[n]); });
   add('update', 'Firmware', 'NO UPDATE');
+  // Tailscale, as on an AtomS3R or Freenove board: shown connected, with a made-up address.
+  add('binary_sensor', 'VPN Connected', true);
+  add('text_sensor', 'VPN IP', '100.101.102.103');
+  add('text_sensor', 'VPN Setup Hint', '');
+  add('text_sensor', 'VPN Auth Key Source', 'Set on this page');
+  add('switch', 'VPN Enabled', saved.sw['VPN Enabled'] !== undefined ? saved.sw['VPN Enabled'] : true);
+  add('text', 'VPN Auth Key Override', '');
 
   function keyOf(name) {
     for (var i = 0; i < NAMES.length; i++) if (slotName(NAMES[i][0]) === name) return NAMES[i][0];
@@ -227,6 +234,7 @@
   }
   function setSwitch(name, v) {
     if (name === 'All Lights') { setAllLights(v); return; }
+    if (name === 'VPN Enabled') { set('switch/' + name, v); set('binary_sensor/VPN Connected', v); saved.sw[name] = v; persist(); return; }
     set('switch/' + name, v);
     saved.sw[name] = v; persist();
     var k = keyOf(name);
@@ -290,7 +298,7 @@
     else if (dom === 'select' && q.option !== undefined) { set(id, q.option); saved.sel[name] = q.option; persist(); }
     else if (dom === 'number' && q.value !== undefined) { set(id, +q.value); saved.num[name] = +q.value; persist(); }
     else if (dom === 'text' && q.value !== undefined) {
-      if (/password/i.test(name)) set(id, '');   // never kept, as on the unit
+      if (/password|auth key/i.test(name)) set(id, '');   // never kept, as on the unit
       else { set(id, q.value); saved.txt[name] = q.value; persist(); }
       if (name === 'All Lights Group') set('switch/All Lights', groupKeys().length > 0 && groupKeys().every(on));
     } else if (dom === 'update') log('I', 'update', 'Already on ' + VERSION);
