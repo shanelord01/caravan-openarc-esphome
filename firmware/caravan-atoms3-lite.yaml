@@ -13,6 +13,7 @@ substitutions:
   ref: caravan
   components_source: github://shanelord01/caravan-redvision-esphome@${ref}
   manifest_url: https://shanelord01.github.io/caravan-redvision-esphome/atoms3-lite.json
+  button_pin: GPIO41
 
 packages:
   common: !include caravan-common.yaml

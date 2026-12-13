@@ -5,7 +5,7 @@
 # manifests (one per board, since both are ESP32-S3), the installer page and the van templates go
 # to GitHub Pages:
 #   https://<owner>.github.io/<repo>/                                 web installer
-#   https://<owner>.github.io/<repo>/atoms3-lite.json, atoms3r.json   install and update manifests
+#   https://<owner>.github.io/<repo>/atoms3-lite.json, atoms3r.json, freenove-s3.json   install and update manifests
 #   https://<owner>.github.io/<repo>/templates/index.json             van templates, for the page
 #   https://<owner>.github.io/<repo>/demo/                            the page with a sample caravan
 # Units check the manifest for their board every 12 hours. The images are also attached to a
@@ -31,7 +31,7 @@ concurrency:
 
 env:
   ESPHOME_VERSION: "2026.11.3"
-  BOARDS: atoms3-lite atoms3r
+  BOARDS: atoms3-lite atoms3r freenove-s3
 
 jobs:
   build:
@@ -110,7 +110,7 @@ jobs:
           import hashlib, json, os, shutil, sys
           v = sys.argv[1]
           repo = os.environ["GITHUB_REPOSITORY"]
-          names = {"atoms3-lite": "AtomS3 Lite", "atoms3r": "AtomS3R"}
+          names = {"atoms3-lite": "AtomS3 Lite", "atoms3r": "AtomS3R", "freenove-s3": "Freenove ESP32-S3"}
           for b in os.environ["BOARDS"].split():
               ota, factory = f"caravan-{b}-{v}.ota.bin", f"caravan-{b}-{v}.factory.bin"
               shutil.copy(f"img/{b}/ota.bin", f"site/{ota}")

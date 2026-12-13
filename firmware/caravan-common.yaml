@@ -13,7 +13,7 @@
 #   Switches and tanks: read from the RedVision setup (see caravan-switches.yaml)
 #   Van template: chosen on the page, fills in names, icons and the All Lights group
 #
-# Board files set: name, friendly_name, version, ref, manifest_url.
+# Board files set: name, friendly_name, version, ref, manifest_url, button_pin.
 
 esphome:
   name: ${name}
@@ -413,7 +413,7 @@ binary_sensor:
   # Hold the button on the unit for 10 seconds, then let go: clears the page password and backup codes.
   - platform: gpio
     id: unit_button
-    pin: {number: GPIO41, inverted: true, mode: {input: true, pullup: true}}
+    pin: {number: "${button_pin}", inverted: true, mode: {input: true, pullup: true}}
     internal: true
     on_click:
       - min_length: 10s
