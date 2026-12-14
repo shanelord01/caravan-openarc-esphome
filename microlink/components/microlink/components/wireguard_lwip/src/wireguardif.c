@@ -31,6 +31,7 @@
  */
 
 #include "wireguardif.h"
+#include "esp_timer.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -56,6 +57,22 @@
 static SemaphoreHandle_t wg_tx_lock;
 static StaticSemaphore_t wg_tx_lock_buf;
 
+/* TX cost counters: microseconds (esp_timer, core-independent; the two senders
+ * are the TCPIP thread and the WireGuard manager task, not always on one core)
+ * from the output pbuf's allocation to its release (build, encrypt, hand-over
+ * to the socket layer), and the packets counted. Read/reset: wireguardif_tx_profile(). */
+static volatile uint32_t s_wg_tx_prof_pkts;
+static volatile uint64_t s_wg_tx_prof_us;
+
+void wireguardif_tx_profile(uint32_t *pkts, uint64_t *us, bool reset) {
+	if (pkts) *pkts = __atomic_load_n(&s_wg_tx_prof_pkts, __ATOMIC_RELAXED);
+	if (us) *us = __atomic_load_n(&s_wg_tx_prof_us, __ATOMIC_RELAXED);
+	if (reset) {
+		__atomic_store_n(&s_wg_tx_prof_pkts, 0, __ATOMIC_RELAXED);
+		__atomic_store_n(&s_wg_tx_prof_us, 0, __ATOMIC_RELAXED);
+	}
+}
+
 #include <stdio.h>
 #include <stdbool.h>
 
@@ -65,9 +82,8 @@ static const char *TAG = "wg";
 // Set to 0 to disable verbose WireGuard debug output. The low-frequency
 // control/handshake-path diagnostics below are emitted via ESP_LOGW instead
 // of raw printf so the SD flight-recorder (esp_log_set_vprintf hook) captures
-// them; raw printf is NOT captured. They are WARN level on purpose: this build
-// sets CONFIG_LOG_MAXIMUM_LEVEL=2 (WARN), so ESP_LOGI/D are compiled OUT and
-// would never reach the recorder. Keep this 0: those WG_DEBUG markers sit on
+// them; raw printf is NOT captured. Failures are WARN, routine events INFO
+// (the component builds with CONFIG_LOG_MAXIMUM_LEVEL_INFO). Keep this 0: those WG_DEBUG markers sit on
 // the per-packet data path and would flood both serial and the SD card.
 #define WG_DEBUG_LOGGING 0
 
@@ -83,8 +99,10 @@ static const char *TAG = "wg";
  * keypair is stuck expired — i.e. a flood for offline DERP peers / stuck
  * rekeys. Gate them behind this flag (default OFF) so they don't fill the SD
  * recorder; flip to 1 to debug the handshake/DERP send path again. The rare,
- * high-value logs (WG_OUT_FAIL, all WG_RX, HANDSHAKE COMPLETE / SESSION
- * ESTABLISHED, WG_RESET/DESTROY, force_derp) stay unconditional ESP_LOGW. */
+ * high-value logs stay unconditional: failures (WG_OUT_FAIL, failed WG_RX
+ * checks, WG_REHANDSHAKE, force_derp) at WARN; the routine handshake, session
+ * and keypair-lifetime events at INFO, which the debug-log switch silences
+ * when it is OFF (it sets the 'wg' tag to WARN, #73). */
 #define WG_HS_TRACE 0
 #if WG_HS_TRACE
 #define WG_HSLOG(...) ESP_LOGW(TAG, __VA_ARGS__)
@@ -140,6 +158,9 @@ bool wireguardif_is_wireguard_packet(const uint8_t *data, size_t len) {
 }
 
 
+// Only ever called for a packet that has just authenticated (initiation,
+// response, cookie reply, transport data), so it is also where a working direct
+// path is proven: stamp last_rx_direct here, never for DERP-relayed packets.
 static void update_peer_addr(struct wireguard_peer *peer, const ip_addr_t *addr, u16_t port) {
 	// Don't overwrite a valid endpoint with 0.0.0.0 (DERP-injected packets have no real source)
 	// This bug was causing DERP routing to break after receiving the first packet
@@ -150,6 +171,7 @@ static void update_peer_addr(struct wireguard_peer *peer, const ip_addr_t *addr,
 	WG_DEBUG("[WG] update_peer_addr: %s:%u\n", ipaddr_ntoa(addr), port);
 	peer->ip = *addr;
 	peer->port = port;
+	peer->last_rx_direct = wireguard_sys_now();
 }
 
 /* Count contiguous high bits in an IPv4 mask (host order). */
@@ -216,6 +238,7 @@ static err_t wireguardif_peer_output(struct netif *netif, struct pbuf *q, struct
 	 * path (type 4, ~140 pps) stays silent — no flood, negligible overhead. */
 	uint8_t wg_mt = (q && q->tot_len >= 1) ? pbuf_get_at(q, 0) : 0;
 	bool wg_ctrl = (wg_mt == 1 || wg_mt == 2 || wg_mt == 3);
+	u16_t q_len = q ? q->tot_len : 0;   /* for the logs below: the copy-free send moves q's payload/len */
 
 	const char *path = "direct-udp";
 	err_t result;
@@ -269,6 +292,16 @@ static err_t wireguardif_peer_output(struct netif *netif, struct pbuf *q, struct
 		path = "magicsock";
 		WG_DEBUG("[WG_OUT] Using magicsock callback\n");
 
+		/* Copy-free path: a contiguous pbuf (transport data built in place in a
+		 * hook-allocated pbuf, or a handshake/cookie PBUF_RAM) is sent as it is.
+		 * udp_sendto prepends its headers into the PBUF_TRANSPORT headroom and
+		 * leaves payload/len pointing at them, so q is only freed after this. */
+		if (device->udp_pbuf_output_fn && q->len == q->tot_len) {
+			uint32_t dest_ip = ip4_addr_get_u32(ip_2_ip4(&peer->ip));
+			result = device->udp_pbuf_output_fn(dest_ip, peer->port, q, device->tx_pbuf_ctx);
+			goto done;
+		}
+
 		// Linearize pbuf chain and send via callback
 		uint8_t *data = (uint8_t *)WG_OUT_ALLOC(q->tot_len);
 		if (data) {
@@ -304,14 +337,29 @@ done:
 	 * (handshake/cookie) always log their routing decision so the SD recorder
 	 * shows which branch a DERP-only peer takes + whether the DERP cb exists. */
 	if (result != ERR_OK) {
-		ESP_LOGW(TAG, "[WG_OUT_FAIL] peer=%02x%02x%02x%02x mt=%u path=%s ep=%s:%u "
-		       "len=%u derp_fn=%d force_derp=%d err=%d",
-		       peer->public_key[0], peer->public_key[1],
-		       peer->public_key[2], peer->public_key[3],
-		       wg_mt, path,
-		       ip_addr_isany(&peer->ip) ? "0.0.0.0" : ipaddr_ntoa(&peer->ip),
-		       peer->port, (unsigned)(q ? q->tot_len : 0),
-		       device->derp_output_fn ? 1 : 0, device->force_derp_output, (int)result);
+		/* One line per 10 s, with the number of failures it stands for. A send
+		 * that fails because the WiFi TX queue is full fails for every packet of
+		 * the burst: a line per packet (hundreds per second, from the TCPIP
+		 * thread) starved the main loop into the task watchdog on a single-core
+		 * chip. Only this thread sends, so plain statics are enough. */
+		static uint32_t fail_log_ms = 0;
+		static uint32_t fail_suppressed = 0;
+		uint32_t now_ms = sys_now();
+		if (fail_log_ms == 0 || (uint32_t)(now_ms - fail_log_ms) >= 10000) {
+			ESP_LOGW(TAG, "[WG_OUT_FAIL] peer=%02x%02x%02x%02x mt=%u path=%s ep=%s:%u "
+			       "len=%u derp_fn=%d force_derp=%d err=%d (%lu more send failures in the last 10 s)",
+			       peer->public_key[0], peer->public_key[1],
+			       peer->public_key[2], peer->public_key[3],
+			       wg_mt, path,
+			       ip_addr_isany(&peer->ip) ? "0.0.0.0" : ipaddr_ntoa(&peer->ip),
+			       peer->port, (unsigned)q_len,
+			       device->derp_output_fn ? 1 : 0, device->force_derp_output, (int)result,
+			       (unsigned long)fail_suppressed);
+			fail_log_ms = now_ms ? now_ms : 1;
+			fail_suppressed = 0;
+		} else {
+			fail_suppressed++;
+		}
 	} else if (wg_ctrl) {
 		WG_HSLOG("[WG_OUT_OK] peer=%02x%02x%02x%02x mt=%u path=%s ep=%s:%u "
 		       "len=%u derp_fn=%d force_derp=%d",
@@ -319,7 +367,7 @@ done:
 		       peer->public_key[2], peer->public_key[3],
 		       wg_mt, path,
 		       ip_addr_isany(&peer->ip) ? "0.0.0.0" : ipaddr_ntoa(&peer->ip),
-		       peer->port, (unsigned)(q ? q->tot_len : 0),
+		       peer->port, (unsigned)q_len,
 		       device->derp_output_fn ? 1 : 0, device->force_derp_output);
 	}
 	return result;
@@ -394,10 +442,19 @@ static err_t wireguardif_output_to_peer(struct netif *netif, struct pbuf *q, con
 				unpadded_len = 0;
 			}
 			padded_len = (unpadded_len + 15) & 0xFFFFFFF0; // Round up to next 16 byte boundary
+			int64_t prof_t0 = esp_timer_get_time();
 
 			// The buffer needs to be allocated from "transport" pool to leave room for LwIP generated IP headers
 			// The IP packet consists of 16 byte header (struct message_transport_data), data padded upto 16 byte boundary + encrypted auth tag (16 bytes)
-			pbuf = pbuf_alloc(PBUF_TRANSPORT, header_len + padded_len + WIREGUARD_AUTHTAG_LEN, PBUF_RAM);
+			// With the copy-free hook the pbuf is the one that goes out on the wire (payload in SPIRAM on
+			// the ESP32 build): built and encrypted in place, no linearise + re-copy afterwards.
+			u16_t out_len = (u16_t)(header_len + padded_len + WIREGUARD_AUTHTAG_LEN);
+			struct wireguard_device *tx_dev = (struct wireguard_device *)netif->state;
+			if (tx_dev->tx_pbuf_alloc_fn && tx_dev->udp_pbuf_output_fn) {
+				pbuf = tx_dev->tx_pbuf_alloc_fn(out_len, tx_dev->tx_pbuf_ctx);
+			} else {
+				pbuf = pbuf_alloc(PBUF_TRANSPORT, out_len, PBUF_RAM);
+			}
 			if (pbuf) {
 				// Note: allocating pbuf from RAM above guarantees that the pbuf is in one section and not chained
 				// - i.e payload points to the contiguous memory region
@@ -446,6 +503,8 @@ static err_t wireguardif_output_to_peer(struct netif *netif, struct pbuf *q, con
 				}
 
 				pbuf_free(pbuf);
+				__atomic_fetch_add(&s_wg_tx_prof_us, (uint64_t)(esp_timer_get_time() - prof_t0), __ATOMIC_RELAXED);
+				__atomic_fetch_add(&s_wg_tx_prof_pkts, 1, __ATOMIC_RELAXED);
 
 				// Check to see if we should rekey
 				if (keypair->sending_counter >= REKEY_AFTER_MESSAGES) {
@@ -547,7 +606,7 @@ static void wireguardif_process_response_message(struct wireguard_device *device
 	if (wireguard_process_handshake_response(device, peer, response) && wireguard_start_session(peer, true)) {
 		// Packet is good — identify the peer
 		uint8_t wg_idx = wireguard_peer_index(device, peer);
-		ESP_LOGW(TAG, "[WG] *** HANDSHAKE COMPLETE! wg_idx=%u key=%02x%02x%02x%02x "
+		ESP_LOGI(TAG, "[WG] *** HANDSHAKE COMPLETE! wg_idx=%u key=%02x%02x%02x%02x "
 		       "from=%s:%u ***",
 		       wg_idx,
 		       peer->public_key[0], peer->public_key[1],
@@ -558,13 +617,13 @@ static void wireguardif_process_response_message(struct wireguard_device *device
 
 		peer->handshake_attempts = 0;  // session up, reset retry counter
 		peer->last_data_tx = 0;        // heard from the peer
-		ESP_LOGW(TAG, "[WG] Session started, sending keepalive to %s:%u",
+		ESP_LOGI(TAG, "[WG] Session started, sending keepalive to %s:%u",
 		       ip_addr_isany(&peer->ip) ? "DERP" : ipaddr_ntoa(&peer->ip), peer->port);
 		wireguardif_send_keepalive(device, peer);
 
 		// Set the IF-UP flag on netif
 		wireguardif_mark_link_up(device->netif);
-		ESP_LOGW(TAG, "[WG] *** WIREGUARD SESSION ESTABLISHED wg_idx=%u ***", wg_idx);
+		ESP_LOGI(TAG, "[WG] *** WIREGUARD SESSION ESTABLISHED wg_idx=%u ***", wg_idx);
 	} else {
 		// Packet bad
 		ESP_LOGW(TAG, "[WG] Handshake response INVALID (crypto failed)");
@@ -951,16 +1010,16 @@ void wireguardif_network_rx(void *arg, struct udp_pcb *pcb, struct pbuf *p, cons
 	switch (type) {
 		case MESSAGE_HANDSHAKE_INITIATION:
 			msg_initiation = (struct message_handshake_initiation *)data;
-			ESP_LOGW(TAG, "[WG_RX] Handshake INITIATION from peer, sender_idx=%lu",
+			ESP_LOGI(TAG, "[WG_RX] Handshake INITIATION from peer, sender_idx=%lu",
 				(unsigned long)msg_initiation->sender);
 
 			// Check mac1 (and optionally mac2) are correct - note it may internally generate a cookie reply packet
 			if (wireguardif_check_initiation_message(device, msg_initiation, addr, port)) {
-				ESP_LOGW(TAG, "[WG_RX] Initiation MAC check PASSED");
+				ESP_LOGI(TAG, "[WG_RX] Initiation MAC check PASSED");
 
 				peer = wireguard_process_initiation_message(device, msg_initiation);
 				if (peer) {
-					ESP_LOGW(TAG, "[WG_RX] Initiation processed OK, sending response");
+					ESP_LOGI(TAG, "[WG_RX] Initiation processed OK, sending response");
 					// Update the peer location
 					update_peer_addr(peer, addr, port);
 
@@ -975,7 +1034,7 @@ void wireguardif_network_rx(void *arg, struct udp_pcb *pcb, struct pbuf *p, cons
 						saved_port = peer->port;
 						ip_addr_set_any(false, &peer->ip);
 						peer->port = 0;
-						ESP_LOGW(TAG, "[WG_RX] Sending response via DERP (initiation was relayed)");
+						ESP_LOGI(TAG, "[WG_RX] Sending response via DERP (initiation was relayed)");
 					}
 
 					// Send back a handshake response
@@ -996,20 +1055,22 @@ void wireguardif_network_rx(void *arg, struct udp_pcb *pcb, struct pbuf *p, cons
 
 		case MESSAGE_HANDSHAKE_RESPONSE:
 			msg_response = (struct message_handshake_response *)data;
-			ESP_LOGW(TAG, "[WG_RX] Handshake RESPONSE! receiver_idx=%lu sender_idx=%lu",
+			ESP_LOGI(TAG, "[WG_RX] Handshake RESPONSE! receiver_idx=%lu sender_idx=%lu",
 				(unsigned long)msg_response->receiver, (unsigned long)msg_response->sender);
 
 			// Check mac1 (and optionally mac2) are correct - note it may internally generate a cookie reply packet
 			if (wireguardif_check_response_message(device, msg_response, addr, port)) {
-				ESP_LOGW(TAG, "[WG_RX] Response MAC check PASSED");
+				ESP_LOGI(TAG, "[WG_RX] Response MAC check PASSED");
 
 				peer = peer_lookup_by_handshake(device, msg_response->receiver);
 				if (peer) {
-					ESP_LOGW(TAG, "[WG_RX] Peer found for handshake, processing response");
+					ESP_LOGI(TAG, "[WG_RX] Peer found for handshake, processing response");
 					// Process the handshake response
 					wireguardif_process_response_message(device, peer, msg_response, addr, port);
 				} else {
-					ESP_LOGW(TAG, "[WG_RX] ERROR: No peer found for receiver_idx=%lu", (unsigned long)msg_response->receiver);
+					// Routine: a reply to an initiation we have since replaced (each
+					// retry, direct or via DERP, gets a new sender index) - INFO (#73).
+					ESP_LOGI(TAG, "[WG_RX] No peer found for receiver_idx=%lu (superseded handshake)", (unsigned long)msg_response->receiver);
 				}
 			} else {
 				ESP_LOGW(TAG, "[WG_RX] Response MAC check FAILED");
@@ -1021,8 +1082,10 @@ void wireguardif_network_rx(void *arg, struct udp_pcb *pcb, struct pbuf *p, cons
 			peer = peer_lookup_by_handshake(device, msg_cookie->receiver);
 			if (peer) {
 				if (wireguard_process_cookie_message(device, peer, msg_cookie)) {
-					// Update the peer location
-					update_peer_addr(peer, addr, port);
+					// redarc-rbus-esphome: the endpoint is not moved on a cookie reply (as in
+					// wireguard-go and the Linux kernel). Anyone who sees our initiation can forge
+					// one (the key is derived from the peer's public key, the mac1 is sent in the
+					// clear), so it must not redirect the peer or count as a working direct path.
 
 					// Don't send anything out - we stay quiet until the next initiation message
 				}
@@ -1346,7 +1409,7 @@ static bool should_destroy_current_keypair(struct wireguard_peer *peer) {
 		/* Throughput-collapse diag: this is the moment encrypted traffic
 		 * actually stops flowing for a peer. Log endpoint + reason. */
 		bool by_age = wireguard_expired(peer->curr_keypair.keypair_millis, REJECT_AFTER_TIME);
-		ESP_LOGW(TAG, "[WG_DESTROY] peer=%02x%02x%02x%02x reason=%s "
+		ESP_LOGI(TAG, "[WG_DESTROY] peer=%02x%02x%02x%02x reason=%s "
 		       "age_ms=%lu counter=%lu ep=%s:%u",
 		       peer->public_key[0], peer->public_key[1],
 		       peer->public_key[2], peer->public_key[3],
@@ -1365,7 +1428,7 @@ static bool should_reset_peer(struct wireguard_peer *peer) {
 		result = true;
 		/* Throughput-collapse diag: peer reset wipes endpoint back to connect_ip
 		 * (often 0.0.0.0 for DERP-only peers). Catch this BEFORE the wipe. */
-		ESP_LOGW(TAG, "[WG_RESET] peer=%02x%02x%02x%02x age_ms=%lu ep=%s:%u "
+		ESP_LOGI(TAG, "[WG_RESET] peer=%02x%02x%02x%02x age_ms=%lu ep=%s:%u "
 		       "-> reverting to connect_ip=%s:%u",
 		       peer->public_key[0], peer->public_key[1],
 		       peer->public_key[2], peer->public_key[3],
@@ -1660,6 +1723,18 @@ void wireguardif_set_derp_output(struct netif *netif, wireguard_derp_output_fn f
 	if (device->valid) {
 		device->derp_output_fn = fn;
 		device->derp_output_ctx = ctx;
+	}
+}
+
+void wireguardif_set_tx_pbuf_output(struct netif *netif, wireguard_tx_pbuf_alloc_fn alloc_fn,
+                                    wireguard_udp_pbuf_output_fn output_fn, void *ctx) {
+	LWIP_ASSERT("netif != NULL", (netif != NULL));
+	LWIP_ASSERT("state != NULL", (netif->state != NULL));
+	struct wireguard_device *device = (struct wireguard_device *)netif->state;
+	if (device->valid) {
+		device->tx_pbuf_alloc_fn = (alloc_fn && output_fn) ? alloc_fn : NULL;
+		device->udp_pbuf_output_fn = (alloc_fn && output_fn) ? output_fn : NULL;
+		device->tx_pbuf_ctx = ctx;
 	}
 }
 

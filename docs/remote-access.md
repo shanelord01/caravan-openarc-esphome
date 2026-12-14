@@ -51,6 +51,8 @@ You control the van through Home Assistant's dashboards rather than the Atom's o
 
 **Stop it dropping off after a few months.** A device added with an untagged key has to sign in again when its Tailscale key expires (180 days by default). In the admin console, open **Machines**, the unit's menu, **Disable key expiry**. Devices added with a tagged key don't expire.
 
+**Relay region.** On mobile data your phone usually can't reach the unit directly, so the traffic goes through a Tailscale relay. The unit uses the Sydney relay. If you build your own firmware outside Australia, set `tailscale_derp_region` in your YAML to a closer one (listed at https://login.tailscale.com/derpmap/default).
+
 The key is stored on the unit. Anyone who takes the unit could read it from the chip, so use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it is lost.
 
 ## Then add it to your home screen

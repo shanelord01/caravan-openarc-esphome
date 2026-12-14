@@ -12,12 +12,16 @@
 # GitHub release.
 #
 # Run it by hand (Actions, Caravan firmware, Run workflow) to test a build without publishing.
+# deps.yml starts it on the tags it makes for dependency updates.
 
 name: Caravan firmware
 
 on:
   push:
     tags: ["v*"]
+  # A test build (nothing published) for changes to the workflows, such as Dependabot's.
+  pull_request:
+    paths: [".github/**"]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +30,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: caravan-firmware
+  # Test builds for pull requests queue separately, so they never hold up a release.
+  group: caravan-firmware-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
   cancel-in-progress: false
 
 env:
@@ -68,6 +73,11 @@ jobs:
             echo "version=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Tailscale patches still in place
+        # This project's security and memory patches to the vendored Tailscale code
+        # (components/tailscale/UPSTREAM.md). A release without them must not go out.
+        run: python3 .github/scripts/tailscale_update.py check
 
       - name: Templates into the page
         # The page carries the templates of this release, so they work without internet.

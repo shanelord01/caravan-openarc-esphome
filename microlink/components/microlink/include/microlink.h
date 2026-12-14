@@ -73,9 +73,12 @@ typedef struct {
     /* Netcheck override policy.
      *   netcheck_override_enabled = false → always trust the configured
      *     default region, even when netcheck measured a faster one.
-     *   netcheck_override_threshold_ms = N → only switch to the measured
-     *     region when its RTT is at least N ms lower than the default
-     *     region's RTT. Avoids ping-ponging on small RTT differences. */
+     *   netcheck_override_enabled = true → the first measurement of a run
+     *     picks the fastest region; later ones leave the region in use only
+     *     for one that is at least netcheck_override_threshold_ms AND a
+     *     third faster (the reference client's rule, there with 10 ms).
+     *     Together with preferred_derp_region the first measurement
+     *     replaces the configured region as well. */
     bool netcheck_override_enabled;
     uint32_t netcheck_override_threshold_ms;
 
@@ -309,6 +312,21 @@ uint64_t microlink_get_last_derp_heartbeat_ms(const microlink_t *ml);
  * not yet connected. */
 uint64_t microlink_get_ctrl_last_rx_ms(const microlink_t *ml);
 
+/* Chips without PSRAM only (always 0 with PSRAM): number of consecutive
+ * control-plane sessions that ended because a receive buffer could not be
+ * allocated, counted only on an instance that has been connected before.
+ * Waiting does not help there: the map has to be received with the heap as
+ * free as it is at start, i.e. after a full stop + start. 0 on a first
+ * connect, so a board that can never fit the map does not restart in a loop. */
+uint8_t microlink_get_ctrl_nomem_streak(const microlink_t *ml);
+
+/* Chips without PSRAM only: true when the control connection was re-established
+ * without a fresh tailnet map - the fetch is skipped there after a reconnect
+ * (it does not fit the heap in use), and the full map the stream sends instead
+ * did not fit either. What changed while the connection was down (peers added,
+ * removed or re-keyed) is then unknown; a full stop + start fetches it. */
+bool microlink_map_stale(const microlink_t *ml);
+
 /* eTaskState snapshot of the four internal worker tasks. Each field holds
  * the FreeRTOS eTaskState (eRunning/eReady/eBlocked/eSuspended/eDeleted)
  * cast to int, or -1 if the task handle has not been created yet. */
@@ -320,16 +338,24 @@ typedef struct {
 } microlink_task_states_t;
 void microlink_get_task_states(const microlink_t *ml, microlink_task_states_t *out);
 
-/* DERP region RTT snapshot, one entry per region that responded to the
- * last netcheck. rtt_ms = 0 means the region was probed but timed out. */
+/* DERP region RTT snapshot, one entry per region in the DERP map.
+ * rtt_ms = 0 means no answer, or not measured: the netcheck runs only with
+ * netcheck_override_enabled and more than one region in the map. */
 typedef struct {
     uint16_t region_id;
     uint16_t rtt_ms;
 } microlink_derp_rtt_t;
 
 /* Fills `out` with up to `max` entries, ordered by ascending RTT. Returns
- * the number written (0 if no netcheck has run yet). */
+ * the number written (0 before the first DERP map). */
 int microlink_get_derp_rtts(const microlink_t *ml, microlink_derp_rtt_t *out, int max);
+
+/* WireGuard TX path diagnostics. copyfree: encrypt in place in the outgoing SPIRAM pbuf
+ * (default) or build in an internal pbuf and copy (the earlier path). The profile
+ * counts packets and microseconds from output-pbuf allocation to release; reset clears both. */
+esp_err_t microlink_set_wg_tx_copyfree(microlink_t *ml, bool on);
+bool microlink_get_wg_tx_copyfree(const microlink_t *ml);
+void microlink_get_wg_tx_profile(uint32_t *pkts, uint64_t *us, bool reset);
 
 /* Returns the human-readable city name for a DERP region (from the
  * MapResponse DERPMap.RegionName field). Returns NULL if region_id is

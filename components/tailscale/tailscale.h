@@ -47,6 +47,7 @@ class TailscaleComponent : public Component {
   void set_netcheck_override(bool enabled) { this->netcheck_override_ = enabled; }
   void set_netcheck_override_threshold(uint32_t ms) { this->netcheck_override_threshold_ms_ = ms; }
   void set_derp_tls_verify(bool enabled) { this->derp_tls_verify_ = enabled; }
+  void set_derp_region(uint16_t region) { this->derp_region_ = region; }
 #ifdef USE_SWITCH
   void set_debug_log_switch(switch_::Switch *sw) { this->debug_log_switch_ = sw; }
 #endif
@@ -170,8 +171,9 @@ class TailscaleComponent : public Component {
   std::string login_server_;
   bool telemetry_disabled_{false};
   bool netcheck_override_{false};
-  uint32_t netcheck_override_threshold_ms_{50};
+  uint32_t netcheck_override_threshold_ms_{10};
   bool derp_tls_verify_{true};
+  uint16_t derp_region_{0};  // home DERP region set in YAML; 0 = built-in default
 
   // Runtime
   microlink_t *ml_{nullptr};
@@ -209,6 +211,9 @@ class TailscaleComponent : public Component {
   enum ReconnectPhase : uint8_t { RECONNECT_IDLE, RECONNECT_REBIND, RECONNECT_FULL, RECONNECT_REBOOT };
   ReconnectPhase reconnect_phase_{RECONNECT_IDLE};
   uint32_t reconnect_start_ms_{0};
+  // connection_count_ when the rebind was requested: the rebind has succeeded
+  // once the control connection came up again, i.e. the count moved on.
+  uint32_t reconnect_base_count_{0};
 
   // Switch rollback state (60s dead man's switch)
   bool enable_rollback_pending_{false};

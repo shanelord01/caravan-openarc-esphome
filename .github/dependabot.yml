@@ -1,0 +1,12 @@
+# GitHub Actions used by the workflows. Updates arrive as one pull request a week; the firmware
+# build runs on it as a test, and dependabot-merge.yml merges it when that build passes.
+# The firmware's own dependencies (Tailscale, ESPHome, esp-web-tools) are handled by deps.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

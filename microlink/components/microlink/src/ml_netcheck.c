@@ -85,6 +85,19 @@ static uint32_t resolve_v4(const char *hostname) {
  * leaked on purpose (~650 KB of PSRAM and ~7 KB of internal RAM for every
  * reconnect landing within half a minute of the previous connect). Every loop
  * below checks this instead. */
+/* Whether a region may become the home region: the control plane has not
+ * marked it "Avoid" (use it only to reach a peer that lives there) and it has
+ * a node that relays. Picking a STUN-only region sent the relay connection to
+ * the first usable region in the map instead, and the next map picked the
+ * STUN-only one again: a relay reconnect with every map. */
+bool ml_netcheck_region_can_be_home(const ml_derp_region_t *r) {
+    if (r->avoid) return false;
+    for (int j = 0; j < r->node_count; j++) {
+        if (r->nodes[j].hostname[0] && !r->nodes[j].stun_only) return true;
+    }
+    return false;
+}
+
 static inline bool netcheck_stop_requested(microlink_t *ml) {
     return ml->events && (xEventGroupGetBits(ml->events) & ML_EVT_SHUTDOWN_REQUEST);
 }
@@ -145,33 +158,14 @@ static void drain_replies(microlink_t *ml, int sock, struct nc_probe *probes, in
             ESP_LOGI(TAG, "region %d RTT=%lu ms (sample %u, best %lu ms)", probes[i].region_id,
                      (unsigned long)(rtt / 1000), probes[i].samples, (unsigned long)(probes[i].rtt_us / 1000));
 
-            /* Walk TLVs for XOR-MAPPED-ADDRESS (type 0x0020). RFC 5389:
-             * value = reserved(1) | family(1) | x-port(2) | x-addr(4 or 16),
-             * X-bytes XORed with the magic cookie 0x2112A442. */
-            if (ml->stun_public_ip == 0) {
-                size_t pos = 20;
-                while (pos + 4 <= (size_t)n) {
-                    uint16_t atype = ((uint16_t)buf[pos] << 8) | buf[pos + 1];
-                    uint16_t alen  = ((uint16_t)buf[pos + 2] << 8) | buf[pos + 3];
-                    pos += 4;
-                    if (pos + alen > (size_t)n) break;
-                    if (atype == 0x0020 && alen >= 8 && buf[pos + 1] == 0x01) {
-                        uint8_t a = buf[pos + 4] ^ 0x21;
-                        uint8_t b = buf[pos + 5] ^ 0x12;
-                        uint8_t c = buf[pos + 6] ^ 0xA4;
-                        uint8_t d = buf[pos + 7] ^ 0x42;
-                        ml->stun_public_ip =
-                            ((uint32_t)a << 24) | ((uint32_t)b << 16) |
-                            ((uint32_t)c << 8)  |  (uint32_t)d;
-                        char ip_str[16];
-                        microlink_ip_to_str(ml->stun_public_ip, ip_str);
-                        ESP_LOGI(TAG, "STUN public IP: %s (from region %d)",
-                                 ip_str, probes[i].region_id);
-                        break;
-                    }
-                    pos += (alen + 3U) & ~3U;
-                }
-            }
+            /* The mapped address of this probe is not recorded: the probe
+             * goes out from a socket of its own, so the port says nothing
+             * about the DISCO socket's mapping. Recording only the IP made
+             * the first answer of the real STUN probe look like a second,
+             * differently mapped one ("Symmetric NAT detected: port 0 vs
+             * N") and sent the public IP with the local port as the first
+             * endpoint. The STUN probe of the coordination task, sent from
+             * the DISCO socket, is the one that learns the endpoint. */
             break;
         }
     }
@@ -338,14 +332,16 @@ uint16_t ml_netcheck_pick_best_derp(microlink_t *ml) {
     for (int i = 0; i < ML_MAX_DERP_REGIONS; i++) ml->derp_rtt_ms[i] = 0;
     for (int i = 0; i < probe_count; i++) {
         if (!probes[i].got_response) continue;
-        if (probes[i].rtt_us < best_rtt) {
-            best_rtt = probes[i].rtt_us;
-            best_region = probes[i].region_id;
-        }
         for (int r = 0; r < ml->derp_region_count; r++) {
             if (ml->derp_regions[r].region_id == probes[i].region_id) {
+                /* 0 means "no answer": a relay on the same LAN answers in
+                 * under a millisecond and still has to count as measured. */
                 uint32_t ms = probes[i].rtt_us / 1000;
-                ml->derp_rtt_ms[r] = ms > 0xFFFF ? 0xFFFF : (uint16_t)ms;
+                ml->derp_rtt_ms[r] = ms > 0xFFFF ? 0xFFFF : (ms == 0 ? 1 : (uint16_t)ms);
+                if (probes[i].rtt_us < best_rtt && ml_netcheck_region_can_be_home(&ml->derp_regions[r])) {
+                    best_rtt = probes[i].rtt_us;
+                    best_region = probes[i].region_id;
+                }
                 break;
             }
         }

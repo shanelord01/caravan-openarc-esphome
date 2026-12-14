@@ -5,6 +5,12 @@
 #
 # Needs PSRAM: the AtomS3 Lite cannot fit it next to Bluetooth.
 
+substitutions:
+  # Home relay (DERP) region, used whenever the unit cannot reach a device directly, which is
+  # usual on mobile data. 5 is Sydney. Other regions: https://login.tailscale.com/derpmap/default
+  # (for example 3 Singapore, 1 New York, 8 London). Set it in your own YAML to change it.
+  tailscale_derp_region: 5
+
 esp32:
   framework:
     sdkconfig_options:
@@ -20,6 +26,7 @@ tailscale:
   hostname: ${name}
   max_peers: 16
   netmap_buffer_kb: 128
+  derp_region: ${tailscale_derp_region}
 
 binary_sensor:
   - platform: tailscale

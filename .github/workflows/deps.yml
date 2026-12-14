@@ -1,0 +1,255 @@
+# Keeps the firmware's dependencies current and releases the result, every day, without anyone
+# having to do anything:
+#
+#   Tailscale (esphome-tailscale + microlink, vendored)   a release at least 3 days old
+#   ESPHome (and with it ESP-IDF, mDNS, libsodium, ...)    a release at least 7 days old
+#   esp-web-tools (the web installer)                       a release at least 7 days old, same major
+#
+# The waiting period lets upstream's own quick fixes land first. When something is newer, the
+# workflow applies it, checks that this project's own patches to the Tailscale code are still in
+# place, builds all three boards, commits to the branch, tags the next patch version (1.05.01 ->
+# 1.05.02) and runs the "Caravan firmware" release. Units then offer the update as usual.
+#
+# Building runs upstream code (ESPHome runs each component's Python while compiling), so the
+# "check" job that builds has a read-only token and no stored credentials. The "release" job,
+# the only one that can push, applies the same versions again from scratch and builds nothing.
+#
+# It opens an issue instead of releasing when:
+#   - an upstream Tailscale change conflicts with this project's patches (the others still go ahead)
+#   - a build fails (nothing is pushed)
+#   - the branch has firmware changes that are not released yet (the updates are committed, but
+#     releasing is left to a person, so unfinished work is not shipped)
+#   - esp-web-tools has a new major version
+#
+# Run it by hand from Actions, Dependency updates, Run workflow.
+
+name: Dependency updates
+
+on:
+  schedule:
+    - cron: "0 20 * * *" # 6 or 7 am in eastern Australia
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deps
+  cancel-in-progress: false
+
+env:
+  BOARDS: atoms3-lite atoms3r freenove-s3
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tailscale: ${{ steps.up.outputs.tailscale }}
+      esphome: ${{ steps.up.outputs.esphome }}
+      webtools: ${{ steps.up.outputs.webtools }}
+      changed: ${{ steps.up.outputs.changed }}
+      problems: ${{ steps.up.outputs.problems }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Look for updates
+        id: up
+        run: |
+          set -u
+          mkdir -p out; : > out/notes.md; : > out/problems.md
+          ver='^v?[0-9]+\.[0-9]+\.[0-9]+$'
+
+          old_ts=$(cat components/tailscale/UPSTREAM_VERSION)
+          new_ts=$(python3 .github/scripts/tailscale_update.py latest --min-age-days 3)
+          if [ -n "$new_ts" ]; then
+            if python3 .github/scripts/tailscale_update.py apply "$new_ts" > out/ts.log 2>&1; then
+              echo "tailscale=$new_ts" >> "$GITHUB_OUTPUT"
+              {
+                echo "- **Tailscale** (esphome-tailscale) $old_ts to $new_ts."
+                echo
+                echo "<details><summary>What changed upstream</summary>"
+                echo
+                python3 .github/scripts/tailscale_update.py notes "$old_ts" "$new_ts"
+                echo
+                echo "</details>"
+                echo
+              } >> out/notes.md
+            else
+              { echo "### Tailscale $old_ts to $new_ts did not apply"; echo; echo '```'; cat out/ts.log; echo '```'; echo; } >> out/problems.md
+              git checkout -- components/tailscale microlink && git clean -fdq components/tailscale microlink
+            fi
+          fi
+
+          read -r a b <<< "$(python3 .github/scripts/deps.py esphome --min-age-days 7)" || true
+          if [[ "${b:-}" =~ $ver ]]; then
+            echo "esphome=$b" >> "$GITHUB_OUTPUT"
+            echo "- **ESPHome** $a to $b, which also brings its ESP-IDF and library updates: https://esphome.io/changelog/" >> out/notes.md
+          fi
+
+          read -r a b c <<< "$(python3 .github/scripts/deps.py webtools --min-age-days 7)" || true
+          if [ "${a:-}" = MAJOR ]; then
+            echo "### esp-web-tools $b to $c is a new major version: update installer/index.html by hand" >> out/problems.md
+          elif [[ "${b:-}" =~ $ver ]]; then
+            echo "webtools=$b" >> "$GITHUB_OUTPUT"
+            echo "- **esp-web-tools** (the web installer) $a to $b: https://github.com/esphome/esp-web-tools/releases" >> out/notes.md
+          fi
+
+          if [ -n "$(git status --porcelain -- components microlink installer .github/workflows/caravan.yml)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -s out/problems.md ]; then echo "problems=true" >> "$GITHUB_OUTPUT"; fi
+          cat out/notes.md out/problems.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deps-notes
+          path: out/*.md
+
+      - name: Install ESPHome
+        if: steps.up.outputs.changed == 'true'
+        run: |
+          v=$(grep -oP 'ESPHOME_VERSION: "\K[\d.]+' .github/workflows/caravan.yml)
+          pip install "esphome==$v"
+
+      - name: Cache ESP-IDF toolchain
+        if: steps.up.outputs.changed == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/esphome
+          key: esphome-${{ hashFiles('.github/workflows/caravan.yml') }}
+
+      - name: Build all boards
+        if: steps.up.outputs.changed == 'true'
+        run: |
+          set -o pipefail
+          for b in $BOARDS; do
+            esphome -s version "deps-check" -s components_source ../components \
+              compile "firmware/caravan-$b.yaml" 2>&1 | tail -40
+          done
+
+  release:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      held: ${{ steps.rel.outputs.held }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TS: ${{ needs.check.outputs.tailscale }}
+      ESPHOME: ${{ needs.check.outputs.esphome }}
+      WEBTOOLS: ${{ needs.check.outputs.webtools }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: deps-notes
+          path: out
+
+      - name: Apply the same updates
+        # Only this repository's scripts run here: they copy and merge upstream files and edit
+        # version pins. Nothing from upstream is executed.
+        run: |
+          set -eu
+          if [ -n "$TS" ]; then python3 .github/scripts/tailscale_update.py apply "$TS"; fi
+          if [ -n "$ESPHOME" ]; then python3 .github/scripts/deps.py esphome --to "$ESPHOME"; fi
+          if [ -n "$WEBTOOLS" ]; then python3 .github/scripts/deps.py webtools --to "$WEBTOOLS"; fi
+          python3 .github/scripts/tailscale_update.py check
+
+      - name: Commit, tag and release
+        id: rel
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          last=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          git add -A components/tailscale microlink installer/index.html .github/workflows/caravan.yml
+          git commit -q -m "$(printf 'Dependency updates\n\n%s\n' "$(grep '^- ' out/notes.md)")"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+          # Firmware changes since the last release that a person has not released yet?
+          if ! git diff --quiet "$last" HEAD~1 -- components microlink firmware web installer; then
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! echo "$last" | grep -Eq '^v[0-9]+\.[0-9]{2}\.[0-9]{2}$'; then echo "::error::Last tag $last is not like v1.00.00"; exit 1; fi
+          IFS=. read -r maj min pat <<< "${last#v}"
+          pat=$((10#$pat + 1))
+          if [ "$pat" -gt 99 ]; then echo "::error::Patch number past 99 after $last"; exit 1; fi
+          tag=$(printf 'v%s.%s.%02d' "$maj" "$min" "$pat")
+          git tag "$tag" && git push origin "$tag"
+
+          # A tag pushed with this workflow's token does not start other workflows, so start the
+          # release build directly, wait for it and then write the release notes.
+          gh workflow run caravan.yml --ref "$tag"
+          run=""
+          for _ in $(seq 1 30); do
+            run=$(gh run list --workflow caravan.yml --branch "$tag" --json databaseId --jq '.[0].databaseId')
+            [ -n "$run" ] && break; sleep 10
+          done
+          gh run watch "$run" --exit-status
+          {
+            echo "Dependency update, made automatically by the daily dependency check. No other changes."
+            echo
+            cat out/notes.md
+            echo
+            echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/$last...$tag"
+          } > out/release.md
+          gh release edit "$tag" --notes-file out/release.md
+          echo "Released $tag" >> "$GITHUB_STEP_SUMMARY"
+
+  issue:
+    needs: [check, release]
+    if: >-
+      always() && (needs.check.result == 'failure' || needs.release.result == 'failure' ||
+      needs.check.outputs.problems == 'true' || needs.release.outputs.held == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_TITLE: Dependency update needs a hand
+      FAILED: ${{ needs.check.result == 'failure' || needs.release.result == 'failure' }}
+      HELD: ${{ needs.release.outputs.held }}
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: deps-notes
+          path: out
+
+      - name: Open or update the issue
+        run: |
+          mkdir -p out
+          {
+            if [ -s out/problems.md ]; then cat out/problems.md; fi
+            if [ "$HELD" = true ]; then
+              printf '### Updates committed, not released\n\nThe branch has unreleased firmware changes, so the dependency updates were committed but not released. Release as usual when ready.\n\n'
+            fi
+            if [ "$FAILED" = true ]; then printf '### The run failed, nothing was released\n\n'; fi
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > out/issue.md
+          n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$ISSUE_TITLE\"" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue comment -R "$GITHUB_REPOSITORY" "$n" --body-file out/issue.md
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body-file out/issue.md
+          fi

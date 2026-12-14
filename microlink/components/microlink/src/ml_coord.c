@@ -51,8 +51,23 @@ static const char *TAG = "ml_coord";
  * Kept under ~200 characters: ESPHome truncates log lines from non-main
  * tasks at 255 characters (task_log_buffer MAX_TEXT_SIZE), and this one is
  * logged from the coord task. */
+/* A receive buffer could not be allocated and the control session has to be
+ * dropped because of it. Set and read on the coord task only; COORD_RECONNECTING
+ * turns it into ml->ctrl_nomem_streak (#90). */
+static bool s_alloc_failed;
+
 static void log_alloc_failure(const char *what, size_t size)
 {
+    s_alloc_failed = true;   /* every caller gives the session up */
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) {
+        /* No PSRAM: there is no buffer size to lower and no PSRAM to free. */
+        ESP_LOGE(TAG, "%s: cannot allocate %u KB - internal free %u KB (largest block %u KB). "
+                      "No PSRAM: the tailnet map does not fit the free internal RAM right now",
+                 what, (unsigned)((size + 1023) / 1024),
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+        return;
+    }
     ESP_LOGE(TAG, "%s: cannot allocate %u KB - PSRAM free %u KB (largest %u KB), "
                   "internal free %u KB (largest %u KB). Lower netmap_buffer_kb "
                   "(Kconfig: ML_H2/JSON_BUFFER_SIZE_KB) or free PSRAM",
@@ -2388,34 +2403,48 @@ static void derp_map_add_region(microlink_t *ml, cJSON *region_obj) {
 static bool derp_map_finish(microlink_t *ml) {
     ESP_LOGI(TAG, "DERPMap: parsed %d regions", ml->derp_region_count);
 
-    /* Netcheck: measure RTT to every known DERP region via STUN.
+    /* Netcheck: measure RTT to every known DERP region via STUN (only with
+     * netcheck_override_enabled - without it nothing reads the result).
      * Whether we then override the control-plane HomeDERP is gated
      * by two policy knobs (microlink_config_t):
      *   netcheck_override_enabled  — kill switch
-     *   netcheck_override_threshold_ms — hysteresis: only switch
-     *       when the measured region beats the control-plane region
-     *       by at least N ms (avoids ping-ponging between regions
-     *       with near-identical latency, e.g. Frankfurt 100 ms vs
-     *       Sao Paulo 86 ms with a 50 ms threshold = stay on FFM). */
+     *   netcheck_override_threshold_ms — stickiness of the region in
+     *       use once this run has picked one: leave it only for a
+     *       region at least N ms and a third faster. */
     if (ml->derp_region_count > 0) {
         /* The control plane re-sends the DERPMap on the stream (the first
          * update after the initial map on Tailscale SaaS, every map on
          * Headscale). The netcheck runs on this task and holds the stream
          * for its whole sweep, so an unchanged map within half an hour
          * reuses the last measurement - a changed one (regions added or
-         * removed, node hostnames) still gets a fresh sweep. */
+         * removed, a region newly marked Avoid, node hostnames, ports or the
+         * STUN-only flag) still gets a fresh sweep: all of these decide
+         * which region the sweep may pick. */
         uint32_t fp = 2166136261u;
         for (int r = 0; r < ml->derp_region_count; r++) {
             const ml_derp_region_t *reg = &ml->derp_regions[r];
             fp = (fp ^ reg->region_id) * 16777619u;
+            fp = (fp ^ (reg->avoid ? 1u : 0u)) * 16777619u;
             for (int j = 0; j < reg->node_count; j++) {
                 for (const char *c = reg->nodes[j].hostname; *c; c++) fp = (fp ^ (uint8_t)*c) * 16777619u;
+                fp = (fp ^ 0xFFu) * 16777619u;   /* end of hostname */
                 fp = (fp ^ reg->nodes[j].stun_port) * 16777619u;
+                fp = (fp ^ reg->nodes[j].derp_port) * 16777619u;
+                fp = (fp ^ (reg->nodes[j].stun_only ? 1u : 0u)) * 16777619u;
             }
         }
         uint64_t now_ms = ml_get_time_ms();
         uint16_t measured;
-        if (ml->derp_region_count == 1) {
+        if (!ml->config.netcheck_override_enabled) {
+            /* Without the override nothing reads the measurement: the home
+             * region is derp_region or the built-in default, and the per-region
+             * latencies are only exposed by microlink_get_derp_rtts(), which
+             * the component does not call (the public endpoint comes
+             * from the STUN probe of the coordination task, not from this
+             * sweep). Skip it - one STUN probe per region on every connect,
+             * a few seconds at boot. */
+            measured = 0;
+        } else if (ml->derp_region_count == 1) {
             /* One region (a self-hosted control plane with its embedded
              * relay): there is nothing to choose between, and its STUN port
              * is often not reachable at all - the sweep then ran its whole
@@ -2444,21 +2473,52 @@ static bool derp_map_finish(microlink_t *ml) {
         uint16_t cur = ml->derp_home_region ? ml->derp_home_region : cp;
 
         if (!ml->config.netcheck_override_enabled) {
-            ESP_LOGI(TAG, "Netcheck override disabled by config — using control-plane DERP %u", cp);
+            ESP_LOGI(TAG, "Netcheck override disabled by config — no latency check, home DERP stays %u (%s)", cur,
+                     ml->config.preferred_derp_region ? "set in config" : "built-in default");
         } else if (measured > 0 && measured != cur) {
             /* Look up RTTs from ml->derp_rtt_ms (aligned with derp_regions[]). */
             uint16_t measured_rtt = 0, cur_rtt = 0;
+            bool cur_in_map = false, cur_usable = true;
             for (int r = 0; r < ml->derp_region_count; r++) {
                 if (ml->derp_regions[r].region_id == measured) measured_rtt = ml->derp_rtt_ms[r];
-                if (ml->derp_regions[r].region_id == cur) cur_rtt = ml->derp_rtt_ms[r];
+                if (ml->derp_regions[r].region_id == cur) {
+                    cur_rtt = ml->derp_rtt_ms[r];
+                    cur_in_map = true;
+                    cur_usable = ml_netcheck_region_can_be_home(&ml->derp_regions[r]);
+                }
             }
-            bool cur_has_rtt = (cur != 0 && cur_rtt > 0);
-            int32_t improvement = cur_has_rtt ? (int32_t)cur_rtt - (int32_t)measured_rtt : INT32_MAX;
-            int32_t thresh = (int32_t)ml->config.netcheck_override_threshold_ms;
-            if (improvement >= thresh) {
-                ESP_LOGI(TAG, "Netcheck override: %u (%ums) -> %u (%ums), improvement %ldms >= %ldms threshold",
-                         cur, cur_rtt, measured, measured_rtt, (long)improvement, (long)thresh);
+            /* The rule of the reference client (net/netcheck,
+             * addReportHistoryAndSetPreferredDERP). The first pick takes the
+             * fastest region as it is: `cur` is then only the built-in
+             * default or what an earlier boot had announced, nothing this
+             * run chose. After that the region in use is sticky, see
+             * ml_netcheck_keep_current(). */
+            bool first_pick = !ml->netcheck_home_picked;
+            /* A region the control plane has dropped from the map is gone even
+             * while the old relay connection is still open: peers can no longer
+             * look it up, so it must not hold the home region.
+             * The same goes for one that may no longer be a home region -
+             * the control plane now marks it Avoid, or its nodes have become
+             * STUN-only: the sweep no longer offers it, and being the region
+             * in use must not keep it either (#92). */
+            bool cur_reachable = cur_in_map && cur_usable && (cur_rtt > 0 || ml->derp.connected);
+            uint32_t min_gain = ml->config.netcheck_override_threshold_ms;
+            if (first_pick || !ml_netcheck_keep_current(cur_rtt, measured_rtt, cur_reachable, min_gain)) {
+                if (first_pick) {
+                    ESP_LOGI(TAG, "Netcheck override: first pick, home DERP %u (%ums) -> %u (%ums), the fastest region",
+                             cur, cur_rtt, measured, measured_rtt);
+                } else if (!cur_usable) {
+                    ESP_LOGI(TAG, "Netcheck override: home DERP %u may no longer be a home region (marked Avoid, or no relay node) -> %u (%ums)",
+                             cur, measured, measured_rtt);
+                } else if (!cur_reachable) {
+                    ESP_LOGI(TAG, "Netcheck override: home DERP %u did not answer -> %u (%ums)",
+                             cur, measured, measured_rtt);
+                } else {
+                    ESP_LOGI(TAG, "Netcheck override: home DERP %u (%ums) -> %u (%ums), at least %lums and a third faster",
+                             cur, cur_rtt, measured, measured_rtt, (unsigned long)min_gain);
+                }
                 ml->derp_home_region = measured;
+                ml->netcheck_home_picked = true;
                 /* The control plane learns the new home with the next Hostinfo
                  * (endpoint update), and the relay connection follows: the
                  * home relay is where peers send to us, so sitting on the old
@@ -2469,11 +2529,12 @@ static bool derp_map_finish(microlink_t *ml) {
                     xEventGroupSetBits(ml->events, ML_EVT_DERP_RECONNECT);
                 }
             } else {
-                ESP_LOGI(TAG, "Netcheck found %u (%ums) faster than current %u (%ums) but improvement %ldms < %ldms threshold — staying",
-                         measured, measured_rtt, cur, cur_rtt, (long)improvement, (long)thresh);
+                ESP_LOGI(TAG, "Netcheck found %u (%ums) faster than home DERP %u (%ums), but not by %lums and a third — staying",
+                         measured, measured_rtt, cur, cur_rtt, (unsigned long)min_gain);
             }
         } else if (measured > 0 && measured == cur) {
             ml->derp_home_region = measured;
+            ml->netcheck_home_picked = true;
         }
     }
 
@@ -3579,6 +3640,15 @@ static bool lp_acc_append(microlink_t *ml, const uint8_t *data, size_t len) {
                              (unsigned)size,
                              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
                              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+                    if (ml->lp_full_map_owed) {
+                        /* #90: this was the map that stood in for the fetch
+                         * skipped at the reconnect. Without it nothing brings
+                         * in what changed while the control connection was
+                         * down (new peers, new keys); only a fetch with a free
+                         * heap can, and that takes a full stop + start. */
+                        ml->lp_full_map_owed = false;
+                        ml->map_stale = true;
+                    }
                     size_t in_data = msg_total - ml->lp_acc_len;   /* bytes of it in `data` and beyond */
                     free(ml->lp_acc);
                     ml->lp_acc = NULL;
@@ -3946,6 +4016,19 @@ static int poll_map_update(microlink_t *ml, ml_noise_state_t *noise) {
             }
             ps[size] = saved;
             if (update_json) {
+                if (ml->lp_full_map_owed) {
+                    /* Did the full map arrive (and fit)? Without PSRAM the
+                     * Peers array is not in the cJSON root - it is walked
+                     * from the text - so look for the member there. */
+                    bool full_map;
+                    if (small_ram) {
+                        ml_json_slice pv;
+                        full_map = s_map_text && map_find_member(s_map_text, s_map_text_len, "Peers", &pv) && pv.begin != NULL;
+                    } else {
+                        full_map = cJSON_GetObjectItem(update_json, "Peers") != NULL;
+                    }
+                    if (full_map) ml->lp_full_map_owed = false;
+                }
                 apply_long_poll_map(ml, update_json);
                 cJSON_Delete(update_json);
                 s_map_text = NULL;
@@ -4039,6 +4122,7 @@ void ml_coord_task(void *arg) {
             break;
 
         case COORD_STUN_PROBE:
+            s_alloc_failed = false;   /* a new session: nothing left over from the last one */
             ESP_LOGI(TAG, "Running STUN probe...");
             /* Pre-resolve STUN servers (cached, only resolves once) */
             ml_stun_resolve_servers(ml);
@@ -4118,7 +4202,25 @@ void ml_coord_task(void *arg) {
             ESP_LOGI(TAG, "Fetching peers...");
             {
                 bool lp_started = false;
-                int fp_rc = do_map_exchange(ml, &noise, true);
+                int fp_rc;
+                ml->lp_full_map_owed = false;   /* per session: only the skip below sets it */
+                if (ml_small_ram() && ml->connected_at_ms != 0 && ml->vpn_ip != 0 && ml->peer_count > 0) {
+                    /* #90: a control-plane reconnect on a chip without PSRAM.
+                     * The first fetch of this run was taken with the heap
+                     * still free; now the WireGuard peers, the relay TLS
+                     * session and everything else are up, and the one
+                     * contiguous block the whole map needs is gone (measured
+                     * on an ESP32-C3, 9 peers: 31 KB map, 29 KB largest
+                     * block, and growing the buffer needs old + new at once).
+                     * Retrying never helps. The map of this run is still
+                     * held, so do not fetch it again: open the stream and
+                     * follow the updates, exactly as after the first fetch. */
+                    ESP_LOGI(TAG, "No PSRAM: keeping the tailnet map of this run, not fetching it again");
+                    ml->lp_full_map_owed = true;   /* the stream's first full map has to make up for it */
+                    fp_rc = 0;
+                } else {
+                    fp_rc = do_map_exchange(ml, &noise, true);
+                }
                 if (fp_rc < 0) {
                     ESP_LOGW(TAG, "MapRequest failed, will retry");
                     ml_conn_close(ml);
@@ -4151,6 +4253,7 @@ void ml_coord_task(void *arg) {
                         /* Not fatal: poll_map_update may still pick up
                          * (small) updates from the stream. */
                         ESP_LOGW(TAG, "No initial netmap on the long-poll stream yet");
+                        s_alloc_failed = false;   /* the session goes on: not an out-of-memory end */
                     }
                 }
 
@@ -4474,6 +4577,22 @@ void ml_coord_task(void *arg) {
 
                 ESP_LOGI(TAG, "Reconnecting in %lu ms (attempt %d)",
                          (unsigned long)backoff_ms, reconnect_attempts + 1);
+
+                /* #90: a session that ended because a receive buffer could not
+                 * be allocated ends the same way on the next try - the heap
+                 * does not get less fragmented by waiting. Count such sessions
+                 * in a row (the fetch and the stream alike; reaching CONNECTED
+                 * in between does not clear it, a session that ends for any
+                 * other reason does) so the owner can restart the whole stack,
+                 * which fetches the map with a free heap as boot does. Only on
+                 * an instance that has been connected: a board that can never
+                 * fit the map must not be restarted in a loop. */
+                if (s_alloc_failed && ml->connected_at_ms != 0) {
+                    if (ml->ctrl_nomem_streak < 255) ml->ctrl_nomem_streak++;
+                } else {
+                    ml->ctrl_nomem_streak = 0;
+                }
+                s_alloc_failed = false;
 
                 ml->state = ML_STATE_RECONNECTING;
 

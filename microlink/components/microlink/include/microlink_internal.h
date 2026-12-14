@@ -63,6 +63,43 @@ extern "C" {
 #define ML_CORE(n) (n)
 #endif
 
+/* Single-core chips: every microlink task outranks ESPHome's loopTask
+ * (priority 1), so seconds of CPU work in one of them starve it, and the
+ * task watchdog (5 s) resets the chip — on the first boot after an OTA that
+ * rolls the update back. Measured on an ESP32-C3 with 16 peers: the DERP TLS
+ * handshake takes ~3.9 s of CPU right after ~1.5 s of WireGuard peer setup
+ * (X25519 per peer), and loopTask got 0 % for 5.0 s.
+ *   ml_cpu_heavy_begin()/end(): run a long computation at loopTask's
+ *     priority, so the scheduler time-slices the two instead of starving
+ *     loopTask. Do not hold a mutex across it (priority inheritance would
+ *     undo it).
+ * No-ops on dual-core chips, where loopTask has its own core. */
+#if CONFIG_FREERTOS_UNICORE || (defined(portNUM_PROCESSORS) && portNUM_PROCESSORS == 1)
+#define ML_CPU_HEAVY_PRIO 1  /* ESPHome loopTask priority */
+static inline UBaseType_t ml_cpu_heavy_begin(void) {
+    UBaseType_t prio = uxTaskPriorityGet(NULL);
+    if (prio > ML_CPU_HEAVY_PRIO) vTaskPrioritySet(NULL, ML_CPU_HEAVY_PRIO);
+    return prio;
+}
+static inline void ml_cpu_heavy_end(UBaseType_t prio) {
+    if (prio != uxTaskPriorityGet(NULL)) vTaskPrioritySet(NULL, prio);
+}
+#else
+static inline UBaseType_t ml_cpu_heavy_begin(void) { return 0; }
+static inline void ml_cpu_heavy_end(UBaseType_t prio) { (void)prio; }
+#endif
+
+/* Tunnel MTU. Tailscale's tunnel interface is 1280 bytes on every platform
+ * (the IPv6 minimum), and every peer sizes its TCP segments and its path-MTU
+ * assumptions for that. wireguard_lwip defaults the netif to WireGuard's
+ * generic 1420, which made this node advertise MSS 1380 in its SYN/SYN-ACK:
+ * a peer that trusts it (anything behind a subnet router or NAT, where the
+ * sender's own link is 1500) builds 1420-byte packets that do not fit the
+ * tunnel and must be shrunk by ICMP path-MTU discovery, or are dropped where
+ * ICMP is filtered. lwip derives the MSS it advertises from netif->mtu, so
+ * setting the netif to 1280 makes both sides agree on 1240. */
+#define ML_WG_MTU 1280
+
 #define ML_TASK_NET_IO_STACK    (6 * 1024)   /* was 8K; ~3K peak observed */
 #define ML_TASK_NET_IO_PRIO     7
 #define ML_TASK_NET_IO_CORE     0
@@ -610,6 +647,7 @@ struct microlink_s {
      * Same index as derp_regions; 0 = no measurement / timed out. */
     uint16_t derp_rtt_ms[ML_MAX_DERP_REGIONS];
     bool netinfo_dirty;            /* derp_home_region changed since the last Hostinfo the control plane saw */
+    bool wg_tx_copyfree;           /* WireGuard TX: encrypt in place in the outgoing pbuf (true) or build + copy (false) */
     /* The DERPMap the last netcheck measured (fingerprint of region ids,
      * node hostnames and STUN ports), when it ran and what it picked - a
      * DERPMap arriving again unchanged on the stream reuses the result
@@ -617,10 +655,16 @@ struct microlink_s {
     uint32_t netcheck_map_fp;
     uint64_t netcheck_done_ms;
     uint16_t netcheck_best;
+    bool netcheck_home_picked;     /* netcheck override has chosen the home region in this run (the first pick is not sticky) */
 
-    /* ml_get_time_ms() value when state transitioned to CONNECTED. 0 means
-     * not currently connected. Used for the GUI tailnet uptime row. */
+    /* ml_get_time_ms() value when state last transitioned to CONNECTED. 0 means
+     * this instance has never been connected; it is NOT cleared when the
+     * control connection drops (#90 relies on that: "a map of this run is
+     * held"). Used for the GUI tailnet uptime row. */
     uint64_t connected_at_ms;
+    bool lp_full_map_owed;         /* the fetch was skipped at this reconnect (#90): the stream's first full map replaces it */
+    bool map_stale;                /* ...and that map did not fit either: the map held may miss what changed during the outage */
+    uint8_t ctrl_nomem_streak;     /* consecutive control sessions that ended because a receive buffer could not be allocated (#90) */
 
     /* ml_get_time_ms() captured at the top of the DERP I/O task's most
      * recent loop iteration. A frozen value means that task is wedged in
@@ -745,6 +789,7 @@ void ml_net_io_task(void *arg);
 void ml_derp_tx_task(void *arg);
 void ml_derp_rx_task(void *arg);
 esp_err_t ml_derp_connect(microlink_t *ml);
+esp_err_t ml_wg_set_tx_copyfree(microlink_t *ml, bool on);
 void ml_derp_disconnect(microlink_t *ml);
 
 /* Every microlink task calls this as its LAST statement before
@@ -784,6 +829,25 @@ esp_err_t ml_stun_send_probe_ipv6(microlink_t *ml, const uint8_t *server_ip6, ui
  * a STUN binding request in parallel, measures RTT, returns the
  * region_id with the lowest RTT. Returns 0 if nothing responded. */
 uint16_t ml_netcheck_pick_best_derp(microlink_t *ml);
+
+/* Whether a region may be the home region: not marked Avoid by the control
+ * plane and with at least one node that relays (not STUN-only). */
+bool ml_netcheck_region_can_be_home(const ml_derp_region_t *r);
+
+/* Whether the home region in use stays although another region measured
+ * faster. The reference client's rule (tailscale net/netcheck,
+ * addReportHistoryAndSetPreferredDERP): a region that still answers - a STUN
+ * reply (cur_rtt_ms > 0) or a live relay connection - is kept unless the
+ * fastest one is at least min_gain_ms AND a third faster. A home-region change
+ * is a relay reconnect plus an announcement every peer has to pick up, so two
+ * regions a few ms apart must not trade places with every measurement. */
+static inline bool ml_netcheck_keep_current(uint16_t cur_rtt_ms, uint16_t best_rtt_ms,
+                                            bool cur_reachable, uint32_t min_gain_ms) {
+    if (!cur_reachable) return false;
+    if ((int64_t)cur_rtt_ms - (int64_t)best_rtt_ms < (int64_t)min_gain_ms) return true;
+    if ((uint32_t)best_rtt_ms * 3 > (uint32_t)cur_rtt_ms * 2) return true;
+    return false;
+}
 bool ml_stun_parse_response(const uint8_t *data, size_t len,
                              uint32_t *out_ip, uint16_t *out_port);
 bool ml_stun_parse_response_ipv6(const uint8_t *data, size_t len,

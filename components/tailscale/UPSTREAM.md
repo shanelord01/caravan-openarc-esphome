@@ -1,7 +1,7 @@
 # Tailscale component (vendored)
 
-Copied from https://github.com/Csontikka/esphome-tailscale at release v0.5.28,
-commit `0a34e85f1a0483e8bf4cb9951dbf1ac531f9fcf0` (2026-10-20), MIT licensed
+Copied from https://github.com/Csontikka/esphome-tailscale at release v0.5.38,
+commit `aefca52d892d42d6f39018a3b3a05cec6e0824f6` (2026-12-06), MIT licensed
 (`licenses/esphome-tailscale-LICENSE`).
 
 The bundled libraries live at the repository root in `microlink/`, where this component's
@@ -29,7 +29,8 @@ project is affiliated with or endorses this code.
 - `microlink/components/microlink/src/ml_coord.c`: the Noise message-2 body buffer is allocated
   at least 3 bytes. A 1-2 byte body after the HTTP headers was followed by a read of
   `3 - body_buf_len` bytes into the exact-size allocation (1-2 bytes written past the end).
-  Reachable only from the control-server connection, which runs inside TLS. Worth reporting
+  The bytes arrive before the Noise handshake is authenticated, over plain TCP on port 80 for
+  Tailscale's own control plane, so anyone on the network path could send them. Worth reporting
   upstream.
 
 - `microlink/components/microlink/src/microlink.c` (+ `ml_derp.c`, `ml_net_io.c`, `ml_coord.c`,
@@ -49,11 +50,24 @@ project is affiliated with or endorses this code.
 
 - `tailscale.h`: the VPN Enabled switch restores its state (upstream always started on).
 
-Everything else is unmodified so a newer upstream release can be diffed and merged. Review the
-upstream changelog before updating: this code runs on the device next to your Tailscale key.
-- `microlink/components/microlink/src/ml_coord.c`, `fetch_server_pubkey()`: with no `login_server`
-  (Tailscale's own control plane) the control server's Noise public key was fetched over plain HTTP
-  on port 80. That key is what authenticates the server, so a man in the middle could substitute
-  it, read the auth key sent in the registration request and impersonate the control plane. It is
-  now fetched over HTTPS on port 443 with the built-in CA bundle. A custom `http://` login_server
-  still works but logs a warning. Worth reporting upstream.
+Everything else is unmodified so a newer upstream release can be diffed and merged.
+
+## Updating
+
+`.github/workflows/deps.yml` checks upstream every day. A release at least 3 days old is merged
+file by file (`.github/scripts/tailscale_update.py apply <tag>`), the patches above are checked
+(`tailscale_update.py check`, which every release build also runs), all boards are built, and a
+patch release is made. A conflict with the patches above opens an issue instead. To update by
+hand, run `apply`, resolve any conflict markers, and keep every check passing.
+`UPSTREAM_VERSION` holds the release the vendored code is at. When you add a patch here, add a
+check for it to `PATCHES` in `tailscale_update.py`.
+- `microlink/components/microlink/src/ml_coord.c`, `fetch_server_pubkey()`: the control server's
+  Noise key is only fetched for a custom `login_server` (Tailscale's own control plane uses the key
+  built into `ml_noise.c`, so nothing is fetched). For an `http://` login_server that fetch is plain
+  HTTP, which anyone on the path could alter, so it now logs a warning. If the fetch is ever used
+  for Tailscale's own host it goes over HTTPS on 443.
+- `microlink/components/microlink/components/wireguard_lwip/src/wireguardif.c`: a WireGuard cookie
+  reply no longer moves the peer's endpoint (wireguard-go and the Linux kernel do not either).
+  Anyone who sees our handshake initiation can forge one, and since v0.5.29 it would also have
+  counted as proof that the direct path works, keeping traffic pointed at the forged address for
+  30 s. Worth reporting upstream.

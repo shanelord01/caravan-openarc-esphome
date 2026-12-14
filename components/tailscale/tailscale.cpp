@@ -43,6 +43,13 @@ static std::atomic<microlink_t *> s_active_ml{nullptr};
 static std::atomic<bool> s_stop_in_progress{false};
 static uint32_t s_stop_start_ms{0};
 static constexpr uint32_t STOP_TIMEOUT_MS = 30000;
+// Reconnect ladder: rebind -> full restart -> reboot. A rebind re-registers and
+// fetches the tailnet map again; a full restart also has to stop the old
+// instance first, and a reboot is the last resort, so it gets the most time.
+static constexpr uint32_t RECONNECT_REBIND_TIMEOUT_MS = 30000;
+static constexpr uint32_t RECONNECT_FULL_TIMEOUT_MS = 90000;
+// Consecutive out-of-memory tailnet-map fetches before the stack is restarted (#90).
+static constexpr uint8_t CTRL_NOMEM_RESTART_AFTER = 3;
 
 static void microlink_stop_task(void *arg) {
   auto *ml = static_cast<microlink_t *>(arg);
@@ -66,6 +73,7 @@ void TailscaleComponent::apply_debug_log(bool enabled) {
   esp_log_level_set("ml_wg_mgr", level);
   esp_log_level_set("ml_stun", level);
   esp_log_level_set("ml_netcheck", level);
+  esp_log_level_set("wg", level);  // wireguard-lwip
   esp_log_level_set("microlink", level);
   ESP_LOGI(TAG, "Microlink debug log: %s", enabled ? "ON" : "OFF");
 }
@@ -288,12 +296,14 @@ void TailscaleComponent::start_microlink_() {
   config.device_name = this->hostname_.empty() ? nullptr : this->hostname_.c_str();
   config.max_peers = this->max_peers_;
   config.ctrl_host = this->login_server_.empty() ? nullptr : this->login_server_.c_str();
-  // Netcheck-driven home-DERP selection. Without this the region microlink
-  // starts on is whatever the control plane echoed back, which never changes —
-  // a device far from that region relays through it forever.
+  // Netcheck-driven home-DERP selection. Without this the home region is the
+  // built-in default (or derp_region; the map's first usable region when that
+  // one is missing), which never changes — a device far from that region
+  // relays through it forever.
   config.netcheck_override_enabled = this->netcheck_override_;
   config.netcheck_override_threshold_ms = this->netcheck_override_threshold_ms_;
   config.derp_tls_verify = this->derp_tls_verify_;
+  config.preferred_derp_region = this->derp_region_;
   // Hostinfo.IPNVersion: tailscale parses this as version.Long() ("x.y.z-t<hash>-g<hash>");
   // a value missing the hash suffix is silently not displayed, so accept a bare "1.98.9"
   // and append synthetic hashes. Empty => field omitted entirely (the default).
@@ -380,6 +390,7 @@ void TailscaleComponent::loop() {
   // saved, but only a new instance registers with it.
   if (this->ml_ != nullptr && microlink_restart_requested(this->ml_)) {
     ESP_LOGW(TAG, "Node key replaced - restarting the VPN instance");
+    this->reconnect_phase_ = RECONNECT_IDLE;  // a pending rebind is moot: the instance is replaced
     this->connection_count_ = 0;
     this->microlink_start_ms_ = 0;
     this->registration_failed_logged_ = false;
@@ -514,16 +525,55 @@ void TailscaleComponent::loop() {
     }
   }
 
+  // #90: after a control-plane reconnect the tailnet map is fetched again, on
+  // a heap that is in full use. Without PSRAM the receive buffer may no longer
+  // fit, and it never will by retrying. Restart the whole stack instead: that
+  // fetches the map first, the way boot does.
+  if ((this->reconnect_phase_ == RECONNECT_IDLE || this->reconnect_phase_ == RECONNECT_REBIND) &&
+      this->ml_ != nullptr) {
+    bool restart = false;
+    if (microlink_get_ctrl_nomem_streak(this->ml_) >= CTRL_NOMEM_RESTART_AFTER) {
+      ESP_LOGW(TAG, "Control connection: out of memory %u times in a row, restarting the VPN stack",
+               (unsigned) CTRL_NOMEM_RESTART_AFTER);
+      restart = true;
+    } else if (microlink_map_stale(this->ml_)) {
+      // The control connection is back, but the full tailnet map did not fit
+      // the heap in use, so changes made while it was down would be missed.
+      ESP_LOGW(TAG, "Reconnected without a fresh tailnet map (no memory for it), restarting the VPN stack to fetch one");
+      restart = true;
+    }
+    if (restart) {
+      this->detach_and_stop_instance_();
+      this->reconnect_phase_ = RECONNECT_FULL;
+      this->reconnect_start_ms_ = millis();
+    }
+  }
+
+  // While there is no instance (the old one is still stopping, the network is
+  // down, the start is backing off, the user switched the VPN off) the ladder
+  // must not run its clock: the full-restart time is for the new instance to
+  // connect, and a rebind has nothing left to wait for.
+  if (this->reconnect_phase_ != RECONNECT_IDLE && this->ml_ == nullptr) {
+    if (this->reconnect_phase_ == RECONNECT_FULL && this->tailscale_user_enabled_) {
+      this->reconnect_start_ms_ = millis();
+    } else {
+      this->reconnect_phase_ = RECONNECT_IDLE;
+    }
+  }
+
   // Reconnect state machine
   if (this->reconnect_phase_ != RECONNECT_IDLE && this->ml_ != nullptr) {
     uint32_t elapsed = millis() - this->reconnect_start_ms_;
     switch (this->reconnect_phase_) {
       case RECONNECT_REBIND:
-        if (this->is_connected()) {
+        // The state only ever reports CONNECTED, so "still connected" says
+        // nothing about the rebind; a new CONNECTED after the request does.
+        if (this->connection_count_ != this->reconnect_base_count_) {
           ESP_LOGI(TAG, "Reconnect: rebind succeeded");
           this->reconnect_phase_ = RECONNECT_IDLE;
-        } else if (elapsed > 15000) {
-          ESP_LOGW(TAG, "Reconnect: rebind failed after 15s, trying full restart...");
+        } else if (elapsed > RECONNECT_REBIND_TIMEOUT_MS) {
+          ESP_LOGW(TAG, "Reconnect: rebind did not reconnect in %us, trying full restart...",
+                   (unsigned) (RECONNECT_REBIND_TIMEOUT_MS / 1000));
           this->detach_and_stop_instance_();
           this->reconnect_phase_ = RECONNECT_FULL;
           this->reconnect_start_ms_ = millis();
@@ -534,8 +584,9 @@ void TailscaleComponent::loop() {
         if (this->is_connected()) {
           ESP_LOGI(TAG, "Reconnect: full restart succeeded");
           this->reconnect_phase_ = RECONNECT_IDLE;
-        } else if (elapsed > 30000) {
-          ESP_LOGE(TAG, "Reconnect: full restart failed after 30s, rebooting device...");
+        } else if (elapsed > RECONNECT_FULL_TIMEOUT_MS) {
+          ESP_LOGE(TAG, "Reconnect: full restart failed after %us, rebooting device...",
+                   (unsigned) (RECONNECT_FULL_TIMEOUT_MS / 1000));
           this->reconnect_phase_ = RECONNECT_REBOOT;
           App.safe_reboot();
         }
@@ -554,8 +605,11 @@ void TailscaleComponent::dump_config() {
     ESP_LOGCONFIG(TAG, "  Login Server: %s", this->login_server_.c_str());
   }
   if (this->netcheck_override_) {
-    ESP_LOGCONFIG(TAG, "  Netcheck Override: enabled (threshold %ums)",
+    ESP_LOGCONFIG(TAG, "  Netcheck Override: enabled (fastest region; later only for one %ums and a third faster)",
                   (unsigned) this->netcheck_override_threshold_ms_);
+  }
+  if (this->derp_region_ != 0) {
+    ESP_LOGCONFIG(TAG, "  Home DERP Region: %u (set in YAML)", (unsigned) this->derp_region_);
   }
   ESP_LOGCONFIG(TAG, "  DERP TLS Verify: %s", this->derp_tls_verify_ ? "on" : "off (private CA)");
   ESP_LOGCONFIG(TAG, "  Debug Log: switch-controlled (NVS-persisted)");
@@ -1067,6 +1121,7 @@ void TailscaleComponent::request_reconnect() {
   ESP_LOGI(TAG, "Reconnect requested: starting phase 1 (rebind)...");
   this->reconnect_phase_ = RECONNECT_REBIND;
   this->reconnect_start_ms_ = millis();
+  this->reconnect_base_count_ = this->connection_count_;
   esp_err_t err = microlink_rebind(this->ml_);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "Rebind call failed (%d), escalating to full restart...", err);

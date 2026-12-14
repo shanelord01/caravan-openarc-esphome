@@ -339,6 +339,18 @@ microlink_t *microlink_init(const microlink_config_t *config) {
     ml->derp_region_default = ml->config.preferred_derp_region
                               ? ml->config.preferred_derp_region
                               : ML_DERP_REGION;
+    /* A configured region is the home region from the start. Left at 0 it was
+     * seeded from the control plane's echo of the PreferredDERP an earlier
+     * boot had sent (Node.HomeDERP), so a newly configured region never took
+     * effect on a node that had already registered with another one.
+     * The same holds with no region configured and the latency check off:
+     * the home region is then the built-in default, not the region an
+     * earlier boot (with the latency check on, or another region configured)
+     * had announced. Only with the latency check on is it left at 0, so the
+     * echo can stand in until the first measurement. */
+    if (ml->config.preferred_derp_region || !ml->config.netcheck_override_enabled) {
+        ml->derp_home_region = ml->derp_region_default;
+    }
 
     ml->state = ML_STATE_IDLE;
     ml->register_user_id = -1;        /* "no RegisterResponse yet" */
@@ -896,6 +908,15 @@ uint64_t microlink_get_ctrl_last_rx_ms(const microlink_t *ml) {
     return ml ? ml->ctrl_last_rx_ms : 0;
 }
 
+bool microlink_map_stale(const microlink_t *ml) {
+    return ml && ml->map_stale;
+}
+
+uint8_t microlink_get_ctrl_nomem_streak(const microlink_t *ml) {
+    if (!ml || heap_caps_get_total_size(MALLOC_CAP_SPIRAM) != 0) return 0;
+    return ml->ctrl_nomem_streak;
+}
+
 void microlink_get_task_states(const microlink_t *ml, microlink_task_states_t *out) {
     if (!out) return;
     out->net_io  = (ml && ml->net_io_task)  ? (int)eTaskGetState(ml->net_io_task)  : -1;
@@ -973,6 +994,9 @@ const char *microlink_get_derp_region_name(const microlink_t *ml, uint16_t regio
     }
     return NULL;
 }
+
+esp_err_t microlink_set_wg_tx_copyfree(microlink_t *ml, bool on) { return ml_wg_set_tx_copyfree(ml, on); }
+bool microlink_get_wg_tx_copyfree(const microlink_t *ml) { return ml ? ml->wg_tx_copyfree : false; }
 
 int microlink_get_derp_rtts(const microlink_t *ml, microlink_derp_rtt_t *out, int max) {
     if (!ml || !out || max <= 0) return 0;

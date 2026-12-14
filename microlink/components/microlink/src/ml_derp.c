@@ -550,16 +550,11 @@ void ml_derp_tx_task(void *arg) {
          * the instant it blocks in a socket call. */
         ml->derp_last_heartbeat_ms = loop_start;
 
-        /* Unconditional heartbeat - proves task is alive. Was ESP_LOGW so
-         * it would survive any default-log-level filter while debugging
-         * the DERP-stall issue; now downgraded to INFO since the /log
-         * ring + /tailscale diag panel cover that need and the W-spam
-         * was drowning real warnings. */
-        /* TEMP 2026-05-27: WARN + 2s so the SD recorder captures the DERP frame
-         * rate during the exit-node throughput hunt (loop_count vs frames_tx/rx
-         * tells us if the loop spins without progress or is genuinely starved). */
-        if (loop_start - last_heartbeat_ms > 2000) {
-            ESP_LOGW(TAG, "HEARTBEAT: loop=%lu conn=%d rx=%lu tx=%lu stack_free=%lu int_free=%u int_min=%u",
+        /* Heartbeat - proves the task is alive. INFO and once a minute: the
+         * debug-log switch (OFF = WARN) must silence it (#73); it was a
+         * temporary WARN every 2 s for a throughput hunt. */
+        if (loop_start - last_heartbeat_ms > 60000) {
+            ESP_LOGI(TAG, "HEARTBEAT: loop=%lu conn=%d rx=%lu tx=%lu stack_free=%lu int_free=%u int_min=%u",
                      (unsigned long)loop_count, ml->derp.connected,
                      (unsigned long)s_derp_frames_rx, (unsigned long)frames_tx,
                      (unsigned long)uxTaskGetStackHighWaterMark(NULL),
@@ -570,8 +565,8 @@ void ml_derp_tx_task(void *arg) {
         /* ---- Periodic status logging (always, even when disconnected) ---- */
         {
             uint64_t now_ms = loop_start;
-            if (now_ms - last_status_ms > 10000) {
-                ESP_LOGW(TAG, "DERP status: connected=%d fd=%d rx=%lu tx=%lu loops=%lu",
+            if (now_ms - last_status_ms > 60000) {
+                ESP_LOGI(TAG, "DERP status: connected=%d fd=%d rx=%lu tx=%lu loops=%lu",
                          ml->derp.connected, ml->derp.sockfd,
                          (unsigned long)s_derp_frames_rx, (unsigned long)frames_tx,
                          (unsigned long)loop_count);
@@ -778,7 +773,8 @@ void ml_derp_rx_task(void *arg) {
 }
 
 /* ============================================================================
- * DERP Connection Management (called from coord task)
+ * DERP Connection Management (ml_derp_connect runs on the DERP I/O task;
+ * derp_home_region and netinfo_dirty are written there and on the coord task)
  * ========================================================================== */
 
 /* Drop the saved TLS session (see ml_derp_conn_t). Safe to call when none. */
@@ -824,9 +820,12 @@ esp_err_t ml_derp_connect(microlink_t *ml) {
      * while our default is a public Tailscale region. Dialing the hardcoded
      * public fallback would connect us to infrastructure none of our peers
      * use, so pick the map's first usable region instead and make it home
-     * (peers on such tailnets live in that region too). */
-    if (!region_in_map && ml->derp_region_count > 0) {
+     * (peers on such tailnets live in that region too). A region the control
+     * plane marks Avoid ("not as a home region") is taken only when the map
+     * has no other usable one: pass 0 skips them, pass 1 does not. */
+    for (int pass = 0; pass < 2 && !region_in_map && ml->derp_region_count > 0; pass++) {
         for (int i = 0; i < ml->derp_region_count && !region_in_map; i++) {
+            if (pass == 0 && ml->derp_regions[i].avoid) continue;
             for (int j = 0; j < ml->derp_regions[i].node_count; j++) {
                 if (!ml->derp_regions[i].nodes[j].stun_only &&
                     ml->derp_regions[i].nodes[j].hostname[0]) {
@@ -834,9 +833,23 @@ esp_err_t ml_derp_connect(microlink_t *ml) {
                     if (ml->derp_regions[i].nodes[j].derp_port > 0) {
                         derp_port = ml->derp_regions[i].nodes[j].derp_port;
                     }
-                    ESP_LOGW(TAG, "Home DERP region %u not in DERPMap — using region %u (%s)",
-                             ml->derp_home_region, ml->derp_regions[i].region_id, derp_host);
+                    /* A warning when the user asked for this region; with the
+                     * built-in default (every self-hosted tailnet without
+                     * that region) it is the expected outcome. */
+                    if (ml->config.preferred_derp_region) {
+                        ESP_LOGW(TAG, "Home DERP region %u not in DERPMap — using region %u (%s)",
+                                 ml->derp_home_region, ml->derp_regions[i].region_id, derp_host);
+                    } else {
+                        ESP_LOGI(TAG, "Home DERP region %u%s not in DERPMap — using region %u (%s)",
+                                 ml->derp_home_region,
+                                 ml->derp_home_region == ML_DERP_REGION ? " (built-in default)" : "",
+                                 ml->derp_regions[i].region_id, derp_host);
+                    }
                     ml->derp_home_region = ml->derp_regions[i].region_id;
+                    /* Peers look the node up in the region it announces: send
+                     * the new one with the next Hostinfo instead of waiting
+                     * for an endpoint change to carry it. */
+                    ml->netinfo_dirty = true;
                     region_in_map = true;
                     break;
                 }
@@ -959,10 +972,14 @@ esp_err_t ml_derp_connect(microlink_t *ml) {
 
     /* TLS handshake - socket has 10s SO_RCVTIMEO from connect phase. */
     int ret;
+    /* Seconds of ECDHE + certificate-chain verification on a single-core
+     * chip: run it at loopTask's priority so loopTask is not starved. */
+    UBaseType_t tls_prio = ml_cpu_heavy_begin();
     while ((ret = mbedtls_ssl_handshake(&ml->derp.ssl)) != 0) {
         if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
             continue;
         }
+        ml_cpu_heavy_end(tls_prio);
         char err_buf[128];
         mbedtls_strerror(ret, err_buf, sizeof(err_buf));
         ESP_LOGE(TAG, "TLS handshake failed: %s", err_buf);
@@ -976,6 +993,7 @@ esp_err_t ml_derp_connect(microlink_t *ml) {
         }
         goto fail_tls;
     }
+    ml_cpu_heavy_end(tls_prio);
 
     int64_t t_derp_tls = esp_timer_get_time();
     ESP_LOGI(TAG, "[TIMING] DERP TLS handshake: %lld ms%s", (t_derp_tls - t_derp_tcp) / 1000,
