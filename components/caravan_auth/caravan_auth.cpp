@@ -6,6 +6,7 @@
 #include "esphome/components/sha256/sha256.h"
 #include <esp_http_server.h>
 #include <cstring>
+#include <lwip/sockets.h>
 #include "esphome/components/web_server_base/origin.h"
 #ifdef USE_CAPTIVE_PORTAL
 #include "esphome/components/captive_portal/captive_portal.h"
@@ -105,12 +106,18 @@ void CaravanAuth::dump_config() {
 // Requests arrive on the web server's task; flash writes belong on the main loop.
 void CaravanAuth::save_() {
   this->defer("save", [this]() {
-    this->pref_.save(&this->store_);
+    AuthStore copy;
+    {
+      std::lock_guard<std::mutex> lock(this->mu_);
+      copy = this->store_;
+    }
+    this->pref_.save(&copy);
     global_preferences->sync();
   });
 }
 
 void CaravanAuth::reset() {
+  std::lock_guard<std::mutex> lock(this->mu_);
   uint32_t m = this->store_.magic;
   uint8_t salt[16];
   memcpy(salt, this->store_.salt, 16);
@@ -120,8 +127,7 @@ void CaravanAuth::reset() {
   this->recovered_ = 0;
   memset(this->admin_seen_, 0, sizeof(this->admin_seen_));
   this->save_();
-  this->fails_ = 0;
-  this->lock_until_ = 0;
+  memset(this->tries_list_, 0, sizeof(this->tries_list_));
   ESP_LOGW(TAG, "Passwords, backup codes, kiosks and sign-ins cleared: the page is open until a new admin password is set");
 }
 
@@ -230,7 +236,9 @@ bool CaravanAuth::admin_fresh_(int s) const {
 Level CaravanAuth::level_of_(int s) const {
   if (!this->store_.has_pw) return LEVEL_ADMIN;  // new unit: open until the setup wizard sets the admin password
   if (s >= 0) return this->admin_fresh_(s) ? LEVEL_ADMIN : LEVEL_CONTROL;
-  if (this->store_.has_access) return LEVEL_NONE;
+  // Anyone in range can join the open setup hotspot, which comes back whenever the van Wi-Fi is
+  // out of reach: there, only signed-in devices get anything.
+  if (this->store_.has_access || this->hotspot_()) return LEVEL_NONE;
   switch (this->store_.guest) {
     case GUEST_CONTROL: return LEVEL_CONTROL;
     case GUEST_VIEW: return LEVEL_VIEW;
@@ -238,13 +246,47 @@ Level CaravanAuth::level_of_(int s) const {
   }
 }
 
+bool CaravanAuth::hotspot_() const {
+#ifdef USE_CAPTIVE_PORTAL
+  return captive_portal::global_captive_portal != nullptr && captive_portal::global_captive_portal->is_active();
+#else
+  return false;
+#endif
+}
+
+// The names this page is opened by: an address, a name with no dots, a local network name or the
+// Tailscale name. A website that points its own name at the unit (DNS rebinding) is refused.
+bool CaravanAuth::host_ok_(AsyncWebServerRequest *req) const {
+  if (this->hotspot_()) return true;  // phones ask for any name there, and the hotspot has no internet
+  char host[web_server_base::MAX_ORIGIN_LENGTH + 1];
+  size_t n = req->get_header_to("Host", host);
+  if (n == 0) return true;
+  if (n == SIZE_MAX) return false;
+  std::string h(host, n);
+  for (auto &c : h) c = tolower((unsigned char) c);
+  if (!h.empty() && h[0] == '[') return true;  // IPv6 address
+  size_t colon = h.rfind(':');
+  if (colon != std::string::npos) h.resize(colon);
+  if (!h.empty() && h.back() == '.') h.pop_back();
+  if (h.empty()) return false;
+  bool digits = true;
+  for (char c : h) digits = digits && ((c >= '0' && c <= '9') || c == '.');
+  if (digits || h.find('.') == std::string::npos) return true;
+  static const char *const OK[] = {".local", ".lan", ".home", ".home.arpa", ".internal", ".ts.net"};
+  for (auto *e : OK) {
+    size_t l = strlen(e);
+    if (h.size() > l && h.compare(h.size() - l, l, e) == 0) return true;
+  }
+  return false;
+}
+
 // What a request needs. Reading is VIEW. Changing something is ADMIN, except switching an output
 // (a switch with no entity category), "Check Now", and the page's theme and light or dark.
 Level CaravanAuth::needed_(AsyncWebServerRequest *req) const {
-  if (req->method() == HTTP_GET) return LEVEL_VIEW;
-  if (req->method() != HTTP_POST) return LEVEL_ADMIN;
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef u = req->url_to(url_buf);
+  if (req->method() == HTTP_GET) return u == "/wifisave" ? LEVEL_ADMIN : LEVEL_VIEW;  // the hotspot's Wi-Fi change
+  if (req->method() != HTTP_POST) return LEVEL_ADMIN;
   const char *p = u.c_str(), *end = p + u.size();
   if (u.size() < 2 || *p != '/') return LEVEL_ADMIN;
   const char *d = p + 1, *d_end = (const char *) memchr(d, '/', end - d);
@@ -270,13 +312,10 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef url = request->url_to(url_buf);
   if (strncmp(url.c_str(), "/auth/", 6) == 0) return true;
-#ifdef USE_CAPTIVE_PORTAL
-  // While the Wi-Fi setup hotspot is up, its own page answers GET requests. Anything that changes
-  // something still needs a sign-in, so nobody in range of the open hotspot can switch outputs.
-  if (request->method() == HTTP_GET && captive_portal::global_captive_portal != nullptr &&
-      captive_portal::global_captive_portal->is_active())
-    return false;
-#endif
+  if (request->method() != HTTP_GET && !this->host_ok_(request)) return true;
+  std::lock_guard<std::mutex> lock(this->mu_);
+  // A new unit with no admin password yet: the hotspot's own page answers, so its Wi-Fi can be set.
+  if (!this->store_.has_pw && request->method() == HTTP_GET && this->hotspot_()) return false;
   int s = this->session_of_(request);
   Level need = this->needed_(request);
   if (this->level_of_(s) >= need) {
@@ -298,21 +337,60 @@ void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::st
   httpd_resp_send(r, json.data(), json.size());
 }
 
+// Wrong passwords are counted per device (by its address), so one guest guessing can't lock the
+// owner out. Eight devices are tracked; a new one takes the slot idle longest.
+static uint32_t peer_ip(AsyncWebServerRequest *req) {
+  httpd_req_t *r = *req;
+  int fd = httpd_req_to_sockfd(r);
+  struct sockaddr_storage a {};
+  socklen_t l = sizeof(a);
+  if (fd < 0 || lwip_getpeername(fd, (struct sockaddr *) &a, &l) != 0) return 0;
+  if (a.ss_family == AF_INET) return ((struct sockaddr_in *) &a)->sin_addr.s_addr;
+#if LWIP_IPV6
+  if (a.ss_family == AF_INET6) {
+    const uint32_t *w = ((struct sockaddr_in6 *) &a)->sin6_addr.un.u32_addr;
+    return w[0] ^ w[1] ^ w[2] ^ w[3];
+  }
+#endif
+  return 0;
+}
+CaravanAuth::Tries *CaravanAuth::tries_(AsyncWebServerRequest *req) {
+  uint32_t ip = peer_ip(req), now = millis();
+  Tries *pick = nullptr;
+  for (auto &t : this->tries_list_)
+    if (t.last != 0 && t.ip == ip) return &t;
+  for (auto &t : this->tries_list_) {
+    bool locked = t.lock_until != 0 && (int32_t) (t.lock_until - now) > 0;
+    if (t.last == 0) { pick = &t; break; }
+    if (!locked && (pick == nullptr || now - t.last > now - pick->last)) pick = &t;
+  }
+  if (pick == nullptr) pick = &this->tries_list_[0];  // all eight locked: share the oldest
+  *pick = Tries{ip, 0, 0, now | 1};
+  return pick;
+}
 bool CaravanAuth::locked_(AsyncWebServerRequest *req) {
-  int32_t wait = (int32_t) (this->lock_until_ - millis());
-  if (this->lock_until_ != 0 && wait > 0) {
+  Tries *t = this->tries_(req);
+  int32_t wait = (int32_t) (t->lock_until - millis());
+  if (t->lock_until != 0 && wait > 0) {
     this->send_json_(req, 429, "{\"error\":\"Too many tries.\",\"wait\":" + to_string((wait + 999) / 1000) + "}");
     return true;
   }
   return false;
 }
-void CaravanAuth::failed_() {
-  if (this->fails_ < 250) this->fails_++;
-  if (this->fails_ >= 5) {  // 30 s, doubling to 15 min
-    uint32_t s = 30u << std::min<uint8_t>(this->fails_ - 5, 5);
-    this->lock_until_ = millis() + std::min<uint32_t>(s, 900) * 1000;
+void CaravanAuth::failed_(AsyncWebServerRequest *req) {
+  Tries *t = this->tries_(req);
+  t->last = millis() | 1;
+  if (t->fails < 250) t->fails++;
+  if (t->fails >= 5) {  // 30 s, doubling to 15 min
+    uint32_t s = 30u << std::min<uint8_t>(t->fails - 5, 5);
+    t->lock_until = millis() + std::min<uint32_t>(s, 900) * 1000;
   }
-  ESP_LOGW(TAG, "Sign-in failed (%u in a row)", this->fails_);
+  ESP_LOGW(TAG, "Sign-in failed (%u in a row from this device)", t->fails);
+}
+void CaravanAuth::passed_(AsyncWebServerRequest *req) {
+  Tries *t = this->tries_(req);
+  t->fails = 0;
+  t->lock_until = 0;
 }
 
 // The admin password (or a session signed in with a backup code) for changes that replace a
@@ -323,7 +401,7 @@ bool CaravanAuth::check_admin_pw_(AsyncWebServerRequest *req, int s, const char 
   uint8_t h[32];
   this->hash_pw_(req->arg(field), h);
   if (constant_time_equals(h, this->store_.pw, 32)) return true;
-  this->failed_();
+  this->failed_(req);
   this->send_json_(req, 403, "{\"error\":\"Admin password is wrong.\"}");
   return false;
 }
@@ -358,14 +436,13 @@ void CaravanAuth::login_(AsyncWebServerRequest *req) {
     }
   }
   if (role == ROLE_EMPTY) {
-    this->failed_();
+    this->failed_(req);
     if (!this->locked_(req))
       this->send_json_(req, 401, pw.empty() ? "{\"error\":\"That code did not work. Each code works once.\"}"
                                             : "{\"error\":\"Wrong password.\"}");
     return;
   }
-  this->fails_ = 0;
-  this->lock_until_ = 0;
+  this->passed_(req);
   int s = this->session_of_(req);  // signing in again on this device replaces its old sign-in
   if (s >= 0 && this->store_.sessions[s].role != ROLE_KIOSK) memset(&this->store_.sessions[s], 0, sizeof(Session));
   std::string tok = this->new_session_(role);
@@ -421,6 +498,11 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   StringRef u = req->url_to(url_buf);
   std::string url(u.c_str());
   bool post = req->method() == HTTP_POST;
+  if (req->method() != HTTP_GET && !this->host_ok_(req)) {
+    this->send_json_(req, 403, "{\"error\":\"Open this page by the unit's address or caravan-atom.local.\"}");
+    return;
+  }
+  std::lock_guard<std::mutex> lock(this->mu_);
   int s = this->session_of_(req);
   Level lv = this->level_of_(s);
 
@@ -438,7 +520,9 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
 
   bool is_auth = url.compare(0, 6, "/auth/") == 0;
   if (!is_auth) {  // a page or entity request this level may not make
-    if (lv == LEVEL_NONE && !post && (url == "/" || url == "/index.html")) { this->login_page_(req); return; }
+    // On the hotspot every address a phone tries gets the sign-in page, so its captive portal
+    // check shows it.
+    if (lv == LEVEL_NONE && !post && (url == "/" || url == "/index.html" || this->hotspot_())) { this->login_page_(req); return; }
     if (lv == LEVEL_NONE) { this->send_json_(req, 401, "{\"error\":\"Sign in first.\"}"); return; }
     if (lv == LEVEL_VIEW) { this->send_json_(req, 403, "{\"error\":\"View only. Sign in to switch things.\",\"signin\":true}"); return; }
     this->send_json_(req, 403, "{\"error\":\"Sign in as admin to change this.\",\"admin\":true}");
@@ -457,8 +541,8 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
     if (nw.size() < 6) { this->send_json_(req, 400, "{\"error\":\"Use at least 6 characters.\"}"); return; }
     this->hash_pw_(nw, this->store_.pw);
     this->store_.has_pw = 1;
-    for (int i = 0; i < SESSIONS; i++)  // other admins drop to ordinary sign-ins
-      if (i != s && this->store_.sessions[i].role == ROLE_ADMIN) this->store_.sessions[i].role = ROLE_USER;
+    for (int i = 0; i < SESSIONS; i++)  // other admin sign-ins end: the old password may have leaked
+      if (i != s && this->store_.sessions[i].role == ROLE_ADMIN) { memset(&this->store_.sessions[i], 0, sizeof(Session)); this->admin_seen_[i] = 0; }
     this->recovered_ = 0;
     if (s >= 0) memset(&this->store_.sessions[s], 0, sizeof(Session));
     std::string tok = this->new_session_(ROLE_ADMIN);

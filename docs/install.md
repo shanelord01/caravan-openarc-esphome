@@ -39,7 +39,7 @@ If the Atom can't find a Wi-Fi network it knows, it starts its own hotspot about
 3. Choose the caravan Wi-Fi, type its password and save.
 4. The Atom joins that network, and the hotspot goes away. Your phone goes back to its normal Wi-Fi.
 
-The hotspot only runs during the first hour after the Atom is powered on. If you miss it, unplug the Atom for a few seconds and plug it back in.
+On a new Atom the hotspot runs during the first hour after power-on. If you miss it, unplug the Atom for a few seconds and plug it back in. Once the Atom has joined a network, the hotspot comes back whenever none of its networks can be reached, and from then on it asks for the admin password before you can change the Wi-Fi.
 
 ## Where to put it
 

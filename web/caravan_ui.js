@@ -1144,7 +1144,7 @@
     if (!find(/^wi-fi 1 name$/i, 'text')) return '';
     var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network on this list that it can find, ' +
       'and moves down the list if one drops out. The network it was set up with is always kept as the last choice. ' +
-      'If none can be reached, it starts a hotspot called "Caravan Atom Setup" so you can fix the list from your phone.</p>';
+      'If none can be reached, it starts a hotspot called "Caravan Atom Setup" so you can fix the list from your phone, after signing in with the admin password.</p>';
     for (var i = 1; i <= 3; i++) {
       var ne = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'), saved = ne && ne.state;
       var nv = edit['wn' + i] !== undefined ? edit['wn' + i] : (saved || '');

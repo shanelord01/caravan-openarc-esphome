@@ -80,8 +80,10 @@ api:
   reboot_timeout: 0s
 
 # Home Assistant can add the unit (and set its key) during the first hour after it starts.
-# After that, a unit with no key refuses Home Assistant and the setup hotspot closes: restart
-# the unit to open the window again.
+# After that, a unit with no key refuses Home Assistant and, if it has never joined a network,
+# the setup hotspot closes: restart the unit to open the window again. A unit that has joined a
+# network opens the hotspot whenever its networks are out of reach; caravan_auth then asks for
+# the admin password (once one is set) before anything there answers.
 provisioning:
   timeout: 1h
 

@@ -5,7 +5,7 @@
 - **Use http.** Type `http://`, not `https://`. Many browsers add `https://` by themselves. The Atom has no security certificate, so `https://` addresses fail straight away. Type the address in full: `http://caravan-atom.local`.
 - **Name doesn't open.** If `caravan-atom.local` fails, your phone may not support `.local` names. Some phones (mostly Android) don't support `.local` names. Find **caravan-atom** in your router's list of connected devices and use its number address, like `http://192.168.2.124`.
 - **Phone not on the caravan Wi-Fi.** Away from the van you need [remote access](remote-access.md).
-- **Atom not on Wi-Fi.** If it can't find a network it knows, it starts the **Caravan Atom Setup** hotspot (during the first hour after power-on). Join it and choose the Wi-Fi again. See [install](install.md#set-up-wi-fi-with-the-hotspot).
+- **Atom not on Wi-Fi.** If it can't find a network it knows, it starts the **Caravan Atom Setup** hotspot. Join it, sign in with the admin password if it asks, and choose the Wi-Fi again. See [install](install.md#set-up-wi-fi-with-the-hotspot).
 
 ## It says "Not connected" or switches don't work
 

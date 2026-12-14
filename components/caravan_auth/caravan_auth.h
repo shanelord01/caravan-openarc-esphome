@@ -3,12 +3,14 @@
 #include "esphome/core/preferences.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include <string>
+#include <mutex>
 
 namespace esphome::caravan_auth {
 
 static const uint8_t SESSIONS = 12;
 static const uint8_t CODES = 8;
 static const uint8_t NAME_LEN = 24;
+static const uint8_t TRY_SLOTS = 8;  // devices whose wrong passwords are counted separately
 
 // What a request may do. Each level includes the ones below it.
 enum Level : uint8_t {
@@ -63,6 +65,8 @@ class CaravanAuth : public AsyncWebHandler, public Component {
  protected:
   int session_of_(AsyncWebServerRequest *req) const;  // index, or -1
   Level level_of_(int s) const;
+  bool hotspot_() const;  // the Wi-Fi setup hotspot is up
+  bool host_ok_(AsyncWebServerRequest *req) const;
   Level needed_(AsyncWebServerRequest *req) const;
   bool admin_fresh_(int s) const;
   bool check_admin_pw_(AsyncWebServerRequest *req, int s, const char *field);
@@ -76,8 +80,16 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   void state_(AsyncWebServerRequest *req, int s);
   void login_(AsyncWebServerRequest *req);
   void login_page_(AsyncWebServerRequest *req);
+  struct Tries {
+    uint32_t ip;
+    uint8_t fails;
+    uint32_t lock_until;
+    uint32_t last;
+  };
+  Tries *tries_(AsyncWebServerRequest *req);
   bool locked_(AsyncWebServerRequest *req);
-  void failed_();
+  void failed_(AsyncWebServerRequest *req);
+  void passed_(AsyncWebServerRequest *req);
   bool same_origin_(AsyncWebServerRequest *req) const;
 
   web_server_base::WebServerBase *base_;
@@ -86,8 +98,10 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   ESPPreferenceObject pref_;
   uint16_t recovered_{0};             // bit per session signed in with a backup code
   uint32_t admin_seen_[SESSIONS]{};   // millis of each admin session's last admin sign-in or change
-  uint8_t fails_{0};
-  uint32_t lock_until_{0};
+  Tries tries_list_[TRY_SLOTS]{};
+  // Requests arrive on the web server's task, the button reset and flash writes run on the main
+  // loop: the store and the counters are only touched while holding this.
+  mutable std::mutex mu_;
 };
 
 }  // namespace esphome::caravan_auth

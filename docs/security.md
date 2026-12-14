@@ -16,7 +16,7 @@ Can someone hack into the van's REDARC system through this? This page explains w
 | Admin password | Needed for Wi-Fi, connection, pairing, switch setup, remote access, updates and passwords. Set during setup. |
 | Who can use this page | Anyone, View only or Nobody for people on the Wi-Fi who haven't signed in |
 | Access password | Optional, for family and friends: they can switch, not change settings |
-| Wrong passwords | After 5 wrong tries the unit waits 30 seconds, doubling up to 15 minutes |
+| Wrong passwords | After 5 wrong tries from one phone or computer, that device waits 30 seconds, doubling up to 15 minutes. Other devices can still sign in. |
 | Home Assistant key | Home Assistant connects with its own encryption key. A unit with no key only accepts one during the first hour after it starts. |
 | Updates | Come only from this project's releases on GitHub, over https, checked before installing. There is no way to upload firmware over the network. |
 | Tailscale | Encrypted from your phone to the van, and only devices signed into your Tailscale account can connect |
@@ -35,7 +35,7 @@ Passwords are stored on the unit as salted hashes, not as the password itself. A
 ## Things to know
 
 - **The page itself isn't encrypted.** On the van Wi-Fi, the page uses plain `http://`, because a small unit on a private network can't get a security certificate. Someone already on your van Wi-Fi could in theory see what the page sends, including a password as you type it. That's why the Wi-Fi password matters. Over Tailscale, everything is encrypted.
-- **The setup hotspot.** If the unit can't find a Wi-Fi network it knows, it opens the "Caravan Atom Setup" hotspot, with no password, during the first hour after it starts. It shows only the Wi-Fi setup page. Anyone nearby could use it to point the unit at another network, so if the unit loses Wi-Fi, check on it.
+- **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while the van's router is off, it opens the "Caravan Atom Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. Nobody on the hotspot can see or switch anything without signing in.
 - **The Tailscale key is stored on the unit.** Anyone who takes the unit could read it from the chip. Use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it goes missing.
 - **Someone with the unit in their hands** can reinstall it over USB. Physical security is the van's locks.
 
