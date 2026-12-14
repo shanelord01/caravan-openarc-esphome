@@ -6,9 +6,9 @@ tanks itself. A template only changes how they look on the page.
 
 The page reads this folder on GitHub live, so a template added here shows on every unit within a
 few minutes, without a new release. Each release also builds the templates into the page, so the
-list still works in a van with no internet. Owners pick one on the Templates page (Settings, Van
-template, Choose a template), which lists the templates that match their van first, then every
-brand with a search box. The setup shows the matching ones, with the rest a tap away.
+list still works in a van with no internet. Owners pick one at the top of the Switches page (Settings,
+Switches and template), which lists the templates that match their van first, with every brand
+and a search box a tap away. The setup shows the matching ones, with the rest a tap away.
 
 After a template is applied, the page asks "Working as intended?" with **Yes, keep it** and **Put
 it back**. Put it back restores the names, icons, hidden switches, All Lights and template name
