@@ -32,7 +32,7 @@ The Atom finds them by reading RedVision. It counts an output as a switch when R
 
 ## All Lights does nothing
 
-All Lights switches the lights your template lists. Choose a template in Settings, **Switches**, or choose **No template**, which picks the inside lights by their names.
+All Lights switches the lights your template lists. Choose a template in Settings, **Van template**, or choose **No template**, which picks the inside lights by their names. If a template doesn't work as it should, tap **Put it back** on the note it shows, or choose the one you had before.
 
 ## Forgot the admin password
 

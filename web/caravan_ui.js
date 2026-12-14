@@ -39,7 +39,7 @@
   var ents = {};          // "domain/name" -> {domain, name, state, value}
   var order = [];         // switch names in config order
   var opts = {};          // select name -> options
-  function viewFromHash() { if (location.hash === '#signin') return 'settings'; return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help', '#history': 'history' })[location.hash] || 'home'; }
+  function viewFromHash() { if (location.hash === '#signin') return 'settings'; return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help', '#history': 'history', '#templates': 'templates' })[location.hash] || 'home'; }
   var view = viewFromHash();
   var edit = {};          // input id -> text typed but not yet saved
   var cust = null;        // switch customising in progress: key -> {n, i, s}
@@ -189,10 +189,11 @@
 
   /* -------------------------------------------------------- van templates */
   // Templates that come with the page (filled in from templates/ by the release build), and the
-  // project's list online, which may be newer. A template only changes the page layout and the
-  // All Lights group: the unit finds the switches and tanks itself.
+  // project's list on GitHub, read live so a template added there shows without a new release.
+  // A template only changes the page layout and the All Lights group: the unit finds the switches
+  // and tanks itself.
   var BUILTIN = [];   // filled in from templates/ by the release build
-  var TEMPLATES_URL = 'https://shanelord01.github.io/caravan-redvision-esphome/templates/';
+  var TEMPLATES_URL = 'https://raw.githubusercontent.com/shanelord01/caravan-redvision-esphome/caravan/templates/';
   var tpls = null, tplsOnline = false, tplsLoading = false, tplMsg = '';
   function groupKeys() {
     var g = find(/^all lights group$/i, 'text');
@@ -205,13 +206,33 @@
   }
   function isObj(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
   function okTemplate(t) {
-    return isObj(t) && t.format === 1 && typeof t.name === 'string' && !!t.name &&
+    return isObj(t) && t.format === 1 && typeof t.name === 'string' && !!t.name.trim() && okName(t.name) &&
       (t.about === undefined || typeof t.about === 'string') &&
       (t.match === undefined || Array.isArray(t.match)) &&
       (t.outputs === undefined || isObj(t.outputs)) &&
-      (t.groups === undefined || isObj(t.groups) && (t.groups['All Lights'] === undefined || Array.isArray(t.groups['All Lights'])));
+      (t.groups === undefined || isObj(t.groups) && (t.groups['All Lights'] === undefined || Array.isArray(t.groups['All Lights']))) &&
+      (t.brand === undefined || typeof t.brand === 'string') && (t.version === undefined || typeof t.version === 'number');
   }
-  function tplOrder(a, b) { return (fits(b) ? 1 : 0) - (fits(a) ? 1 : 0) || a.name.localeCompare(b.name); }
+  // A name must come back unchanged from the "Name vN" kept on the unit: short, no ~ or |, not
+  // "None", and not ending in what looks like a version.
+  function okName(n) { return n === clean(n, 52) && !/^none$/i.test(n) && !/\sv\d+$/i.test(n); }
+  function brandOf(t) { return t.brand || t.name; }
+  function verOf(t) { return t.version > 0 ? Math.floor(t.version) : 1; }
+  // The "Van Template" text holds the name and version in use, like "Zone RV v2" ("None" for no template).
+  function curTpl() {
+    var s = String((find(/^van template$/i, 'text') || {}).state || ''), m = s.match(/^(.*) v(\d+)$/);
+    return m ? { name: m[1], v: +m[2] } : { name: s, v: 1 };
+  }
+  function tplLabel(t) {   // fits the unit's 64-byte text
+    var n = clean(t.name, 52), v = ' v' + verOf(t);
+    while (n && bytes(n + v) > 64) n = clean(n.slice(0, -1), 52);
+    return n + v;
+  }
+  function newerTpl() {   // the template in use, when the list has a newer version of it
+    var c = curTpl();
+    return (tpls || []).filter(function (t) { return t.name === c.name && verOf(t) > c.v; })[0] || null;
+  }
+  function tplOrder(a, b) { return (fits(b) ? 1 : 0) - (fits(a) ? 1 : 0) || a.name.localeCompare(b.name); }   // matches first, then by name
   function fits(t) {
     var have = vanKeys(), m = t.match || [];
     return m.length > 0 && m.every(function (k) { return have[k]; });
@@ -225,7 +246,7 @@
     fetch(TEMPLATES_URL + 'index.json', { cache: 'no-store' }).then(function (r) { return r.json(); })
       .then(function (ix) {
         return Promise.all((ix.templates || []).map(function (e) {
-          return fetch(TEMPLATES_URL + encodeURIComponent(e.file), { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return null; });
+          return fetch(TEMPLATES_URL + String(e.file).split('/').map(encodeURIComponent).join('/'), { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return null; });
         }));
       })
       .then(function (list) {
@@ -237,13 +258,18 @@
       .then(function () { tplsLoading = false; schedule(); });
   }
   // Page layout entries ("48.15~name~icon~shown~option") into the four "Page Layout" texts.
-  function writeLayout(parts) {
+  function packLayout(parts) {
     var slots = ['', '', '', ''], si = 0;
     for (var i = 0; i < parts.length; i++) {
       while (si < 4 && (slots[si] ? bytes(slots[si]) + 1 : 0) + bytes(parts[i]) > 250) si++;
-      if (si >= 4) return Promise.reject(new Error('full'));
+      if (si >= 4) return null;
       slots[si] += (slots[si] ? '|' : '') + parts[i];
     }
+    return slots;
+  }
+  function writeLayout(parts) {
+    var slots = packLayout(parts);
+    if (!slots) return Promise.reject(new Error('full'));
     var jobs = [];
     for (var j = 1; j <= 4; j++) {
       var t = find(new RegExp('^page layout ' + j + '$', 'i'), 'text');
@@ -255,14 +281,75 @@
     var t = find(rx, 'text');
     return t ? post('text', t.name, 'set', '?value=' + encodeURIComponent(v)) : Promise.resolve();
   }
-  function clean(v, max) { return String(v || '').replace(/[~|]/g, '').trim().slice(0, max); }
+  function clean(v, max) {   // never leaves half of an emoji, which the unit's URL encoding rejects
+    var s = String(v || '').replace(/[~|]/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '$1').trim().slice(0, max);
+    return /[\uD800-\uDBFF]$/.test(s) ? s.slice(0, -1) : s;
+  }
+  function keyList(keys) {   // output keys joined, up to the unit's 250 bytes, never cutting one in half
+    var out = '';
+    keys.forEach(function (k) { if (/^\d+\.\d+$/.test(k) && (out ? out.length + 1 : 0) + k.length <= 250) out += (out ? ' ' : '') + k; });
+    return out;
+  }
   // Asks first, naming what All Lights will switch: a template file comes from someone else.
   function confirmTemplate(t) {
     var lab = labels(), have = vanKeys();
     var g = ((t.groups || {})['All Lights'] || []).filter(function (k) { return have[k]; })
-      .map(function (k) { return lab[k] || k; });
-    if (confirm('Use the ' + t.name + ' template?\n\nIt replaces names and icons changed on this page.\n\n' +
-      (g.length ? 'All Lights will switch: ' + g.join(', ') + '.' : 'All Lights will switch nothing.'))) applyTemplate(t);
+      .map(function (k) { return lab[k] || k; });   // RedVision's own names: a template could call a fridge a light
+    var odd = g.filter(function (n) { return !/light|lamp|led|strip|spot|flood|awning|ceiling|reading/i.test(n); });
+    if (confirm('Use the ' + t.name + ' template?\n\nIt replaces names and icons changed on this page. You can put it back afterwards.\n\n' +
+      (g.length ? 'All Lights will switch: ' + g.join(', ') + '.' : 'All Lights will switch nothing.') +
+      (odd.length ? '\n\nCheck this: ' + odd.join(', ') + (odd.length > 1 ? ' do not look like lights.' : ' does not look like a light.') : ''))) applyTemplate(t);
+  }
+  // Everything a template changes, so it can be put back: the four page layout texts, All Lights
+  // and the template name. Kept on this device until the owner says it works, or puts it back.
+  var TPL_TEXTS = [/^page layout 1$/i, /^page layout 2$/i, /^page layout 3$/i, /^page layout 4$/i, /^all lights group$/i, /^van template$/i];
+  var tplUndo = null;
+  try { tplUndo = JSON.parse(localStorage.cvTplUndo || 'null'); } catch (e) {}
+  function setUndo(u) {
+    tplUndo = u;
+    try { if (u) localStorage.cvTplUndo = JSON.stringify(u); else delete localStorage.cvTplUndo; } catch (e) {}
+    schedule();
+  }
+  function unitId() { return txt(/display mac/i); }
+  // The note is offered only on the unit it was made on, and only while the unit still holds what
+  // was written: once anything changes it (another phone, Customise switches), putting back would
+  // undo that too, so the note goes.
+  function undoLive() {
+    if (!tplUndo || !find(/^van template$/i, 'text')) return false;
+    if ((tplUndo.unit || '') !== unitId()) return false;
+    if (tplUndo.failed || !tplUndo.wrote) return true;
+    var now = tplSnap();
+    return tplUndo.wrote.every(function (v, i) { return v === null || v === undefined || now[i] === null || now[i] === v; });
+  }
+  function tplSnap() { return TPL_TEXTS.map(function (rx) { var t = find(rx, 'text'); return t ? String(t.state || '') : null; }); }
+  function tplWrite(vals) {   // one at a time, stopping at the first that fails
+    var p = Promise.resolve();
+    TPL_TEXTS.forEach(function (rx, i) { if (vals[i] !== null && vals[i] !== undefined) p = p.then(function () { return setText(rx, vals[i]); }); });
+    return p;
+  }
+  // Writes a template's values. Any failure puts back what was there; on success the page asks
+  // whether it works, until the owner keeps it or puts it back.
+  function changeTemplate(label, vals, done) {
+    if (!find(/^page layout 1$/i, 'text') || !find(/^van template$/i, 'text')) { say('This firmware has no place to keep page settings. Update it first.'); return Promise.resolve(); }
+    var prev = undoLive() ? tplUndo.prev : tplSnap(), unit = unitId();
+    return tplWrite(vals).then(function () { cust = null; setUndo({ prev: prev, name: label, unit: unit, wrote: vals }); say(done); },
+      function () {
+        return tplWrite(prev).then(function () { cust = null; setUndo(null); say('That did not save, so the page was put back how it was.'); },
+          function () { setUndo({ prev: prev, name: label, unit: unit, failed: true }); say('That did not save. Tap Put it back to try again.'); });
+      });
+  }
+  function undoTemplate() {
+    if (!undoLive()) { setUndo(null); return; }
+    tplWrite(tplUndo.prev).then(function () { cust = null; setUndo(null); say('Put back how it was.'); },
+      function () { say('Could not put it back. Check the connection and try again.'); });
+  }
+  function undoNote() {
+    if (!undoLive()) return '';
+    return '<div class="note tchk">' + (tplUndo.failed ? '<b>The template did not save fully.</b> Tap Put it back, then try again.' :
+      '<b>Now using ' + esc(tplUndo.name === 'None' ? 'the names from RedVision' : 'the ' + tplUndo.name + ' template') + '. Working as intended?</b> ' +
+      'Check the names and icons, and that All Lights switches only lights.') +
+      '<div class="row">' + (tplUndo.failed ? '' : '<button class="b" data-act="tplkeep">Yes, keep it</button>') +
+      '<button class="b" data-act="tplundo">Put it back</button></div></div>';
   }
   function applyTemplate(t) {
     var parts = [], outs = t.outputs || {};
@@ -272,12 +359,10 @@
       var sh = o.hidden === true ? (o.option ? '' : 0) : o.hidden === false ? 1 : '';
       parts.push(k + '~' + clean(o.name, 24) + '~' + ic0 + '~' + sh + '~' + (o.option ? 'o' : ''));
     });
-    var g = ((t.groups || {})['All Lights'] || []).filter(function (k) { return /^\d+\.\d+$/.test(k); }).join(' ');
-    return writeLayout(parts)
-      .then(function () { return setText(/^all lights group$/i, g.slice(0, 250)); })
-      .then(function () { return setText(/^van template$/i, clean(t.name, 60)); })
-      .then(function () { cust = null; say('Using the ' + t.name + ' template.'); },
-        function () { say('Could not save the template. Check the connection to the unit.'); });
+    var g = keyList((t.groups || {})['All Lights'] || []);
+    var slots = packLayout(parts);
+    if (!slots) { say('That template is too big to fit.'); return Promise.resolve(); }
+    return changeTemplate(t.name, slots.concat([g, tplLabel(t)]), 'Using the ' + t.name + ' template.');
   }
   // No template: names from RedVision, and All Lights takes the inside lights it can recognise.
   function noTemplate() {
@@ -286,11 +371,7 @@
       var n = lab[k] || '';
       if (/light|lamp/i.test(n) && !/master|external|outside|spot|flood|awning|strip|tunnel|step/i.test(n)) g.push(k);
     });
-    return writeLayout([])
-      .then(function () { return setText(/^all lights group$/i, g.join(' ')); })
-      .then(function () { return setText(/^van template$/i, 'None'); })
-      .then(function () { cust = null; say('Using the names from RedVision.'); },
-        function () { say('Could not save. Check the connection to the unit.'); });
+    return changeTemplate('None', ['', '', '', '', keyList(g), 'None'], 'Using the names from RedVision.');
   }
   function exportTemplate() {
     var lay = layout(), lab = labels(), have = vanKeys(), outs = {}, names = {};
@@ -306,7 +387,7 @@
     });
     var title = (find(/^page title$/i, 'text') || {}).state || 'My caravan';
     var t = { format: 1, id: String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-caravan',
-      name: title, about: 'Brand, model and year of the van this came from.',
+      name: title, brand: 'Brand of the van', status: 'community', version: 1, about: 'Brand, model and year of the van this came from.',
       match: Object.keys(have).filter(function (k) { return !(lay[k] && lay[k].o); }).sort(),
       outputs: outs, groups: { 'All Lights': groupKeys() }, redvision: names };
     var a = document.createElement('a');
@@ -337,23 +418,93 @@
     r.readAsText(file);
   }
   // The template chooser, for the setup and the Switches page.
-  function tplBlock() {
-    if (!tpls) loadTemplates();
-    var cur = (find(/^van template$/i, 'text') || {}).state || '', list = (tpls || []).slice();
-    list.sort(tplOrder);
-    var h = '<p class="lab">Template' + (cur ? ': <b>' + esc(cur) + '</b>' : '') + '</p>' +
-      '<p class="mut">A template sets the names, icons, hidden options and All Lights for a brand or model of caravan. It replaces names and icons changed on this page.</p>';
-    list.forEach(function (t, i) {
-      h += '<button class="opt' + (cur === t.name ? ' sel' : '') + '" data-act="tpluse" data-n="' + esc(t.id || t.name) + '"><b>' + esc(t.name) +
-        (fits(t) ? ' (matches your van)' : '') + '</b><span>' + esc(t.about || '') + '</span></button>';
+  // Template list parts, shared by the Templates page and the setup.
+  var tplQ = '', tplOpenB = {}, wizTplAll = false;
+  function tplOpt(t, inFit) {   // inFit: listed under "Matches your van", so it needn't say so
+    var cur = curTpl().name, nw = newerTpl(), tags = [fits(t) && inFit !== true ? 'matches your van' : '', nw === t ? 'newer version' : ''].filter(Boolean);
+    return '<button class="opt' + (cur === t.name ? ' sel' : '') + '" data-act="tpluse" data-n="' + esc(t.id || t.name) + '" data-q="' +
+      esc((t.name + ' ' + brandOf(t) + ' ' + (t.about || '')).toLowerCase()) + '"><b>' + esc(t.name) + (tags.length ? ' (' + tags.join(', ') + ')' : '') +
+      '</b><span>' + esc(t.about || '') + (t.status === 'community' ? ' Shared by an owner.' : '') + '</span></button>';
+  }
+  function tplNoneOpt() {
+    return '<button class="opt' + (curTpl().name === 'None' ? ' sel' : '') + '" data-act="tplnone"><b>No template</b><span>Use the names from RedVision.</span></button>';
+  }
+  function tplHit(t, q) { return !q || (t.name + ' ' + brandOf(t) + ' ' + (t.about || '')).toLowerCase().indexOf(q) >= 0; }
+  // Search, then one row per brand that opens to show its templates. Typing filters the list in
+  // place (the page is not redrawn while a box has focus), and the same filter applies on redraw.
+  function tplBrowse(list) {
+    var q = tplQ.trim().toLowerCase(), brands = [], any = false;
+    list.forEach(function (t) { if (brands.indexOf(brandOf(t)) < 0) brands.push(brandOf(t)); });
+    brands.sort(function (a, b) { return a.localeCompare(b); });
+    var h = '<input id="tplq" type="search" autocomplete="off" placeholder="Search brand or model" value="' + esc(tplQ) + '">';
+    brands.forEach(function (b) {
+      var items = list.filter(function (t) { return brandOf(t) === b; }), hits = items.filter(function (t) { return tplHit(t, q); });
+      if (hits.length) any = true;
+      h += '<div class="tbg" data-b="' + esc(b) + '"' + (q && !hits.length ? ' hidden' : '') + '>' +
+        '<button class="tbh' + ((q ? hits.length : tplOpenB[b]) ? ' open' : '') + '" data-act="tplbrand" data-n="' + esc(b) + '"><b>' + esc(b) + '</b><span>' + items.length + (items.length === 1 ? ' template' : ' templates') + '</span></button>' +
+        '<div class="tbl"' + (q ? (hits.length ? '' : ' hidden') : (tplOpenB[b] ? '' : ' hidden')) + '>' +
+        items.map(function (t) { return tplOpt(t).replace('<button class="opt', tplHit(t, q) ? '<button class="opt' : '<button hidden class="opt'); }).join('') + '</div></div>';
     });
-    h += '<button class="opt' + (cur === 'None' ? ' sel' : '') + '" data-act="tplnone"><b>No template</b><span>Use the names from RedVision.</span></button>';
-    if (tplsLoading) h += '<p class="mut wait">Looking for more templates online...</p>';
+    h += '<p class="mut" id="tplnm"' + (q && !any ? '' : ' hidden') + '>No templates match. Ask for one in the project\'s Discussions.</p>';
+    if (tplsLoading) h += '<p class="mut wait">Looking for templates online...</p>';
     else if (!tplsOnline) h += '<p class="mut">The online list could not be reached, so only the templates that came with this version are shown.</p>';
-    h += '<div class="row"><button class="b" data-act="tplload">Load from a file</button>' +
-      '<button class="b" data-act="tplsave">Save as a file</button></div>' +
-      '<p class="mut">Save as a file writes your setup as a template, to share with owners of the same van or add to the project. It holds this page\'s title and your RedVision names, so check them before sharing.</p>';
     return h;
+  }
+  function filterTpl() {
+    var q = tplQ.trim().toLowerCase(), any = false;
+    [].forEach.call(document.querySelectorAll('.tbg'), function (g) {
+      var hit = false;
+      [].forEach.call(g.querySelectorAll('.opt'), function (o) { var m = !q || (o.getAttribute('data-q') || '').indexOf(q) >= 0; o.hidden = !m; if (m) hit = true; });
+      if (hit) any = true;
+      g.hidden = !!q && !hit;
+      g.querySelector('.tbl').hidden = q ? !hit : !tplOpenB[g.getAttribute('data-b')];
+      g.querySelector('.tbh').classList.toggle('open', !g.querySelector('.tbl').hidden);
+    });
+    var nm = document.getElementById('tplnm');
+    if (nm) nm.hidden = !q || any;
+  }
+  function tplFiles() {
+    return '<div class="row"><button class="b" data-act="tplload">Load from a file</button>' +
+      '<button class="b" data-act="tplsave">Save as a file</button></div>';
+  }
+  // The Templates page, from Settings.
+  function tplView() {
+    if (!tpls) loadTemplates();
+    var c = curTpl().name, nw = newerTpl(), list = (tpls || []).slice().sort(tplOrder), fit = list.filter(fits);
+    var h = '<header>' + back('settings') + '<div class="hd"><h1>Templates</h1></div></header><main class="two"><div class="scol">';
+    h += '<section class="glass card"><h3>' + ic('star', 20) + 'In use</h3>' + undoNote() +
+      '<p>' + (!c ? 'No template chosen yet.' : c === 'None' ? 'The names from RedVision, no template.' : '<b>' + esc(c) + '</b>') + '</p>' +
+      (nw ? '<p class="okt">A newer version of the ' + esc(nw.name) + ' template is available.</p><button class="b wide acc" data-act="tpluse" data-n="' + esc(nw.id || nw.name) + '">Use the newer version</button>' : '') +
+      '<p class="mut">A template sets the names, icons, hidden options and All Lights for a brand or model of caravan. It replaces names and icons changed on the Customise switches page, and you can put it back afterwards.</p></section>';
+    h += '<section class="glass card"><h3>' + ic('check', 20) + 'Matches your van</h3>' +
+      (fit.length ? fit.map(function (t) { return tplOpt(t, true); }).join('') : '<p class="mut">' + (tplsLoading ? 'Looking for templates online...' : 'None of the templates match this van yet. Look under its brand, or ask for one in the project\'s Discussions.') + '</p>') +
+      tplNoneOpt() + '</section>';
+    h += '</div><div class="scol">';
+    h += '<section class="glass card"><h3>' + ic('list', 20) + 'All templates</h3>' + tplBrowse(list) + '</section>';
+    h += '<section class="glass card"><h3>' + ic('bolt', 20) + 'Files</h3>' + tplFiles() +
+      '<p class="mut">Save as a file writes your setup as a template, to share with owners of the same van in the project\'s Discussions. It holds this page\'s title and your RedVision names, so check them before sharing. Load from a file applies a template someone sent you.</p></section>';
+    return h + '</div></main>';
+  }
+  // The short version for the setup: the templates that match, with the rest a tap away.
+  function tplWizard() {
+    if (!tpls) loadTemplates();
+    var list = (tpls || []).slice().sort(tplOrder), fit = list.filter(fits);
+    var h = undoNote() + '<p class="lab">' + (fit.length ? 'Pick your van\'s template' : 'No template matches your van yet') + '</p>' + fit.map(function (t) { return tplOpt(t, true); }).join('') + tplNoneOpt();
+    if (wizTplAll) h += '<p class="lab tbr">All templates</p>' + tplBrowse(list);
+    else if (list.length > fit.length) h += '<button class="b wide" data-act="tplall">See all templates (' + list.length + ')</button>';
+    else if (tplsLoading) h += '<p class="mut wait">Looking for templates online...</p>';
+    return h + '<div class="row"><button class="b" data-act="tplload">Load from a file</button></div>';
+  }
+
+  function tplCard() {
+    if (!tpls) loadTemplates();
+    var c = curTpl().name, nw = newerTpl();
+    return '<section class="glass card"><h3>' + ic('star', 20) + 'Van template</h3>' + undoNote() +
+      '<p class="mut">' + (!c ? 'No template chosen yet.' : c === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(c) + '</b> template.') +
+      ' A template names and arranges the switches for your brand or model of caravan. New ones shared by owners show up here.</p>' +
+      (nw ? '<p class="okt">A newer version of the ' + esc(nw.name) + ' template is available.</p>' +
+        '<button class="b wide acc" data-act="tpluse" data-n="' + esc(nw.id || nw.name) + '">Use the newer version</button>' : '') +
+      '<button class="b wide" data-act="view" data-n="templates">Choose a template</button></section>';
   }
 
   /* -------------------------------------------------------------- theming */
@@ -511,7 +662,7 @@
   function home() {
     var sw = allSwitches();
     // Two groups, stacked on a phone and side by side on a tablet or computer.
-    var h = header() + '<main class="home">' + capsules(sw) + '<div class="hcol l">' + battery();
+    var h = header() + '<main class="home">' + capsules(sw) + '<div class="hcol l">' + (isAdmin() ? undoNote() : '') + battery();
     if (live && !linkOk()) {
       var mode = find(/connection$/i, 'select');
       if (isOn(find(/^display busy$/i, 'binary_sensor')))
@@ -664,7 +815,7 @@
       var cnt = names ? names.split('; ').filter(function (x) { return !GENERIC.test(x.split('=')[1] || '') && !/input|ignition|master|voltage|current|solenoid/i.test(x); }).length : 0;
       h += '<div class="hero">' + ic('list', 40) + '</div><h3>Your switches</h3>' +
         '<p>The unit reads the names you see on the display, so your lights and pumps show up here with the same names.</p>' +
-        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplBlock() + '<p class="mut">You can rename, re-icon or hide any of them later in Settings, Switches.</p>' :
+        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplWizard() + '<p class="mut">You can rename, re-icon or hide any of them later in Settings, Switches, and change the template in Settings, Van template.</p>' :
           ok ? '<button class="b wide acc" data-act="readnames">Read names now</button><p class="mut">Takes about half a minute.</p>' :
             '<p class="mut">Waiting for the connection to the display...</p>');
     } else if (step === 4) {
@@ -846,6 +997,7 @@
     h += lookCard(true);
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches</h3><p class="mut">Rename switches and tanks, choose their icons, and hide the ones you never use.</p>' +
       '<button class="b wide" data-act="view" data-n="customise">Customise switches</button></section>';
+    h += tplCard();
 
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection</h3><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
     if (mode) {
@@ -960,7 +1112,8 @@
     h += '</div><div class="row"><button class="b" data-act="custreset">Reset all</button>' +
       '<button class="b" data-act="readnames">Read names from RedVision</button></div>' +
       '<p class="mut">Reading names pauses live readings for about half a minute.</p>' +
-      '<section class="glass card">' + tplBlock() + '</section>';
+      '<section class="glass card"><h3>' + ic('star', 20) + 'Van template</h3><p class="mut">' + (curTpl().name && curTpl().name !== 'None' ? 'Using the <b>' + esc(curTpl().name) + '</b> template.' : 'No template in use.') +
+      ' A template names and arranges these switches for your brand or model of caravan.</p><button class="b wide" data-act="view" data-n="templates">Choose a template</button></section>';
     if (pickFor && cust[pickFor]) {
       h += '<div class="scrim" data-act="pickclose"></div><div class="glass sheet"><p>Icon for ' + esc(cust[pickFor].n) + '</p><div class="icons">';
       PICK.forEach(function (n) {
@@ -980,7 +1133,7 @@
       var pos = !c.tank || custMoved === 'clear' ? '' : custMoved ? custTanks.indexOf(k) + 1 : lay[k] && lay[k].p || '';
       if (nm || icn || c.s !== dflt || opt || pos) parts.push(k + '~' + nm + '~' + icn + '~' + (c.s === dflt ? '' : c.s ? 1 : 0) + '~' + (opt ? 'o' : '') + (pos ? '~' + pos : ''));
     });
-    writeLayout(parts).then(function () { cust = null; say('Saved.'); view = 'settings'; location.hash = 'settings'; },
+    writeLayout(parts).then(function () { cust = null; setUndo(null); say('Saved.'); view = 'settings'; location.hash = 'settings'; },
       function (e) {
         say(e && e.message === 'full' ? 'Too many changes to save. Reset a few names and try again.' :
           e && e.message === 'none' ? 'This firmware has no place to keep page settings.' : 'Could not save. Check the connection to the unit.');
@@ -1059,8 +1212,8 @@
     var ae = document.activeElement;
     if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;   // do not yank an open control
     if (view === 'home' && !wizAuto && live && needsSetup()) { wizAuto = true; view = 'setup'; step = 0; }
-    if (!isAdmin() && /^(setup|logs|customise)$/.test(view) && auth && auth.set) view = 'settings';
-    var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'history' ? historyView() : view === 'customise' ? custView() : home()) +
+    if (!isAdmin() && /^(setup|logs|customise|templates)$/.test(view) && auth && auth.set) view = 'settings';
+    var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'history' ? historyView() : view === 'customise' ? custView() : view === 'templates' ? tplView() : home()) +
       (toast ? '<div class="toast">' + esc(toast) + '</div>' : '');
     root.className = 'v-' + view;
     if (html === root._last) return;
@@ -1190,6 +1343,10 @@
     }
     else if (a === 'tplnone') { if (confirm('Use the names from RedVision?\n\nThis clears names, icons and hidden switches changed on this page.')) noTemplate(); }
     else if (a === 'tplload') filePicker().click();
+    else if (a === 'tplkeep') { setUndo(null); say('Kept.'); }
+    else if (a === 'tplundo') undoTemplate();
+    else if (a === 'tplbrand') tplOpenB[n] = !tplOpenB[n];
+    else if (a === 'tplall') wizTplAll = true;
     else if (a === 'tplsave') exportTemplate();
     else if (a === 'custreset') { if (cust) Object.keys(cust).forEach(function (k) { var c = cust[k]; c.n = c.auto; c.i = c.ai || c.i; c.s = !(c.fixed || c.optional); });
       if (cust) { custTanks.sort(function (x, y) { var p = cust[x], q = cust[y];
@@ -1212,6 +1369,7 @@
   document.addEventListener('input', function (ev) {
     var t = ev.target, key = t.getAttribute('data-key');
     if (key && cust && cust[key]) { cust[key].n = t.value; return; }
+    if (t.id === 'tplq') { tplQ = t.value; filterTpl(); return; }
     if (/^w[np][123]$|^vpnkey$|^ttl$|^pw(c|n|n2|cd)$|^adm$|^ac[12]$|^kname$/.test(t.id)) { edit[t.id] = t.value; return; }
     if (t.id !== 'code') return;
     codeVal = t.value.replace(/\D/g, '').slice(0, 6);
@@ -1286,6 +1444,9 @@
     '.lvl i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,#5aa9e6,#2f7fc4);transition:height .6s}.tk.grey .lvl i{background:linear-gradient(180deg,#a7a39c,#77736c)}.tk.warn .lvl i{background:linear-gradient(180deg,#ef8d7f,var(--warn))}' +
     '.tk b{display:block;font-size:17px}.tk span{font-size:12px;color:var(--mut)}' +
     '.note{margin-top:14px;padding:12px 14px;border-radius:18px;background:var(--wbg);color:var(--warn);font-size:14px}' +
+    '.tchk{margin:0 0 14px}.tchk .row{margin-top:10px}.tbr{margin-top:16px}[hidden]{display:none!important}' +
+    '.tbh{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;padding:13px 14px;border-radius:16px;background:var(--field);border:1px solid var(--edge);color:inherit;font:inherit;text-align:left;cursor:pointer}' +
+    '.tbh span{opacity:.6;font-size:14px;margin-left:auto}.tbh:after{content:"\\203A";font-size:22px;line-height:1;opacity:.5;transition:transform .2s}.tbh.open:after{transform:rotate(90deg)}.tbl{padding-left:10px}#tplq{width:100%;margin:4px 0 6px}' +
     '.lnk{border:0;background:none;color:inherit;text-decoration:underline;padding:0}' +
     '.scrim{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:4}' +
     '.sheet{position:fixed;left:12px;right:12px;bottom:12px;max-width:596px;margin:0 auto;border-radius:28px;padding:20px;z-index:5;max-height:75vh;overflow:auto}' +

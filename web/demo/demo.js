@@ -328,7 +328,7 @@
       '<a href="../" style="color:#ffd9a0">Install</a>' +
       '<button type="button" style="font:inherit;color:#ffd9a0;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline">Reset</button>';
     b.querySelector('button').addEventListener('click', function () {
-      try { localStorage.removeItem(KEY); localStorage.removeItem('cvSetupSkipped'); } catch (e) {}
+      try { localStorage.removeItem(KEY); localStorage.removeItem('cvSetupSkipped'); localStorage.removeItem('cvTplUndo'); } catch (e) {}
       location.hash = ''; location.reload();
     });
     document.body.appendChild(b);

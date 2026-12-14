@@ -6,7 +6,7 @@
 # to GitHub Pages:
 #   https://<owner>.github.io/<repo>/                                 web installer
 #   https://<owner>.github.io/<repo>/atoms3-lite.json, atoms3r.json, freenove-s3.json   install and update manifests
-#   https://<owner>.github.io/<repo>/templates/index.json             van templates, for the page
+#   https://<owner>.github.io/<repo>/templates/index.json             van templates (the page reads the branch copy live)
 #   https://<owner>.github.io/<repo>/demo/                            the page with a sample caravan
 # Units check the manifest for their board every 12 hours. The images are also attached to a
 # GitHub release.
@@ -72,9 +72,10 @@ jobs:
       - name: Templates into the page
         # The page carries the templates of this release, so they work without internet.
         run: |
+          python3 .github/scripts/templates.py --check
           python3 - <<'PY'
           import glob, json
-          ts = [json.load(open(f)) for f in sorted(glob.glob("templates/*.json")) if not f.endswith("index.json")]
+          ts = [json.load(open(f)) for f in sorted(glob.glob("templates/*/*.json"))]
           p = "web/caravan_ui.js"
           s = open(p).read()
           old = "var BUILTIN = [];"

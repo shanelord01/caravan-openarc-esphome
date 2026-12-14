@@ -1,0 +1,23 @@
+# Checks the van templates whenever they change: each file is valid, sits in its brand folder, and
+# templates/index.json lists them all. The page reads templates/ on this branch live, so a template
+# that passes here shows on every unit within a few minutes of being merged.
+
+name: Van templates
+
+on:
+  push:
+    paths: ["templates/**", ".github/scripts/templates.py", "web/caravan_ui.js"]
+  pull_request:
+    paths: ["templates/**", ".github/scripts/templates.py", "web/caravan_ui.js"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check templates and index
+        run: python3 .github/scripts/templates.py --check

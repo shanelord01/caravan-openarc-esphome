@@ -1,0 +1,41 @@
+title: "Template: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share a van template for your brand or model, or ask for one. To make the file, sign in as admin on your unit's page, open Settings, Van template, Choose a template and tap **Save as a file**. [Step-by-step guide](https://github.com/shanelord01/caravan-redvision-esphome/discussions/2).
+  - type: input
+    id: brand
+    attributes:
+      label: Brand
+      placeholder: Zone RV
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Leave empty if it suits the whole range.
+      placeholder: Peregrine
+  - type: input
+    id: years
+    attributes:
+      label: Year or years built
+      placeholder: "2024"
+  - type: textarea
+    id: differences
+    attributes:
+      label: What differs between vans of this model
+      description: Options that only some vans have, like an extra light, a second pump or a different inverter.
+  - type: textarea
+    id: file
+    attributes:
+      label: Template file
+      description: Drag the .json file here, or paste its contents. Remove anything personal from the title and RedVision names first. Leave empty if you are asking for a template.
+  - type: checkboxes
+    id: tested
+    attributes:
+      label: Checked
+      options:
+        - label: I used this template on my van, and the switches and All Lights work as they should.

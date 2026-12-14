@@ -4,8 +4,28 @@ A template fills in the page for one brand or model of caravan: names, icons, wh
 hidden, and the outputs the "All Lights" switch turns on and off. The unit finds the switches and
 tanks itself. A template only changes how they look on the page.
 
-The setup on the page lists the templates in this folder, once a release has published them. An
-owner can also load a template from a file, and save their own setup as one to share.
+The page reads this folder on GitHub live, so a template added here shows on every unit within a
+few minutes, without a new release. Each release also builds the templates into the page, so the
+list still works in a van with no internet. Owners pick one on the Templates page (Settings, Van
+template, Choose a template), which lists the templates that match their van first, then every
+brand with a search box. The setup shows the matching ones, with the rest a tap away.
+
+After a template is applied, the page asks "Working as intended?" with **Yes, keep it** and **Put
+it back**. Put it back restores the names, icons, hidden switches, All Lights and template name
+from before. If a save fails partway, the page puts everything back by itself.
+
+## Folders
+
+One folder per brand, one file per template, named after its `id`:
+
+```
+templates/
+  index.json            built from the folders, never edited by hand
+  zone-rv/
+    zone-rv.json        suits the whole Zone RV range
+  jayco/
+    jayco-journey.json  (an example)
+```
 
 ## Format
 
@@ -14,6 +34,9 @@ owner can also load a template from a file, and save their own setup as one to s
   "format": 1,
   "id": "zone-rv",
   "name": "Zone RV",
+  "brand": "Zone RV",
+  "status": "project",
+  "version": 1,
   "about": "Which vans it is for, in a sentence or two.",
   "match": ["48.15", "50.17"],
   "outputs": {
@@ -29,18 +52,35 @@ owner can also load a template from a file, and save their own setup as one to s
 Each output is written as `node.channel`: the Rogue's address and the channel on it. Outputs are
 channels 12 to 21 and tank inputs 9 and 10. The page's "Save as a file" button writes them for you.
 
+- `id`: lower case words joined by dashes. The file is `<id>.json`.
+- `name`: what owners see in the list, like `Zone RV` or `Jayco Journey`.
+- `brand`: the brand heading it is listed under. The folder is the brand in lower case with dashes.
+- `status`: `project` for templates the project has checked on a van, `community` for ones shared
+  by an owner. The page marks community templates "Shared by an owner".
+- `version`: starts at 1. Raise it when a template changes, and units using it are told a newer
+  version is available.
 - `match`: outputs a van of this kind always has. The page suggests the template when the van has
   them all. Leave out options that only some vans have.
-- `outputs`: only what differs from what RedVision already says. `name` replaces the RedVision
-  name, `icon` is one of the page's icon names, `hidden` starts it hidden, and `option` marks it as
-  fitted to some vans only.
-- `groups`: only "All Lights" for now.
+- `outputs`: only what differs from what RedVision already says. `name` (up to 24 characters)
+  replaces the RedVision name, `icon` is one of the page's icon names, `hidden` starts it hidden,
+  and `option` marks it as fitted to some vans only.
+- `groups`: only "All Lights" for now. The page warns before applying a template whose All Lights
+  includes something that doesn't look like a light.
 
 Names in Home Assistant are not set by templates: Home Assistant shows "Rogue 1 Output 4" and so
 on until they are renamed there.
 
-## Adding your van
+## Adding a template from Discussions
 
-Set the page up the way you want it, then use Settings, Switches, "Save as a file". The file holds the page's title and every RedVision name, so check them for anything personal (like a family name) before sharing. Add the file
-here, add a line for it to `index.json`, and open a pull request. Check that `match` lists only
-outputs every van of that model has.
+Owners share templates in the [Templates](https://github.com/shanelord01/caravan-redvision-esphome/discussions/categories/templates)
+category, using its form. To add one:
+
+1. Save the file as `templates/<brand>/<id>.json`.
+2. Set `brand`, `status` (`community` until it has been checked on a van) and `version` 1.
+3. Remove the `redvision` names and anything personal in `name` or `about`.
+4. Check `match` lists only outputs every van of that model has.
+5. Run `python3 .github/scripts/templates.py` to rebuild `index.json`, and commit both.
+
+The "Van templates" check runs on every change here. It fails if a file is wrong or `index.json`
+is out of date, if `redvision` names are still in a file, or if two templates share a name. A
+name can be up to 52 characters, without `~` or `|`, and can't end in a version like "v2".

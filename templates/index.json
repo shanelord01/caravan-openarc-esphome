@@ -1,6 +1,13 @@
 {
-  "format": 1,
+  "format": 2,
   "templates": [
-    { "id": "zone-rv", "name": "Zone RV", "file": "zone-rv.json" }
+    {
+      "file": "zone-rv/zone-rv.json",
+      "id": "zone-rv",
+      "name": "Zone RV",
+      "brand": "Zone RV",
+      "status": "project",
+      "version": 1
+    }
   ]
 }
