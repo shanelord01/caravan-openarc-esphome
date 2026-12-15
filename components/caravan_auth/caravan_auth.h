@@ -58,6 +58,11 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
 
+ protected:
+  uint32_t httpd_low_{0};  // least free web server stack seen, bytes
+
+ public:
+
   /// Forget both passwords, the backup codes and every sign-in, kiosks included: the page is
   /// open until a new admin password is set. For a long press of the unit's button.
   void reset();

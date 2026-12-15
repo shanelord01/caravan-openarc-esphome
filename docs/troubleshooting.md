@@ -59,6 +59,10 @@ Turn on the **Crash report** on the same card to keep the details of a crash. Th
 
 To read the addresses yourself, download the `.elf` file for your board and version from the release, then run `addr2line -pfiaC -e caravan-<board>-<version>.elf` followed by the addresses on the report's "Use:" line. Use the `addr2line` from the ESP32-S3 toolchain that comes with ESP-IDF.
 
+## Remote access says "Paused"
+
+If the unit crashes 3 times in a row within a few minutes of Tailscale starting, it holds Tailscale back, so a crash that comes with it can't keep restarting the unit. Settings, **Remote access (Tailscale)**, then shows "Paused". It starts Tailscale again by itself once the unit has run 10 minutes without a crash. Tap **Reconnect** to start it sooner. Check **Diagnostics** for what crashed, and report it if it happens again.
+
 ## Update failed
 
 The unit keeps running its old version if an update doesn't finish. Check the van has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-openarc-esphome/). Choose **Install** (not erase) to keep your settings.

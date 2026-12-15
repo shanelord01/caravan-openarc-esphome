@@ -7,6 +7,8 @@
 #include <esp_http_server.h>
 #include <cstring>
 #include <lwip/sockets.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include "esphome/components/web_server_base/origin.h"
 #ifdef USE_CRASH_REPORT
 #include "esphome/components/crash_report/crash_report.h"
@@ -14,6 +16,17 @@
 #ifdef USE_CAPTIVE_PORTAL
 #include "esphome/components/captive_portal/captive_portal.h"
 #endif
+
+// The web server's task sends page traffic itself. Over the VPN that send runs the whole path on
+// its stack (lwIP core locking): TCP/IP, WireGuard encryption, UDP/IP and the Wi-Fi driver. ESPHome
+// gives the task 4512 bytes, which overflowed. httpd_start is wrapped at link time to give it more.
+static const size_t HTTPD_STACK = 8192;
+extern "C" esp_err_t __real_httpd_start(httpd_handle_t *handle, const httpd_config_t *config);
+extern "C" esp_err_t __wrap_httpd_start(httpd_handle_t *handle, const httpd_config_t *config) {
+  httpd_config_t c = *config;
+  if (c.stack_size < HTTPD_STACK) c.stack_size = HTTPD_STACK;
+  return __real_httpd_start(handle, &c);
+}
 
 namespace esphome::caravan_auth {
 
@@ -95,6 +108,16 @@ void CaravanAuth::setup() {
     this->save_();
   }
   this->base_->add_handler_without_auth(this);
+  // Log the web server task's least free stack each time it falls, to show the margin.
+  this->set_interval("httpd_stack", 60000, [this]() {
+    TaskHandle_t t = xTaskGetHandle("httpd");
+    if (t == nullptr) return;
+    uint32_t left = uxTaskGetStackHighWaterMark(t);  // bytes on ESP-IDF
+    if (this->httpd_low_ == 0 || left < this->httpd_low_) {
+      this->httpd_low_ = left;
+      ESP_LOGI(TAG, "Web server stack: %u of %u bytes never used", (unsigned) left, (unsigned) HTTPD_STACK);
+    }
+  });
 }
 
 void CaravanAuth::dump_config() {

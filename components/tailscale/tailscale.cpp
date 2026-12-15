@@ -36,7 +36,7 @@ static constexpr uint32_t GUARD_STARTED = 0x5653544Bu;
 static constexpr uint32_t GUARD_STABLE_MS = 10 * 60 * 1000;
 static constexpr uint32_t GUARD_MAX_CRASHES = 3;
 static const char *const GUARD_PAUSED_HINT =
-    "Paused: the unit crashed 3 times in a row soon after the VPN started. Press Reconnect to try again";
+    "Paused: the unit crashed 3 times in a row soon after the VPN started. It tries again after 10 minutes without a crash, or press Reconnect";
 
 namespace esphome {
 namespace tailscale {
@@ -112,7 +112,7 @@ void TailscaleComponent::setup() {
     if (crashes >= GUARD_MAX_CRASHES) {
       this->crash_paused_ = true;
       ESP_LOGW(TAG, "The unit crashed %u times in a row soon after the VPN started: not starting it "
-                    "until Reconnect is pressed or it is switched on again", (unsigned) crashes);
+                    "for 10 minutes, or until Reconnect is pressed", (unsigned) crashes);
     } else if (crashes > 0) {
       ESP_LOGW(TAG, "Restarted after a crash soon after the VPN started (%u in a row)", (unsigned) crashes);
     }
@@ -406,6 +406,13 @@ void TailscaleComponent::loop() {
       millis() - this->microlink_start_ms_ > GUARD_STABLE_MS) {
     s_guard_state = 0;
     s_guard_crashes = 0;
+  }
+  // After a pause, try again once the unit has run this long without crashing, so remote access
+  // comes back by itself. A crash that keeps coming back then costs one restart per try.
+  if (this->crash_paused_ && millis() > GUARD_STABLE_MS) {
+    ESP_LOGI(TAG, "No crash for 10 minutes: starting the VPN again after the crash pause");
+    this->crash_paused_ = false;
+    this->state_changed_ = true;
   }
 
   // Start microlink only after network is connected (and user hasn't disabled)

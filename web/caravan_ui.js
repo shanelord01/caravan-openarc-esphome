@@ -1396,6 +1396,7 @@
       (src ? '<p class="mut">Auth key: ' + esc(src) + '</p>' : '') +
       '<input id="vpnkey" type="password" autocomplete="off" placeholder="tskey-auth-..." value="' + esc(edit.vpnkey || '') + '">' +
       '<div class="row"><button class="b" data-act="vpnsave">Save key</button>' +
+      (!on && find(/vpn reconnect/i, 'button') ? '<button class="b" data-act="vpnreconnect">Reconnect</button>' : '') +
       (en ? '<button class="b" data-act="vpntoggle">' + (isOn(en) ? 'Turn off' : 'Turn on') + '</button>' : '') + '</div></section>';
   }
   function saveWifi() {
@@ -1465,6 +1466,7 @@
         return r && post('button', r.name, 'press');
       }).then(function () { say('Key saved. Connecting to Tailscale...'); });
     }
+    else if (a === 'vpnreconnect') { var r2 = find(/vpn reconnect/i, 'button'); if (r2) post('button', r2.name, 'press').then(function () { say('Connecting to Tailscale...'); }); }
     else if (a === 'vpntoggle') { var e2 = find(/^vpn enabled$/i, 'switch'); if (e2) post('switch', e2.name, 'toggle'); }
     else if (a === 'logpause') logPaused = !logPaused;
     else if (a === 'crashon') loadCrash('on', 'Crash report on.');
