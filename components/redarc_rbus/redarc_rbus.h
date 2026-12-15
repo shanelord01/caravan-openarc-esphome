@@ -21,6 +21,9 @@
 #ifdef USE_BUTTON
 #include "esphome/components/button/button.h"
 #endif
+#ifdef USE_NUMBER
+#include "esphome/components/number/number.h"
+#endif
 
 #include <esp_gap_ble_api.h>
 #include <esp_gattc_api.h>
@@ -97,6 +100,7 @@ class RawListener {
 };
 
 class RedarcRbusSwitch;
+class RedarcRbusBrightness;
 
 // Layout of a TVMS Rogue's IO channels (the same on every Rogue): 9-10 are the two sensor
 // inputs (tanks), 12-21 the ten outputs.
@@ -244,6 +248,13 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void add_slot_tank(sensor::Sensor *s, uint8_t rogue, uint8_t tank) {
     this->slot_tanks_.push_back({s, rogue, tank});
   }
+  // Brightness of a slot output, for lights on a Rogue that dims them. Hidden with its output.
+  void add_slot_brightness(RedarcRbusBrightness *b, uint8_t rogue, uint8_t output) {
+    this->slot_brightness_.push_back({b, rogue, output});
+  }
+  // The outputs marked dimmable on the page, as "48.17 49.12" (node.channel). Only those show a
+  // brightness. A change is saved and the unit restarts, so Home Assistant sees the new set.
+  void set_dimmable(const std::string &keys);
   // "Rogue 1 Output 6=48.17;..." for the page, from the saved layout ("" until one is saved).
   std::string channel_map() const;
   // Energy sensors of the slot outputs, for the load split (load_split.h).
@@ -280,6 +291,16 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
     uint8_t rogue;
     uint8_t tank;
   };
+  struct SlotBrightness {
+    RedarcRbusBrightness *b;
+    uint8_t rogue;
+    uint8_t output;
+  };
+  std::vector<SlotBrightness> slot_brightness_;
+  struct Dimmable {
+    char keys[256];
+  };
+  ESPPreferenceObject dimmable_pref_;
   bool has_slots_() const { return !this->slot_switches_.empty() || !this->slot_tanks_.empty(); }
   void setup_slots_();
   void save_layout_from_labels_();
@@ -517,6 +538,31 @@ class RedarcRbusSwitch : public switch_::Switch, public Component, public RawLis
   bool commanded_{false};
   uint32_t hold_until_{0};
 };
+
+#ifdef USE_NUMBER
+// Brightness of a dimmable output, 1-100 %. Sets SPN 346 for the IO channel, which the Rogue
+// applies at once (the display's press-and-hold ramps instead), and follows the level the Rogue
+// reports in PGN 130322. An output that is off reports 0: the last level is kept for when it
+// comes back on. A Rogue that cannot dim rejects the set, and the level falls back to the report.
+class RedarcRbusBrightness : public number::Number, public RawListener {
+ public:
+  void set_parent(RedarcRbus *parent) { this->parent_ = parent; }
+  void bind(uint8_t node, uint8_t channel) {
+    this->node_ = node;
+    this->channel_ = channel;
+  }
+  void on_raw(uint32_t raw) override;
+
+ protected:
+  void control(float value) override;
+
+  RedarcRbus *parent_{nullptr};
+  uint8_t node_{0};
+  uint8_t channel_{0};  // 0 = a slot not in use
+  uint8_t commanded_{0};
+  uint32_t hold_until_{0};
+};
+#endif
 
 #ifdef USE_SELECT
 // A select whose options map 1:1 to raw values of an R-Bus setting (option index = value).

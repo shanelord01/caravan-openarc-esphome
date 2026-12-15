@@ -5,7 +5,7 @@ The page has three kinds of access. You set them up in Settings, **Sign-in and a
 | Who | What they can do |
 |---|---|
 | Admin | Everything: Wi-Fi, connection, pairing, switches, remote access, updates, passwords and kiosks |
-| Family and friends | See the page, switch things, and change the colours and light or dark |
+| Family and friends | See the page, switch things, dim lights, and change the colours and light or dark |
 | Kiosk | A tablet that stays on in the van as a control panel: the same as family and friends, and always signed in |
 
 <p align="center"><img src="images/signin.png" width="260" alt="The sign-in page"></p>
@@ -21,7 +21,7 @@ You choose the admin password during setup. Settings other than the colours and 
 
 Choose on the **Who can use this page** card in Settings, **Sign-in and access**:
 
-- **Anyone:** anyone on the caravan Wi-Fi can see the page and switch things, without signing in. This is the setting after setup.
+- **Anyone:** anyone on the caravan Wi-Fi can see the page and switch and dim things, without signing in. This is the setting after setup.
 - **View only:** anyone on the caravan Wi-Fi can see the page, but not switch things.
 - **Nobody:** only kiosks and admins can open the page.
 

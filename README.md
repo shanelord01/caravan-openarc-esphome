@@ -26,6 +26,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Loads:** tap Loads in the battery card to see what's drawing power now, split between the switches that are on and the rest. The unit learns what each switch draws when it turns on or off, and gives Home Assistant the energy each one uses for its Energy dashboard. Hide it in Settings, **Your van**. See [how Loads works](docs/loads.md).
 - **Water:** each tank's level, with a warning when water is low or grey water is nearly full. Tanks show in name order with grey water last, and you can change the order.
 - **Switches:** lights, pumps, fridge, inverter, Starlink and more, with the names you set in RedVision. Rename them, change icons, or hide ones you never use.
+- **Dimming:** mark the lights that dim in Settings, **Switches**. Their icon switches them on and off, and the rest of the tile opens a brightness slider. Home Assistant gets a brightness for each one.
 - **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.
 - **Looks:** spring, summer, autumn and winter colours, in light or dark mode.
 - **Access:** an admin password for settings, with backup codes, an optional access password for family and friends, and kiosk mode for a tablet in the van.

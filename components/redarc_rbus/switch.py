@@ -1,6 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import sensor, switch
+from esphome.components import number, sensor, switch
+from esphome.const import UNIT_PERCENT
 
 from . import RedarcRbus, redarc_rbus_ns
 
@@ -17,10 +18,12 @@ CONF_SLOT = "slot"
 CONF_ROGUE = "rogue"
 CONF_OUTPUT = "output"
 CONF_ENERGY = "energy"
+CONF_BRIGHTNESS = "brightness"
 
 RedarcRbusSwitch = redarc_rbus_ns.class_(
     "RedarcRbusSwitch", switch.Switch, cg.Component
 )
+RedarcRbusBrightness = redarc_rbus_ns.class_("RedarcRbusBrightness", number.Number)
 
 
 def _hex_frame(value):
@@ -42,6 +45,8 @@ def _one_mode(config):
         raise cv.Invalid("use one of channel, slot or on_frame/off_frame")
     if CONF_ENERGY in config and CONF_SLOT not in config:
         raise cv.Invalid("energy is only for slot outputs")
+    if CONF_BRIGHTNESS in config and CONF_SLOT not in config:
+        raise cv.Invalid("brightness is only for slot outputs")
     if modes == 0 or (frames and not (CONF_ON_FRAME in config and CONF_OFF_FRAME in config)):
         raise cv.Invalid("set channel (recommended), slot, or both on_frame and off_frame")
     if CONF_SLOT in config and CONF_NODE_ADDRESS in config:
@@ -75,6 +80,12 @@ CONFIG_SCHEMA = cv.All(
                 device_class="energy",
                 state_class="total_increasing",
             ),
+            # Brightness, 1-100 %, for a light on a Rogue output that dims. Slot outputs only.
+            cv.Optional(CONF_BRIGHTNESS): number.number_schema(
+                RedarcRbusBrightness,
+                unit_of_measurement=UNIT_PERCENT,
+                icon="mdi:brightness-6",
+            ),
             cv.Optional(CONF_ON_FRAME): _hex_frame,
             cv.Optional(CONF_OFF_FRAME): _hex_frame,
         }
@@ -104,6 +115,10 @@ async def to_code(config):
         if CONF_ENERGY in config:
             sens = await sensor.new_sensor(config[CONF_ENERGY])
             cg.add(parent.add_output_energy(var, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1, sens))
+        if CONF_BRIGHTNESS in config:
+            bright = await number.new_number(config[CONF_BRIGHTNESS], min_value=1, max_value=100, step=1)
+            cg.add(bright.set_parent(parent))
+            cg.add(parent.add_slot_brightness(bright, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1))
     else:
         cg.add(var.set_on_frame(config[CONF_ON_FRAME]))
         cg.add(var.set_off_frame(config[CONF_OFF_FRAME]))

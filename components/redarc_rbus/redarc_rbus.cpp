@@ -958,6 +958,30 @@ void RedarcRbus::setup_slots_() {
     s.sw->set_channel(channel);
     this->add_listener(s.sw, PGN_DIGITAL_IO_STATUS, 0, 2, channel, 7, 1, node);
   }
+  this->dimmable_pref_ = global_preferences->make_preference<Dimmable>(fnv1_hash("redarc_dimmable"), true);
+#ifdef USE_NUMBER
+  Dimmable dim{};
+  if (!this->dimmable_pref_.load(&dim))
+    dim.keys[0] = 0;
+  dim.keys[sizeof(dim.keys) - 1] = 0;
+  const std::string dims = std::string(" ") + dim.keys + " ";
+  for (auto &b : this->slot_brightness_) {
+    bool used = this->layout_valid_ && b.rogue < L.count && (L.outputs[b.rogue] >> b.output) & 1;
+    if (used) {
+      char key[12];
+      snprintf(key, sizeof(key), " %u.%u ", L.rogue[b.rogue], SLOT_OUTPUT_FIRST + b.output);
+      used = dims.find(key) != std::string::npos;
+    }
+    if (!used) {
+      b.b->set_internal(true);
+      continue;
+    }
+    const uint8_t node = L.rogue[b.rogue], channel = SLOT_OUTPUT_FIRST + b.output;
+    b.b->bind(node, channel);
+    // PGN 130322: first IO channel, then one level byte (0-100) per channel, 7 per frame.
+    this->add_listener(b.b, 130322, 0, 8, channel, 7, 1, node);
+  }
+#endif
   for (auto &t : this->slot_tanks_) {
     const bool used = this->layout_valid_ && t.rogue < L.count && (L.tanks[t.rogue] >> t.tank) & 1;
     if (!used) {
@@ -1128,6 +1152,26 @@ void RedarcRbus::save_layout_from_labels_() {
   });
 }
 
+void RedarcRbus::set_dimmable(const std::string &keys) {
+  Dimmable cur{}, next{};
+  strncpy(next.keys, keys.c_str(), sizeof(next.keys) - 1);
+  this->dimmable_pref_ = global_preferences->make_preference<Dimmable>(fnv1_hash("redarc_dimmable"), true);
+  if (!this->dimmable_pref_.load(&cur))
+    cur.keys[0] = 0;
+  cur.keys[sizeof(cur.keys) - 1] = 0;
+  if (strcmp(cur.keys, next.keys) == 0)
+    return;
+  this->dimmable_pref_.save(&next);
+  global_preferences->sync();
+  ESP_LOGI(TAG, "Dimmable lights now \"%s\"; restarting so their brightness appears", next.keys);
+  this->set_timeout("dimmable_restart", 3000, []() {
+#ifdef USE_CRASH_REPORT
+    crash_report::note_restart("Dimmable lights changed");
+#endif
+    App.safe_reboot();
+  });
+}
+
 void RedarcRbus::save_slot_names_(const std::string &names) {
   SlotNames cur{}, next{};
   strncpy(next.text, names.c_str(), sizeof(next.text) - 1);
@@ -1249,6 +1293,31 @@ void RedarcRbusSwitch::dump_config() {
     ESP_LOGCONFIG(TAG, "  IO channel: %u", this->channel_);
   }
 }
+
+#ifdef USE_NUMBER
+void RedarcRbusBrightness::control(float value) {
+  if (this->parent_ == nullptr || this->channel_ == 0 || std::isnan(value))
+    return;
+  const uint8_t level = (uint8_t) std::max(1.0f, std::min(100.0f, std::round(value)));
+  // SPN 346 = output level; index = IO channel.
+  if (this->parent_->set_parameter(this->node_, 346, this->channel_, level)) {
+    this->commanded_ = level;
+    this->hold_until_ = millis() + COMMAND_HOLD_MS;
+    this->publish_state(level);
+  }
+}
+
+void RedarcRbusBrightness::on_raw(uint32_t raw) {
+  if (raw == 0 || raw > 100)
+    return;  // off: keep the last level
+  if (raw != this->commanded_ && (int32_t) (millis() - this->hold_until_) < 0)
+    return;  // still waiting for the Rogue to report the commanded level
+  this->hold_until_ = 0;
+  this->commanded_ = raw;
+  if (!this->has_state() || (uint32_t) this->state != raw)
+    this->publish_state(raw);
+}
+#endif
 
 #ifdef USE_SELECT
 void RedarcRbusSelect::control(size_t index) {
@@ -1507,7 +1576,7 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
     }
   }
 
-  // Diagnostic for dimmable outputs: PGN 130322 looks like a level per output (first channel,
+  // Levels of dimmable outputs: PGN 130322 carries a level per output (first channel,
   // then one byte each, 0x64 = 100), and 130324 follows the same layout. Logged per node and
   // first channel whenever it changes, to confirm what they carry while a light is dimmed.
   if (pgn == 130322 || pgn == 130324) {
@@ -1515,7 +1584,7 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
     auto it = this->level_seen_.find(key);
     if (it == this->level_seen_.end() || it->second != payload) {
       this->level_seen_[key] = payload;
-      ESP_LOGI(TAG, "PGN %u from node 0x%02x first ch %u: %u %u %u %u %u %u %u", (unsigned) pgn, hdr[3], pay[0],
+      ESP_LOGD(TAG, "PGN %u from node 0x%02x first ch %u: %u %u %u %u %u %u %u", (unsigned) pgn, hdr[3], pay[0],
                pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7]);
     }
   }

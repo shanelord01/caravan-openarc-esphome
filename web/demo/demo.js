@@ -115,12 +115,20 @@
   add('number', 'Check Every', saved.num['Check Every'] !== undefined ? saved.num['Check Every'] : 5, { uom: 'min' });
   var TEXTS = {
     'Display MAC': 'D4:CA:6E:00:00:01', 'Page Title': 'Demo caravan',
-    'Page Layout 1': '50.13~~~~o', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
+    'Page Layout 1': '50.13~~~~o|48.17~~~~~~d', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
     'Wi-Fi 1 Name': 'Van Wi-Fi', 'Wi-Fi 1 Password': '', 'Wi-Fi 2 Name': '', 'Wi-Fi 2 Password': '',
     'Wi-Fi 3 Name': '', 'Wi-Fi 3 Password': '',
-    'All Lights Group': '48.16 48.17 48.18 48.19', 'Van Template': 'Zone RV'
+    'All Lights Group': '48.16 48.17 48.18 48.19', 'Van Template': 'Zone RV', 'Dimmable Lights': '48.17'
   };
   Object.keys(TEXTS).forEach(function (n) { add('text', n, saved.txt[n] !== undefined ? saved.txt[n] : TEXTS[n]); });
+  // A brightness for each light marked dimmable, as the unit has after its restart.
+  function addDimmers() {
+    String(E['text/Dimmable Lights'].v || '').split(' ').forEach(function (k) {
+      var n = slotName(k) + ' Brightness';
+      if (k && keyOf(slotName(k)) && !E['number/' + n]) add('number', n, saved.num[n] !== undefined ? saved.num[n] : 100, { uom: '%' });
+    });
+  }
+  addDimmers();
   add('update', 'Firmware', 'NO UPDATE');
   // Tailscale, as on an AtomS3R or Freenove board: shown connected, with a made-up address.
   add('binary_sensor', 'VPN Connected', true);
@@ -241,6 +249,7 @@
   }
   function setSwitch(name, v) {
     if (name === 'All Lights') { setAllLights(v); return; }
+    if (v && E['number/' + name + ' Brightness']) set('number/' + name + ' Brightness', 100);   // switching on brings it back at 100%
     if (name === 'VPN Enabled') { set('switch/' + name, v); set('binary_sensor/VPN Connected', v); saved.sw[name] = v; persist(); return; }
     set('switch/' + name, v);
     saved.sw[name] = v; persist();
@@ -312,10 +321,15 @@
     if (dom === 'switch') setSwitch(name, act === 'toggle' ? !e.v : act === 'turn_on');
     else if (dom === 'button') press(name);
     else if (dom === 'select' && q.option !== undefined) { set(id, q.option); saved.sel[name] = q.option; persist(); }
-    else if (dom === 'number' && q.value !== undefined) { set(id, +q.value); saved.num[name] = +q.value; persist(); }
+    else if (dom === 'number' && q.value !== undefined) {
+      set(id, +q.value); saved.num[name] = +q.value; persist();
+      var lit = name.replace(/ Brightness$/, '');   // a level turns the light on at that level
+      if (lit !== name && E['switch/' + lit] && !E['switch/' + lit].v) { set('switch/' + lit, true); saved.sw[lit] = true; persist(); }
+    }
     else if (dom === 'text' && q.value !== undefined) {
       if (/password|auth key/i.test(name)) set(id, '');   // never kept, as on the unit
       else { set(id, q.value); saved.txt[name] = q.value; persist(); }
+      if (name === 'Dimmable Lights') addDimmers();
       if (name === 'All Lights Group') set('switch/All Lights', groupKeys().length > 0 && groupKeys().every(on));
     } else if (dom === 'update') log('I', 'update', 'Already on ' + VERSION);
     return reply({});
