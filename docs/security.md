@@ -35,7 +35,7 @@ Passwords are stored on the unit as salted hashes, not as the password itself. A
 ## Things to know
 
 - **The page itself isn't encrypted.** On the van Wi-Fi, the page uses plain `http://`, because a small unit on a private network can't get a security certificate. Someone already on your van Wi-Fi could in theory see what the page sends, including a password as you type it. That's why the Wi-Fi password matters. Over Tailscale, everything is encrypted.
-- **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while the van's router is off, it opens the "Caravan Atom Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. Nobody on the hotspot can see or switch anything without signing in.
+- **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while the van's router is off, it opens the "Openarc Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. Nobody on the hotspot can see or switch anything without signing in.
 - **The Tailscale key is stored on the unit.** Anyone who takes the unit could read it from the chip. Use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it goes missing.
 - **Someone with the unit in their hands** can reinstall it over USB. Physical security is the van's locks.
 

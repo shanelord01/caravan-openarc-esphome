@@ -2,23 +2,24 @@
 
 ## The page won't open
 
-- **Use http.** Type `http://`, not `https://`. Many browsers add `https://` by themselves. The Atom has no security certificate, so `https://` addresses fail straight away. Type the address in full: `http://caravan-atom.local`.
-- **Name doesn't open.** If `caravan-atom.local` fails, your phone may not support `.local` names. Some phones (mostly Android) don't support `.local` names. Find **caravan-atom** in your router's list of connected devices and use its number address, like `http://192.168.2.124`.
+- **Use http.** Type `http://`, not `https://`. Many browsers add `https://` by themselves. The unit has no security certificate, so `https://` addresses fail straight away. Type the address in full: `http://openarc.local`.
+- **Name doesn't open.** If `openarc.local` fails, your phone may not support `.local` names. Some phones (mostly Android) don't support `.local` names. Find **openarc** in your router's list of connected devices and use its number address, like `http://192.168.2.124`.
+- **Older software.** Units on older software use the name `caravan-atom.local` and the **Caravan Atom Setup** hotspot. After the update they use `openarc.local` and **Openarc Setup**. Update your bookmark or home screen icon.
 - **Phone not on the caravan Wi-Fi.** Away from the van you need [remote access](remote-access.md).
-- **Atom not on Wi-Fi.** If it can't find a network it knows, it starts the **Caravan Atom Setup** hotspot. Join it, sign in with the admin password if it asks, and choose the Wi-Fi again. See [install](install.md#set-up-wi-fi-with-the-hotspot).
+- **Not on Wi-Fi.** If it can't find a network it knows, it starts the **Openarc Setup** hotspot. Join it, sign in with the admin password if it asks, and choose the Wi-Fi again. See [install](install.md#set-up-wi-fi-with-the-hotspot).
 
 ## It says "Not connected" or switches don't work
 
-The Atom talks to the RedVision display over Bluetooth, and the display can only talk to one device at a time.
+The unit talks to the RedVision display over Bluetooth, and the display can only talk to one device at a time.
 
-- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, Connection), the Atom steps aside while the app is in use and comes back after.
+- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, Connection), the unit steps aside while the app is in use and comes back after.
 - **Tap Connect now** on the home page to connect straight away.
-- **Too far away.** Move the Atom closer to the display, with less metal in between. In Home Assistant, **BLE Signal** shows the strength: around -70 dBm or better is good.
+- **Too far away.** Move the unit closer to the display, with less metal in between. In Home Assistant, **BLE Signal** shows the strength: around -70 dBm or better is good.
 - **Needs pairing again.** If the page asks for pairing, open Settings and follow the pairing steps there, or use **Run setup again**.
 
 ## A switch does nothing
 
-Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The Atom can't override that, so it leaves them out.
+Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The unit can't override that, so it leaves them out.
 
 Some switches are only fitted to some vans, like the fresh water pump. They are marked **Option** and hidden by default. Show them in Settings, Switches if your van has one.
 
@@ -28,7 +29,7 @@ Names come from your RedVision setup, or from the template you chose. Rename any
 
 ## A switch or tank is missing
 
-The Atom finds them by reading RedVision. It counts an output as a switch when RedVision gives it a name of its own, so an output still called something like "Dimmable Output 7" is left out. Give it a name in RedVision, then tap **Read names from RedVision** in Settings, **Switches**. The Atom saves what it finds and restarts, and the switch appears a minute later.
+The unit finds them by reading RedVision. It counts an output as a switch when RedVision gives it a name of its own, so an output still called something like "Dimmable Output 7" is left out. Give it a name in RedVision, then tap **Read names from RedVision** in Settings, **Switches**. The unit saves what it finds and restarts, and the switch appears a minute later.
 
 ## All Lights does nothing
 
@@ -40,11 +41,17 @@ See [Access, passwords and kiosks](sign-in.md).
 
 ## Home Assistant can't connect
 
-An Atom that hasn't been added to Home Assistant accepts it only during the first hour after it starts. Unplug the Atom for a few seconds, plug it back in, and add it again. See [Home Assistant](home-assistant.md).
+A unit that hasn't been added to Home Assistant accepts it only during the first hour after it starts. Unplug the unit for a few seconds, plug it back in, and add it again. See [Home Assistant](home-assistant.md).
+
+## The unit keeps restarting
+
+Turn on the **Crash report** in Settings, under This unit. The next time the unit crashes, it keeps a note of where in the software it stopped, even after a power cut, and shows it on that card. Tap **Copy** and paste it into a new issue on the project's GitHub page, with the board and version you run. **Clear** removes it once it has been sent. The report is off until you turn it on.
+
+To read the addresses yourself, download the `.elf` file for your board and version from the release, then run `addr2line -pfiaC -e caravan-<board>-<version>.elf` followed by the addresses on the report's "Use:" line. Use the `addr2line` from the ESP32-S3 toolchain that comes with ESP-IDF.
 
 ## Update failed
 
-The Atom keeps running its old version if an update doesn't finish. Check the van has internet, then try again from Settings, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-redvision-esphome/). Choose **Install** (not erase) to keep your settings.
+The unit keeps running its old version if an update doesn't finish. Check the van has internet, then try again from Settings, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-redvision-esphome/). Choose **Install** (not erase) to keep your settings.
 
 ## Start again from scratch
 

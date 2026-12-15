@@ -1,4 +1,4 @@
-# Caravan firmware for the M5Stack AtomS3R (ESP32-S3-PICO-1-N8R8: 8 MB flash, 8 MB PSRAM).
+# Openarc firmware for the M5Stack AtomS3R (ESP32-S3-PICO-1-N8R8: 8 MB flash, 8 MB PSRAM).
 # Adds on-device Tailscale (caravan-tailscale.yaml): the unit joins your tailnet itself.
 #
 # Built by .github/workflows/caravan.yml. Everything except the board is in caravan-common.yaml
@@ -6,12 +6,13 @@
 # Build locally: esphome -s components_source ../components compile firmware/caravan-atoms3r.yaml
 
 substitutions:
-  name: caravan-atom
+  name: openarc
   friendly_name: Caravan
   version: dev
   ref: caravan
   components_source: github://shanelord01/caravan-redvision-esphome@${ref}
   manifest_url: https://shanelord01.github.io/caravan-redvision-esphome/atoms3r.json
+  release_board: atoms3r
   button_pin: GPIO41
 
 packages:

@@ -50,6 +50,7 @@
   var ask = null;         // switch name waiting for "turn off?" confirmation
   var codeVal = '', toast = '', toastT = 0, pend = 0, root, live = false;
   var auth = null;        // sign-in state from /auth/state
+  var crash = null;       // the crash report (admin only): null not loaded, false not in this firmware
   var codes = null;       // backup codes just made, shown once
   var step = 0;           // setup wizard step
   var wizAuto = false;    // wizard already opened by itself this visit
@@ -669,7 +670,12 @@
   function isAdmin() { return level() >= 3; }
   function loadAuth() {
     return fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); })
-      .then(function (j) { auth = j; schedule(); }).catch(function () {});
+      .then(function (j) { auth = j; schedule(); if (j.admin) loadCrash(); }).catch(function () {});
+  }
+  // The crash report in Settings: read it, or turn it on or off, or clear it (act).
+  function loadCrash(act, done) {
+    return authPost('/auth/crash', act ? 'do=' + act : 'x=1').then(function (j) { crash = j; schedule(); if (done) say(done); },
+      function (e) { if (act) say(e.message); else crash = false; });
   }
   function authPost(path, body) {
     return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body || 'x=1', credentials: 'same-origin' })
@@ -1021,10 +1027,26 @@
     if (net) h += cat('Network and remote access') + net;
     h += cat('This unit');
     if (!(updInfo().ready || updInfo().busy)) h += updateCard();
+    h += crashCard();
     h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
     h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
     h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
     return h + '</div></main>';
+  }
+  function crashCard() {
+    if (!crash) return '';
+    var h = '<section class="glass card"><h3>' + ic('text', 20) + 'Crash report</h3>';
+    if (!crash.on) return h + '<p class="mut">Off. When it is on, the unit keeps a note of its last crash, even after a power cut, ' +
+      'so you can send it in to help find the fault.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
+    if (crash.text) {
+      h += '<p class="warnt">The unit crashed' + (crash.when ? ' around ' + esc(new Date(crash.when * 1000).toLocaleString()) : '') + '.</p>' +
+        '<pre class="crash">' + esc(crash.text) + '</pre>' +
+        '<div class="row"><button class="b" data-act="crashcopy">Copy</button><button class="b" data-act="crashclear">Clear</button></div>' +
+        '<p class="mut">Paste it into a new issue on the project\'s GitHub page, with the version you were running.</p>';
+    } else {
+      h += '<p class="mut">On. No crash since it was turned on or cleared.</p>';
+    }
+    return h + '<button class="b wide" data-act="crashoff">Turn off</button></section>';
   }
   // A heading over a group of like settings.
   function cat(t) { return '<h2 class="cat">' + t + '</h2>'; }
@@ -1152,7 +1174,7 @@
     if (!find(/^wi-fi 1 name$/i, 'text')) return '';
     var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network on this list that it can find, ' +
       'and moves down the list if one drops out. The network it was set up with is always kept as the last choice. ' +
-      'If none can be reached, it starts a hotspot called "Caravan Atom Setup" so you can fix the list from your phone, after signing in with the admin password.</p>';
+      'If none can be reached, it starts a hotspot called "Openarc Setup" so you can fix the list from your phone, after signing in with the admin password.</p>';
     for (var i = 1; i <= 3; i++) {
       var ne = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'), saved = ne && ne.state;
       var nv = edit['wn' + i] !== undefined ? edit['wn' + i] : (saved || '');
@@ -1248,6 +1270,13 @@
     }
     else if (a === 'vpntoggle') { var e2 = find(/^vpn enabled$/i, 'switch'); if (e2) post('switch', e2.name, 'toggle'); }
     else if (a === 'logpause') logPaused = !logPaused;
+    else if (a === 'crashon') loadCrash('on', 'Crash report on.');
+    else if (a === 'crashoff') loadCrash('off', 'Crash report off.');
+    else if (a === 'crashclear') loadCrash('clear', 'Crash report cleared.');
+    else if (a === 'crashcopy') {
+      (navigator.clipboard && crash && crash.text ? navigator.clipboard.writeText(crash.text) : Promise.reject()).then(function () { say('Crash report copied.'); },
+        function () { say('Copy is blocked on this connection. Select the text and copy it instead.'); });
+    }
     else if (a === 'logcopy') {
       var t = logs.join('\n');
       (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { say('Logs copied.'); },
@@ -1485,6 +1514,7 @@
     '.ci input{margin:0;flex:1;min-width:0}.ci.off input,.ci.off .bub{opacity:.45}.pk{cursor:pointer;color:var(--acc)}' +
     '.icons{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;justify-items:center}.icons .bub{width:46px;height:46px;cursor:pointer}.icons .bub.sel{background:var(--acc);color:#fff}' +
     'main.logs{font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;border-radius:18px;padding:10px;overflow-x:auto}' +
+    'pre.crash{font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;background:var(--edge);border-radius:10px;padding:8px;margin:8px 0;user-select:text}' +
     '.ll{white-space:pre-wrap;word-break:break-word;border-bottom:1px solid var(--edge);padding:2px 0}.ll.E{color:var(--warn)}.ll.W{color:#c98a1b}.ll.D,.ll.V{color:var(--mut)}' +
     '.dots{display:flex;gap:6px;justify-content:center;margin:4px 0 14px}.dots i{width:8px;height:8px;border-radius:4px;background:var(--edge);transition:all .3s}.dots i.cur{width:26px;background:var(--acc)}.dots i.done{background:var(--acc);opacity:.5}' +
     '.wiz{padding:22px}.wiz h3{font-size:22px;justify-content:center;margin:6px 0 10px}.wiz p,.wiz ol{font-size:15px}.wiz ol li{margin:6px 0}' +

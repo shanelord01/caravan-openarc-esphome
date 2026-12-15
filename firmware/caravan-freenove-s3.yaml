@@ -1,4 +1,4 @@
-# Caravan firmware for the Freenove ESP32-S3-WROOM board (ESP32-S3-WROOM-1-N8R8: 8 MB flash,
+# Openarc firmware for the Freenove ESP32-S3-WROOM board (ESP32-S3-WROOM-1-N8R8: 8 MB flash,
 # 8 MB PSRAM). Adds on-device Tailscale (caravan-tailscale.yaml): the unit joins your tailnet itself.
 # USB goes through the board's CH343 serial chip, so logs use UART0. The BOOT button is the unit button.
 #
@@ -7,12 +7,13 @@
 # Build locally: esphome -s components_source ../components compile firmware/caravan-freenove-s3.yaml
 
 substitutions:
-  name: caravan-atom
+  name: openarc
   friendly_name: Caravan
   version: dev
   ref: caravan
   components_source: github://shanelord01/caravan-redvision-esphome@${ref}
   manifest_url: https://shanelord01.github.io/caravan-redvision-esphome/freenove-s3.json
+  release_board: freenove-s3
   button_pin: GPIO0
 
 packages:

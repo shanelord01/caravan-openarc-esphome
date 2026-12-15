@@ -1,10 +1,12 @@
-# Caravan RedVision
+# Openarc
+
+**Remote Access for Redarc**
 
 See your caravan's battery and water tanks on your phone, tablet or computer, and switch the lights and pumps from anywhere in the van. It also works with Home Assistant, and with Tailscale if you want to check the van from home.
 
-It runs on a small M5Stack Atom that plugs into USB power near your REDARC RedVision display and talks to it over Bluetooth. Nothing is wired into the caravan, and nothing on the REDARC system is changed.
+It runs on a small ESP32-S3 board (an M5Stack Atom or a Freenove board) that plugs into USB power near your REDARC RedVision display and talks to it over Bluetooth. On your Wi-Fi the unit is called `openarc`, so its page is at `http://openarc.local`. Nothing is wired into the caravan, and nothing on the REDARC system is changed.
 
-Works with caravans that have a REDARC RedVision display and Manager with TVMS Rogues. The Atom reads your switches and tanks from RedVision itself, so it isn't tied to one brand. A [template](templates) for your brand or model fills in names, icons and the All Lights switch. Zone RV has one so far, and you can save your own setup as a template to share.
+Works with caravans that have a REDARC RedVision display and Manager with TVMS Rogues. The unit reads your switches and tanks from RedVision itself, so it isn't tied to one brand. A [template](templates) for your brand or model fills in names, icons and the All Lights switch. Zone RV has one so far, and you can save your own setup as a template to share.
 
 **[Try the demo](https://shanelord01.github.io/caravan-redvision-esphome/demo/)**: the full page with a sample caravan, running in your browser. Switch lights and pumps, change colours, apply a template or run the setup. Nothing is connected to a real van, and changes stay in your browser.
 
@@ -28,19 +30,21 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Access:** an admin password for settings, with backup codes, an optional access password for family and friends, and kiosk mode for a tablet in the van.
 - **Updates:** the page tells you when a new version is out, and installs it with one tap.
 - **Home Assistant:** everything shows up in Home Assistant automatically.
+- **Remote access:** with Tailscale on your caravan router, or on the unit itself (AtomS3R or Freenove board).
+- **Crash report:** turn it on in Settings, and if the unit ever crashes it keeps a note of where, even after a power cut, to send in a GitHub issue.
 
 ## What you need
 
 | | |
 |---|---|
 | **A small ESP32-S3 board** | An M5Stack AtomS3 Lite (cheapest) or AtomS3R, or a Freenove ESP32-S3-WROOM (N8R8). The AtomS3R and the Freenove board have extra memory, so they can run Tailscale by themselves. See [which board to buy](docs/install.md#which-board-to-buy). |
-| **A USB-C cable and power** | A USB socket in the van near the RedVision display. The Atom uses very little power. |
+| **A USB-C cable and power** | A USB socket in the van near the RedVision display. The unit uses very little power. |
 | **A computer with Chrome or Edge** | Only for the first install. After that, updates come over Wi-Fi. |
 | **Wi-Fi in the van** | Your caravan's router or a phone hotspot. |
 
 ## Get started
 
-1. **[Install](docs/install.md)** the software onto the Atom from your web browser, and connect it to your Wi-Fi.
+1. **[Install](docs/install.md)** the software onto the unit from your web browser, and connect it to your Wi-Fi.
 2. **[Set it up](docs/install.md#set-it-up):** open the page, find your display, pair, and choose an admin password. A step-by-step setup walks you through it.
 3. **[Put it on your home screen](docs/home-screen.md)** so it opens like an app.
 
@@ -56,7 +60,7 @@ If something isn't working, see [Troubleshooting](docs/troubleshooting.md) and [
 
 ## Updates
 
-The Atom checks for a new version twice a day. When there is one, the home page shows **Update ready**. Open Settings and tap **Install update**. It takes a minute or two, and your settings stay as they are.
+The unit checks for a new version twice a day. When there is one, the home page shows **Update ready**. Open Settings and tap **Install update**. It takes a minute or two, and your settings stay as they are.
 
 Versions are numbered like `1.00.00`: the last two digits go up for fixes, the middle two for new features.
 
@@ -64,10 +68,10 @@ Versions are numbered like `1.00.00`: the last two digits go up for fixes, the m
 
 - Firmware: [`firmware/`](firmware) (shared config in `caravan-common.yaml`, switches and tanks in `caravan-switches.yaml`, one file per board).
 - Van templates: [`templates/`](templates), with the format and how to add a van.
-- Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in, access levels, backup codes and kiosks).
+- Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in, access levels, backup codes and kiosks), [`components/tailscale`](components/tailscale) (Tailscale on the unit), [`components/crash_report`](components/crash_report) (keeps the last crash in flash).
 - Page: [`web/caravan_ui.js`](web/caravan_ui.js), served by ESPHome's web server.
 - Demo: [`web/demo/demo.js`](web/demo/demo.js) stands in for the unit, so the page runs in a browser with a sample caravan. Each release publishes it at `/demo/` with that release's page.
-- Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds every board, publishes the web installer and update files to GitHub Pages, and makes a GitHub release.
+- Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds every board, publishes the web installer and update files to GitHub Pages, and makes a GitHub release with each board's `.elf` file for decoding a crash report.
 - The protocol notes and original component documentation are in [docs/upstream-readme.md](docs/upstream-readme.md).
 
 Build locally:

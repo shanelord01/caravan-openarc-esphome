@@ -1,11 +1,11 @@
 # Add it to Home Assistant
 
-Home Assistant finds the Atom by itself when both are on the same network.
+Home Assistant finds the unit by itself when both are on the same network.
 
-1. Plug the Atom in (or restart it). Add it to Home Assistant within an hour of it starting: after an hour, an Atom without a Home Assistant key refuses new connections until it is restarted.
+1. Plug the unit in (or restart it). Add it to Home Assistant within an hour of it starting: after an hour, a unit without a Home Assistant key refuses new connections until it is restarted.
 2. In Home Assistant, open **Settings**, **Devices & services**. A **Caravan** (ESPHome) device appears under **Discovered**. Click **Add**.
-3. If it doesn't appear, click **Add integration**, choose **ESPHome**, and type `caravan-atom.local` (or the Atom's address).
-4. Home Assistant sets its own key on the Atom. From then on, only that Home Assistant can connect.
+3. If it doesn't appear, click **Add integration**, choose **ESPHome**, and type `openarc.local` (or the unit's address).
+4. Home Assistant sets its own key on the unit. From then on, only that Home Assistant can connect.
 
 ## What you get
 
@@ -24,9 +24,9 @@ Home Assistant finds the Atom by itself when both are on the same network.
 | Firmware | Software updates (Home Assistant shows them in Settings too) |
 | Display Connection, Pair Now, Check Now and others | Settings, under the device's Configuration section |
 
-Switches and tanks are named by where they are wired: **Rogue 2 Output 6** is output 6 on the second TVMS Rogue. Only the ones your van uses appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The Atom's page shows which is which: in Settings, **Switches**, each switch has a tag like **R2 out 6**, meaning **Rogue 2 Output 6** in Home Assistant.
+Switches and tanks are named by where they are wired: **Rogue 2 Output 6** is output 6 on the second TVMS Rogue. Only the ones your van uses appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Switches**, each switch has a tag like **R2 out 6**, meaning **Rogue 2 Output 6** in Home Assistant.
 
-Other entity names match the Atom's own settings, not the names you gave switches on the page.
+Other entity names match the unit's own settings, not the names you gave switches on the page.
 
 **Switch Names**, **Channel Map** and **Fixed Channels** are turned off in Home Assistant, as they are long text for the page's own use.
 
@@ -50,7 +50,7 @@ Entity names start with your device's name, so check them in **Settings**, **Ent
 
 ## History from the RedVision display
 
-The RedVision display keeps its own history, and the Atom reads it every 15 minutes: the charge for each of the last 24 hours, the lowest and highest charge for each of the last 30 days, and solar for each day and hour. The Atom's page shows it on the **History** page (tap the battery).
+The RedVision display keeps its own history, and the unit reads it every 15 minutes: the charge for each of the last 24 hours, the lowest and highest charge for each of the last 30 days, and solar for each day and hour. The unit's page shows it on the **History** page (tap the battery).
 
 In Home Assistant the five logs are text, newest first, such as `10,1232,557,...`. The first entry of **Solar Daily Log** is today. The two daily battery logs start with yesterday, and the hourly logs with this hour. Home Assistant's own charts only cover times it was connected, while these logs also cover times it wasn't, so a chart drawn from the logs shows the full month straight away.
 
@@ -115,6 +115,6 @@ For solar by the hour, use `sensor.caravan_solar_hourly_log` with `graph_span: 2
 
 ## Home Assistant away from the van
 
-If Home Assistant runs at home and the Atom is in the van, Home Assistant needs a network path to the van. See [remote access](remote-access.md): with Tailscale on the caravan router, install the Tailscale add-on in Home Assistant and turn on **Accept routes**, then add the Atom by its address, like `192.168.2.124`.
+If Home Assistant runs at home and the unit is in the van, Home Assistant needs a network path to the van. See [remote access](remote-access.md): with Tailscale on the caravan router, install the Tailscale add-on in Home Assistant and turn on **Accept routes**, then add the unit by its address, like `192.168.2.124`.
 
-Home Assistant keeps trying to reconnect while the van is out of reach, and catches up when it comes back. Its own history has a gap for that time, but the display's history logs above cover it. The Atom doesn't restart when Home Assistant is away.
+Home Assistant keeps trying to reconnect while the van is out of reach, and catches up when it comes back. Its own history has a gap for that time, but the display's history logs above cover it. The unit doesn't restart when Home Assistant is away.

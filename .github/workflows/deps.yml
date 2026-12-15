@@ -8,7 +8,7 @@
 # The waiting period lets upstream's own quick fixes land first. When something is newer, the
 # workflow applies it, checks that this project's own patches to the Tailscale code are still in
 # place, builds all three boards, commits to the branch, tags the next patch version (1.05.01 ->
-# 1.05.02) and runs the "Caravan firmware" release. Units then offer the update as usual.
+# 1.05.02) and runs the "Openarc firmware" release. Units then offer the update as usual.
 #
 # Building runs upstream code (ESPHome runs each component's Python while compiling), so the
 # "check" job that builds has a read-only token and no stored credentials. The "release" job,

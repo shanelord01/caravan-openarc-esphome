@@ -1,4 +1,4 @@
-# Builds the caravan firmware for both boards and publishes the web installer, updates and van
+# Builds the Openarc firmware for every board and publishes the web installer, updates and van
 # templates.
 #
 # Release: push a tag like v1.00.00 (major, two-digit minor, two-digit patch). The firmware, its two
@@ -11,10 +11,10 @@
 # Units check the manifest for their board every 12 hours. The images are also attached to a
 # GitHub release.
 #
-# Run it by hand (Actions, Caravan firmware, Run workflow) to test a build without publishing.
+# Run it by hand (Actions, Openarc firmware, Run workflow) to test a build without publishing.
 # deps.yml starts it on the tags it makes for dependency updates.
 
-name: Caravan firmware
+name: Openarc firmware
 
 on:
   push:
@@ -104,8 +104,11 @@ jobs:
               compile "firmware/caravan-$b.yaml" 2>&1 | tee "build-$b.log"
             grep -E "^(RAM|Flash):" "build-$b.log" >> "$GITHUB_STEP_SUMMARY" || true
             mkdir -p "img/$b"
-            cp "$(find firmware/.esphome/build/caravan-atom -name firmware.ota.bin | head -1)" "img/$b/ota.bin"
-            cp "$(find firmware/.esphome/build/caravan-atom -name firmware.factory.bin | head -1)" "img/$b/factory.bin"
+            cp "$(find firmware/.esphome/build/openarc -name firmware.ota.bin | head -1)" "img/$b/ota.bin"
+            cp "$(find firmware/.esphome/build/openarc -name firmware.factory.bin | head -1)" "img/$b/factory.bin"
+            # Kept with the release (not on Pages) to decode a crash report's addresses.
+            mkdir -p elf
+            cp "$(find firmware/.esphome/build/openarc -name firmware.elf | head -1)" "elf/caravan-$b-${{ steps.v.outputs.version }}.elf"
           done
 
       - name: Manifests and installer
@@ -128,7 +131,7 @@ jobs:
               shutil.copy(f"img/{b}/factory.bin", f"site/{factory}")
               # One file serves both the web installer (parts) and the unit's updates (ota).
               manifest = {
-                  "name": f"Caravan RedVision ({names[b]})",
+                  "name": f"Openarc ({names[b]})",
                   "version": v,
                   "home_assistant_domain": "esphome",
                   "new_install_prompt_erase": True,
@@ -139,7 +142,7 @@ jobs:
                           "path": ota,
                           "md5": hashlib.md5(open(f"site/{ota}", "rb").read()).hexdigest(),
                           "release_url": f"https://github.com/{repo}/releases/tag/v{v}",
-                          "summary": f"Caravan RedVision {v}",
+                          "summary": f"Openarc {v}",
                       },
                   }],
               }
@@ -151,7 +154,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: caravan-${{ steps.v.outputs.version }}
-          path: site/
+          path: |
+            site/
+            elf/
 
       - uses: actions/upload-pages-artifact@v3
         if: steps.v.outputs.publish == 'true'
@@ -162,7 +167,9 @@ jobs:
         if: steps.v.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: site/*.bin
+          files: |
+            site/*.bin
+            elf/*.elf
           generate_release_notes: true
 
   pages:

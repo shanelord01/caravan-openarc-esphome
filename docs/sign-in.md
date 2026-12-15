@@ -66,4 +66,4 @@ For the whole picture, including remote access and a van stored away from home, 
 The passwords protect the page. They do not cover:
 
 - **Home Assistant.** Home Assistant uses its own key, set when you add the unit. Add it to Home Assistant within an hour of plugging it in. After that, a unit with no key refuses new connections until it is restarted. See [Home Assistant](home-assistant.md).
-- **The setup hotspot.** The "Caravan Atom Setup" hotspot opens whenever the unit can't reach a Wi-Fi network it knows. Once the admin password is set, anyone who joins it gets the sign-in page: sign in as admin to choose a new network. "Who can use this page" doesn't apply there, so guests get nothing on the hotspot.
+- **The setup hotspot.** The "Openarc Setup" hotspot opens whenever the unit can't reach a Wi-Fi network it knows. Once the admin password is set, anyone who joins it gets the sign-in page: sign in as admin to choose a new network. "Who can use this page" doesn't apply there, so guests get nothing on the hotspot.

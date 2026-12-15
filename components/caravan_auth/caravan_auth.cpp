@@ -8,6 +8,9 @@
 #include <cstring>
 #include <lwip/sockets.h>
 #include "esphome/components/web_server_base/origin.h"
+#ifdef USE_CRASH_REPORT
+#include "esphome/components/crash_report/crash_report.h"
+#endif
 #ifdef USE_CAPTIVE_PORTAL
 #include "esphome/components/captive_portal/captive_portal.h"
 #endif
@@ -499,7 +502,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   std::string url(u.c_str());
   bool post = req->method() == HTTP_POST;
   if (req->method() != HTTP_GET && !this->host_ok_(req)) {
-    this->send_json_(req, 403, "{\"error\":\"Open this page by the unit's address or caravan-atom.local.\"}");
+    this->send_json_(req, 403, "{\"error\":\"Open this page by the unit's address or openarc.local.\"}");
     return;
   }
   std::lock_guard<std::mutex> lock(this->mu_);
@@ -534,6 +537,19 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
     return;
   }
   if (s >= 0 && this->admin_fresh_(s)) this->admin_seen_[s] = millis() | 1;
+
+#ifdef USE_CRASH_REPORT
+  if (url == "/auth/crash") {  // the crash report in Settings: read it, turn it on or off, clear it
+    auto *cr = crash_report::global_crash_report;
+    if (cr == nullptr) { this->send_json_(req, 400, "{\"error\":\"No crash report in this firmware.\"}"); return; }
+    std::string act = req->arg("do");
+    if (act == "on" || act == "off") cr->set_enabled(act == "on");
+    else if (act == "clear") cr->clear();
+    else if (!act.empty()) { this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}"); return; }
+    this->send_json_(req, 200, cr->json());
+    return;
+  }
+#endif
 
   if (url == "/auth/password") {  // the admin password
     std::string nw = req->arg("new");

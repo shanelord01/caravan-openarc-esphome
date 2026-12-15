@@ -26,42 +26,42 @@ If your caravan router already runs Tailscale (for example a Teltonika RUTX50), 
 4. Click **Install**, pick the port that appears (on an Atom it often mentions "USB JTAG", on a Freenove board "USB Single Serial"), and confirm. Tick **Erase device** if asked.
 5. When it finishes, the installer offers to set up Wi-Fi. Pick the caravan's Wi-Fi and type its password.
 
-Unplug the Atom and take it to the van.
+Unplug the unit and take it to the van.
 
 > If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, Wi-Fi networks.
 
 ## Set up Wi-Fi with the hotspot
 
-If the Atom can't find a Wi-Fi network it knows, it starts its own hotspot about a minute after power-on:
+If the unit can't find a Wi-Fi network it knows, it starts its own hotspot about a minute after power-on:
 
-1. On your phone, join the Wi-Fi network **Caravan Atom Setup** (no password).
+1. On your phone, join the Wi-Fi network **Openarc Setup** (no password).
 2. A page opens by itself (if it doesn't, open `http://192.168.4.1`).
 3. Choose the caravan Wi-Fi, type its password and save.
-4. The Atom joins that network, and the hotspot goes away. Your phone goes back to its normal Wi-Fi.
+4. The unit joins that network, and the hotspot goes away. Your phone goes back to its normal Wi-Fi.
 
-On a new Atom the hotspot runs during the first hour after power-on. If you miss it, unplug the Atom for a few seconds and plug it back in. Once the Atom has joined a network, the hotspot comes back whenever none of its networks can be reached, and from then on it asks for the admin password before you can change the Wi-Fi.
+On a new unit the hotspot runs during the first hour after power-on. If you miss it, unplug the unit for a few seconds and plug it back in. Once the unit has joined a network, the hotspot comes back whenever none of its networks can be reached, and from then on it asks for the admin password before you can change the Wi-Fi.
 
 ## Where to put it
 
-Plug the Atom into USB power within a few metres of the RedVision display, with as little metal as possible between them. Behind the display, in a cupboard next to it or near the Manager unit all work. It needs Bluetooth range to the display and Wi-Fi range to the router.
+Plug the unit into USB power within a few metres of the RedVision display, with as little metal as possible between them. Behind the display, in a cupboard next to it or near the Manager unit all work. It needs Bluetooth range to the display and Wi-Fi range to the router.
 
 ## Set it up
 
 On your phone, joined to the caravan Wi-Fi, open:
 
-**http://caravan-atom.local**
+**http://openarc.local**
 
-Type the `http://` part. The Atom has no security certificate, so an address starting with `https://` will not open. If `caravan-atom.local` doesn't open (some Android phones don't support `.local` names), find **caravan-atom** in your router's list of connected devices and open its address, for example `http://192.168.2.124`.
+Type the `http://` part. The unit has no security certificate, so an address starting with `https://` will not open. If `openarc.local` doesn't open (some Android phones don't support `.local` names), find **openarc** in your router's list of connected devices and open its address, for example `http://192.168.2.124`.
 
 A short setup opens by itself:
 
 <p align="center"><img src="images/wizard.png" width="260" alt="The setup steps"></p>
 
 1. **Welcome.**
-2. **Find your display.** On the RedVision display, open **Settings**, **Bluetooth**, and get ready to read the 6-digit code. Close the RedVision app on nearby phones and tablets. The Atom looks for RedVision displays nearby. Tap yours.
+2. **Find your display.** On the RedVision display, open **Settings**, **Bluetooth**, and get ready to read the 6-digit code. Close the RedVision app on nearby phones and tablets. The unit looks for RedVision displays nearby. Tap yours.
 3. **Pair.** Keep the display on **Settings**, **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
-4. **Your switches.** The Atom reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the Atom can't switch them.
-5. **Connection.** Choose how the Atom shares the display with the RedVision phone app. **Check periodically** suits most people.
+4. **Your switches.** The unit reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the unit can't switch them.
+5. **Connection.** Choose how the unit shares the display with the RedVision phone app. **Check periodically** suits most people.
 6. **Admin password.** Choose the admin password and save your backup codes. Afterwards, the **Who can use this page** card in Settings sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
 7. **All done.**
 
@@ -72,6 +72,6 @@ A short setup opens by itself:
 You can install the software on an Atom and hand it to someone with nothing else set:
 
 1. Install it as above, but **skip the Wi-Fi step** at the end.
-2. Give them the Atom and this page's link.
+2. Give them the unit and this page's link.
 
-When they plug it in at the van, it starts the **Caravan Atom Setup** hotspot (see above). They join it from their phone, pick their caravan Wi-Fi, then open `http://caravan-atom.local` and follow the setup steps. Every unit has the same name, `caravan-atom`, so only use one per caravan.
+When they plug it in at the van, it starts the **Openarc Setup** hotspot (see above). They join it from their phone, pick their caravan Wi-Fi, then open `http://openarc.local` and follow the setup steps. Every unit has the same name, `openarc`, so only use one per caravan.

@@ -1,4 +1,4 @@
-/* Demo unit: stands in for the Atom so the caravan page runs on GitHub Pages with nothing real
+/* Demo unit: stands in for a real unit so the caravan page runs on GitHub Pages with nothing real
  * behind it. It answers the page's /events stream and its REST and sign-in requests from a
  * sample Zone RV, and runs a small simulation: solar charging, loads that follow the switches,
  * and pumps that empty their tanks. Changes are kept in this browser only (localStorage).
@@ -139,7 +139,7 @@
     } else if (e.dom === 'binary_sensor' || e.dom === 'switch') {
       d.value = !!e.v; d.state = e.v ? 'ON' : 'OFF';
     } else if (e.dom === 'update') {
-      d.state = e.v; d.value = VERSION; d.current_version = VERSION; d.summary = 'Caravan RedVision ' + VERSION;
+      d.state = e.v; d.value = VERSION; d.current_version = VERSION; d.summary = 'Openarc ' + VERSION;
       d.release_url = 'https://github.com/shanelord01/caravan-redvision-esphome/releases';
     } else { d.state = String(e.v); d.value = String(e.v); }
     return JSON.stringify(d);
@@ -273,6 +273,7 @@
   }
   var authState = { set: true, access: false, guest: 'control', signed_in: true, role: 'admin', level: 3, admin: true, codes: 5, recovered: false,
     kiosks: [{ id: 3, name: 'Lounge tablet' }] };
+  var crashState = { on: false, text: '', when: 0, board: 'atoms3r' };
   function handle(path, query, method, body) {
     var parts = path.split('/').map(decodeURIComponent);   // ['', dom, name, action]
     var dom = parts[1], name = parts[2], act = parts[3], q = form(body || query);
@@ -283,6 +284,11 @@
       if (name === 'guest') { authState.guest = q.mode; return reply({ ok: true }); }
       if (name === 'access') { authState.access = !!q['new']; return reply({ ok: true }); }
       if (name === 'kiosk_remove') { authState.kiosks = authState.kiosks.filter(function (k) { return String(k.id) !== q.id; }); return reply({ ok: true }); }
+      if (name === 'crash') {
+        if (q['do'] === 'on' || q['do'] === 'off') crashState.on = q['do'] === 'on';
+        if (q['do'] === 'clear') { crashState.text = ''; crashState.when = 0; }
+        return reply(crashState);
+      }
       if (name === 'kiosk') return reply({ error: 'The demo stays an admin, so you can keep exploring.' }, 400);
       return reply({ error: 'Signing out does nothing in the demo.' }, 400);
     }

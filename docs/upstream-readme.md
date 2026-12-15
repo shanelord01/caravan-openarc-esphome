@@ -1,7 +1,7 @@
 # REDARC RedVision → ESPHome
 
 > This is the original component's documentation, kept for how the R-Bus link works and what each entity reads.
-> The caravan firmware is set up in [`firmware/`](../firmware): the sections on installing the component on its own,
+> The Openarc firmware is set up in [`firmware/`](../firmware): the sections on installing the component on its own,
 > other boards, Zigbee and the original web page are left out.
 
 

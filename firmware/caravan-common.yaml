@@ -1,11 +1,11 @@
-# Caravan firmware: a RedVision (REDARC Manager Alpha100) caravan on your phone and in Home
-# Assistant, through an M5Stack Atom. This file is the part every van shares.
+# Openarc firmware: a RedVision (REDARC Manager Alpha100) caravan on your phone and in Home
+# Assistant, through an ESP32-S3 board (M5Stack Atom or Freenove). This file is the part every van shares.
 #
 # Not built on its own: a board file (caravan-atoms3-lite.yaml or caravan-atoms3r.yaml) includes
 # it with caravan-switches.yaml and adds the chip. Nothing private is compiled in, and nothing is
 # tied to one brand of van. Each unit keeps its own settings in flash, and firmware updates leave
 # them alone:
-#   Wi-Fi           set while installing (the installer asks), or from the "Caravan Atom Setup"
+#   Wi-Fi           set while installing (the installer asks), or from the "Openarc Setup"
 #                   hotspot the unit opens when it cannot reach any saved network. Up to three
 #                   more networks can be added on the page, in priority order.
 #   Home Assistant  key set by Home Assistant when the device is added
@@ -13,14 +13,14 @@
 #   Switches and tanks: read from the RedVision setup (see caravan-switches.yaml)
 #   Van template: chosen on the page, fills in names, icons and the All Lights group
 #
-# Board files set: name, friendly_name, version, ref, manifest_url, button_pin.
+# Board files set: name, friendly_name, version, ref, manifest_url, release_board, button_pin.
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   name_add_mac_suffix: false
   project:
-    name: shanelord01.caravan-redvision
+    name: shanelord01.openarc
     version: ${version}
   on_boot:
     # Right after Wi-Fi has loaded the network saved during setup (priority 250): put the networks
@@ -69,6 +69,11 @@ esphome:
 debug:
   update_interval: 30s
 
+# Crash report in Settings (off until the owner turns it on): keeps the last crash in flash so a
+# power cycle does not lose it. Decode its addresses with this board's ELF file from the release.
+crash_report:
+  board: ${release_board}
+
 logger:
   level: INFO
 
@@ -108,7 +113,7 @@ wifi:
   post_connect_roaming: false
   # No saved network can be reached: open a hotspot, so the Wi-Fi can be set from a phone.
   ap:
-    ssid: "Caravan Atom Setup"
+    ssid: "Openarc Setup"
 
 captive_portal:
 
@@ -129,7 +134,7 @@ caravan_auth:
 
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth]
+    components: [redarc_rbus, tailscale, caravan_auth, crash_report]
     refresh: 0s
 
 esp32_ble:

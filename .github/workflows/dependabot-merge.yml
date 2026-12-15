@@ -5,7 +5,7 @@ name: Merge Dependabot updates
 
 on:
   workflow_run:
-    workflows: ["Caravan firmware"]
+    workflows: ["Openarc firmware"]
     types: [completed]
 
 permissions:

@@ -1,4 +1,4 @@
-# Caravan firmware for the M5Stack AtomS3 Lite (ESP32-S3, 8 MB flash, no PSRAM).
+# Openarc firmware for the M5Stack AtomS3 Lite (ESP32-S3, 8 MB flash, no PSRAM).
 # Remote access: through Home Assistant or a router with Tailscale (see docs/remote-access.md).
 # On-device Tailscale needs PSRAM, so it is in the AtomS3R build only.
 #
@@ -7,12 +7,13 @@
 # Build locally: esphome -s components_source ../components compile firmware/caravan-atoms3-lite.yaml
 
 substitutions:
-  name: caravan-atom
+  name: openarc
   friendly_name: Caravan
   version: dev
   ref: caravan
   components_source: github://shanelord01/caravan-redvision-esphome@${ref}
   manifest_url: https://shanelord01.github.io/caravan-redvision-esphome/atoms3-lite.json
+  release_board: atoms3-lite
   button_pin: GPIO41
 
 packages:
