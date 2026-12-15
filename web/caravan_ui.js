@@ -1035,18 +1035,44 @@
   }
   function crashCard() {
     if (!crash) return '';
-    var h = '<section class="glass card"><h3>' + ic('text', 20) + 'Crash report</h3>';
-    if (!crash.on) return h + '<p class="mut">Off. When it is on, the unit keeps a note of its last crash, even after a power cut, ' +
-      'so you can send it in to help find the fault.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
-    if (crash.text) {
-      h += '<p class="warnt">The unit crashed' + (crash.when ? ' around ' + esc(new Date(crash.when * 1000).toLocaleString()) : '') + '.</p>' +
-        '<pre class="crash">' + esc(crash.text) + '</pre>' +
-        '<div class="row"><button class="b" data-act="crashcopy">Copy</button><button class="b" data-act="crashclear">Clear</button></div>' +
-        '<p class="mut">Paste it into a new issue on the project\'s GitHub page, with the version you were running.</p>';
-    } else {
-      h += '<p class="mut">On. No crash since it was turned on or cleared.</p>';
+    var h = '<section class="glass card"><h3>' + ic('text', 20) + 'Restarts and crashes</h3>';
+    var rs = crash.restarts || [];
+    if (rs.length) {
+      h += '<p class="mut">Why the unit started, newest first.</p>';
+      rs.forEach(function (r) { h += '<p>' + esc(restartLine(r)) + '</p>'; });
     }
+    if (!crash.on) return h + '<p class="mut">The crash report is off. When it is on, the unit keeps its last 3 crashes, even after a power cut, ' +
+      'so you can send them in to help find the fault.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
+    var cs = crash.crashes || [];
+    if (cs.length) {
+      cs.forEach(function (c) {
+        h += '<p class="warnt">The unit crashed' + (c.when ? ' around ' + esc(new Date(c.when * 1000).toLocaleString()) : '') + '.</p>' +
+          '<pre class="crash">' + esc(c.text) + '</pre>';
+      });
+      h += '<p class="mut">Copy puts the restarts and crashes together. Paste them into a new issue on the project\'s GitHub page.</p>';
+    } else {
+      h += '<p class="mut">The crash report is on. No crash since it was turned on or cleared.</p>';
+    }
+    h += '<div class="row"><button class="b" data-act="crashcopy">Copy</button><button class="b" data-act="crashclear">Clear</button></div>';
     return h + '<button class="b wide" data-act="crashoff">Turn off</button></section>';
+  }
+  // One restart in words: when, why, and how long the unit had run before it.
+  function restartLine(r) {
+    var t = r.when ? new Date(r.when * 1000).toLocaleString() : 'Time not known';
+    return t + ': ' + r.why + (r.ran >= 0 ? ', after running ' + ranText(r.ran) : '') + (r.crash ? ' (crash below)' : '');
+  }
+  function ranText(s) {
+    if (s < 60) return s + 's';
+    if (s < 3600) return Math.floor(s / 60) + 'm';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor(s / 60) % 60 + 'm';
+    return Math.floor(s / 86400) + 'd ' + Math.floor(s / 3600) % 24 + 'h';
+  }
+  function crashText() {
+    var t = 'Restarts (' + (crash.board || '') + '):\n' + (crash.restarts || []).map(restartLine).join('\n');
+    (crash.crashes || []).forEach(function (c) {
+      t += '\n\nCrash' + (c.when ? ' around ' + new Date(c.when * 1000).toISOString() : '') + ':\n' + c.text;
+    });
+    return t;
   }
   // A heading over a group of like settings.
   function cat(t) { return '<h2 class="cat">' + t + '</h2>'; }
@@ -1272,9 +1298,9 @@
     else if (a === 'logpause') logPaused = !logPaused;
     else if (a === 'crashon') loadCrash('on', 'Crash report on.');
     else if (a === 'crashoff') loadCrash('off', 'Crash report off.');
-    else if (a === 'crashclear') loadCrash('clear', 'Crash report cleared.');
+    else if (a === 'crashclear') loadCrash('clear', 'Restarts and crashes cleared.');
     else if (a === 'crashcopy') {
-      (navigator.clipboard && crash && crash.text ? navigator.clipboard.writeText(crash.text) : Promise.reject()).then(function () { say('Crash report copied.'); },
+      (navigator.clipboard && crash ? navigator.clipboard.writeText(crashText()) : Promise.reject()).then(function () { say('Restarts and crashes copied.'); },
         function () { say('Copy is blocked on this connection. Select the text and copy it instead.'); });
     }
     else if (a === 'logcopy') {

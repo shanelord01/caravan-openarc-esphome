@@ -2,6 +2,10 @@
 #include "telemetry.h"
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
+#include "esphome/core/defines.h"
+#ifdef USE_CRASH_REPORT
+#include "esphome/components/crash_report/crash_report.h"
+#endif
 #include "esphome/components/network/util.h"
 #ifdef USE_API
 #include "esphome/components/api/api_server.h"
@@ -588,6 +592,9 @@ void TailscaleComponent::loop() {
           ESP_LOGE(TAG, "Reconnect: full restart failed after %us, rebooting device...",
                    (unsigned) (RECONNECT_FULL_TIMEOUT_MS / 1000));
           this->reconnect_phase_ = RECONNECT_REBOOT;
+#ifdef USE_CRASH_REPORT
+          crash_report::note_restart("Tailscale could not reconnect");
+#endif
           App.safe_reboot();
         }
         break;

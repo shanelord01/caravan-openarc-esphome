@@ -5,6 +5,10 @@
 #ifdef USE_ESP32
 
 #include "esphome/core/application.h"
+#include "esphome/core/defines.h"
+#ifdef USE_CRASH_REPORT
+#include "esphome/components/crash_report/crash_report.h"
+#endif
 #include "esphome/core/log.h"
 #include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
 
@@ -1116,7 +1120,12 @@ void RedarcRbus::save_layout_from_labels_() {
   this->layout_pref_.save(&l);
   global_preferences->sync();
   ESP_LOGI(TAG, "New layout saved (%u Rogues); restarting so the switches and tanks appear", l.count);
-  this->set_timeout("layout_restart", 3000, []() { App.safe_reboot(); });
+  this->set_timeout("layout_restart", 3000, []() {
+#ifdef USE_CRASH_REPORT
+    crash_report::note_restart("New switch layout read from the display");
+#endif
+    App.safe_reboot();
+  });
 }
 
 void RedarcRbus::save_slot_names_(const std::string &names) {

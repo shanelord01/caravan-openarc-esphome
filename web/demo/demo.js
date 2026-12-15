@@ -273,7 +273,10 @@
   }
   var authState = { set: true, access: false, guest: 'control', signed_in: true, role: 'admin', level: 3, admin: true, codes: 5, recovered: false,
     kiosks: [{ id: 3, name: 'Lounge tablet' }] };
-  var crashState = { on: false, text: '', when: 0, board: 'atoms3r' };
+  var demoNow = Math.floor(Date.now() / 1000);
+  var crashState = { on: false, board: 'atoms3r', crashes: [], restarts: [
+    { when: demoNow - 3 * 3600, ran: 187200, crash: false, why: 'Software restart: Firmware update installed' },
+    { when: demoNow - 190800, ran: -1, crash: false, why: 'Power on' }] };
   function handle(path, query, method, body) {
     var parts = path.split('/').map(decodeURIComponent);   // ['', dom, name, action]
     var dom = parts[1], name = parts[2], act = parts[3], q = form(body || query);
@@ -286,7 +289,7 @@
       if (name === 'kiosk_remove') { authState.kiosks = authState.kiosks.filter(function (k) { return String(k.id) !== q.id; }); return reply({ ok: true }); }
       if (name === 'crash') {
         if (q['do'] === 'on' || q['do'] === 'off') crashState.on = q['do'] === 'on';
-        if (q['do'] === 'clear') { crashState.text = ''; crashState.when = 0; }
+        if (q['do'] === 'clear') { crashState.crashes = []; crashState.restarts = crashState.restarts.slice(0, 1); }
         return reply(crashState);
       }
       if (name === 'kiosk') return reply({ error: 'The demo stays an admin, so you can keep exploring.' }, 400);

@@ -31,7 +31,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Updates:** the page tells you when a new version is out, and installs it with one tap.
 - **Home Assistant:** everything shows up in Home Assistant automatically.
 - **Remote access:** with Tailscale on your caravan router, or on the unit itself (AtomS3R or Freenove board).
-- **Crash report:** turn it on in Settings, and if the unit ever crashes it keeps a note of where, even after a power cut, to send in a GitHub issue.
+- **Restarts and crashes:** the unit lists its last 12 restarts and why each happened, and shows the newest in Home Assistant. Turn on the crash report in Settings and it keeps its last 3 crashes too, even after a power cut, to send in a GitHub issue.
 
 ## What you need
 
@@ -68,7 +68,7 @@ Versions are numbered like `1.00.00`: the last two digits go up for fixes, the m
 
 - Firmware: [`firmware/`](firmware) (shared config in `caravan-common.yaml`, switches and tanks in `caravan-switches.yaml`, one file per board).
 - Van templates: [`templates/`](templates), with the format and how to add a van.
-- Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in, access levels, backup codes and kiosks), [`components/tailscale`](components/tailscale) (Tailscale on the unit), [`components/crash_report`](components/crash_report) (keeps the last crash in flash).
+- Components: [`components/redarc_rbus`](components/redarc_rbus) (the REDARC Bluetooth bridge), [`components/caravan_auth`](components/caravan_auth) (sign-in, access levels, backup codes and kiosks), [`components/tailscale`](components/tailscale) (Tailscale on the unit), [`components/crash_report`](components/crash_report) (why the unit restarted, and its last crashes).
 - Page: [`web/caravan_ui.js`](web/caravan_ui.js), served by ESPHome's web server.
 - Demo: [`web/demo/demo.js`](web/demo/demo.js) stands in for the unit, so the page runs in a browser with a sample caravan. Each release publishes it at `/demo/` with that release's page.
 - Releases: push a tag like `v1.00.00`. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds every board, publishes the web installer and update files to GitHub Pages, and makes a GitHub release with each board's `.elf` file for decoding a crash report.
