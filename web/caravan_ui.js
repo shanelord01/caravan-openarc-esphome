@@ -491,7 +491,7 @@
     var c = curTpl().name, nw = newerTpl(), list = (tpls || []).slice().sort(tplOrder), fit = list.filter(fits);
     var h = '<section class="glass card"><h3>' + ic('star', 20) + 'Van template</h3>' + undoNote() +
       '<p class="mut">' + (!c ? 'No template chosen yet.' : c === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(c) + '</b> template.') +
-      ' A template names and arranges the switches for your brand or model of caravan. Choosing one replaces the names and icons below, and you can put it back afterwards.</p>' +
+      ' A template sets the names and icons for your caravan model. You can undo it afterwards.</p>' +
       (nw ? '<p class="okt">A newer version of the ' + esc(nw.name) + ' template is available.</p><button class="b wide acc" data-act="tpluse" data-n="' + esc(nw.id || nw.name) + '">Use the newer version</button>' : '');
     h += '<p class="lab">' + (fit.length ? 'Matches your van' : tplsLoading ? 'Looking for templates online...' : 'No template matches your van yet') + '</p>' +
       fit.map(function (t) { return tplOpt(t, true); }).join('') + tplNoneOpt();
@@ -782,8 +782,8 @@
   }
   function codesBox() {
     if (!codes) return '';
-    return '<div class="codes"><p><b>Your backup codes</b></p><p class="mut">Each code signs you in once if you forget the password. ' +
-      'Keep them somewhere safe away from the van, like a note on your phone. This is the only time they are shown.</p>' +
+    return '<div class="codes"><p><b>Your backup codes</b></p><p class="mut">Each code signs you in once if you forget the password. Save them somewhere safe. ' +
+      'They are only shown once.</p>' +
       '<ol>' + codes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ol>' +
       '<div class="row"><button class="b" data-act="codecopy">Copy</button><button class="b acc" data-act="codedone">I have saved them</button></div></div>';
   }
@@ -826,7 +826,7 @@
     if (accOpen === 'kiosk')
       h += '<div class="af"><input id="kname" maxlength="23" placeholder="Name, like Lounge tablet" value="' + esc(edit.kname || '') + '">' +
         '<button class="b wide acc" data-act="kioskadd">Make this device a kiosk</button>' +
-        '<p class="mut">It stays signed in as a control panel and can\'t change settings. To keep it on this page, use Guided Access (iPad) or screen pinning (Android).</p></div>';
+        '<p class="mut">It stays signed in and can\'t change settings. Use Guided Access (iPad) or screen pinning (Android) to keep it on this page.</p></div>';
     h += '</section>';
 
     // Admin
@@ -863,7 +863,7 @@
     if (step === 0) {
       var t = find(/^page title$/i, 'text');
       h += '<div class="hero">' + ic('fire', 40) + '</div><h3>Welcome</h3>' +
-        '<p>This little unit talks to your RedVision display over Bluetooth, so you can see your battery and water and switch things on from your phone, and from Home Assistant if you use it.</p>' +
+        '<p>This unit connects to your RedVision display over Bluetooth, so you can check the battery and water and switch things from your phone.</p>' +
         '<p>Setting up takes about five minutes. Sit somewhere you can see the RedVision display.</p>' +
         (t ? '<label>What should we call it?<input id="ttl" maxlength="32" placeholder="Caravan" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '"></label>' : '') +
         (find(/^page theme$/i, 'select') ? '<p class="lab">Pick your colours</p><div class="sw4">' + Object.keys(THEMES).map(function (k) {
@@ -889,31 +889,30 @@
     } else if (step === 3) {
       var cnt = names ? names.split('; ').filter(function (x) { return !GENERIC.test(x.split('=')[1] || '') && !/input|ignition|master|voltage|current|solenoid/i.test(x); }).length : 0;
       h += '<div class="hero">' + ic('list', 40) + '</div><h3>Your switches</h3>' +
-        '<p>The unit reads the names you see on the display, so your lights and pumps show up here with the same names.</p>' +
-        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplWizard() + '<p class="mut">You can change the template, and rename, re-icon or hide any switch, later in Settings, Switches and template.</p>' :
+        '<p>The unit reads your switch names from the display.</p>' +
+        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplWizard() + '<p class="mut">You can change these later in Settings, Switches.</p>' :
           ok ? '<button class="b wide acc" data-act="readnames">Read names now</button><p class="mut">Takes about half a minute.</p>' :
             '<p class="mut">Waiting for the connection to the display...</p>');
     } else if (step === 4) {
       var mode = find(/connection$/i, 'select');
       h += '<div class="hero">' + ic('bt', 40) + '</div><h3>How should it connect?</h3>' +
         '<p>The display can only talk to one thing at a time: this unit or the RedVision phone app.</p>';
-      if (mode) [['Check periodically', 'Recommended. Checks every few minutes and lets go, and skips a check while the phone app is in use.'],
-        ['Stay connected', 'Switches respond instantly, but the phone app cannot connect while it does.'],
+      if (mode) [['Check periodically', 'Recommended. Checks every few minutes and steps aside for the phone app.'],
+        ['Stay connected', 'Switches respond instantly, but the phone app can\'t connect.'],
         ['Off (phone app)', 'Leaves the display to the phone app.']].forEach(function (o) {
           h += '<button class="opt' + (mode.state === o[0] ? ' sel' : '') + '" data-act="wizmode" data-n="' + o[0] + '"><b>' + o[0] + '</b><span>' + o[1] + '</span></button>';
         });
     } else if (step === 5) {
       h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Admin password</h3>';
       if (codes) h += codesBox();
-      else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Admin password set.</p><p class="mut">In Settings, on the Who can use this page card, you can add an access password, choose what people on the caravan Wi-Fi can do, and set up a kiosk tablet.</p>';
-      else h += '<p>Settings like Wi-Fi, pairing, switches, remote access and updates need this password. Everyone on the caravan Wi-Fi can still see the page and switch things until you change that in Settings, Who can use this page.</p>' +
+      else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Admin password set.</p><p class="mut">You can add family access and kiosk tablets later in Settings.</p>';
+      else h += '<p>This password protects the settings. Anyone on the caravan Wi-Fi can still use the switches until you change that in Settings.</p>' +
         pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save admin password</button>' +
         '<p class="mut">Next you get backup codes, in case the password is ever forgotten.</p>';
     } else {
       h += '<div class="hero">' + ic('star', 40) + '</div><h3>All done</h3>' +
         '<p>Bookmark this page, or add it to your home screen (Share, Add to Home Screen).</p>' +
-        '<p><b>Home Assistant:</b> it finds this unit by itself. Open Settings, Devices and services, and add the ESPHome device it offers.</p>' +
-        '<p><b>Away from the van:</b> see the guide for remote access with Tailscale.</p>' +
+        '<p><b>Away from the van:</b> see the remote access guide.</p>' +
         '<p class="mut">Everything here can be changed later under the gear icon.</p>';
     }
     var canNext = step === 1 ? !!(mac && mac.state) : step === 2 ? ok : step === 3 ? !!names : step === 5 ? !!(auth && auth.set && !codes) : true;
@@ -969,7 +968,7 @@
     var hour = function (k) { return k === 0 ? 'This hour' : k === 1 ? '1 hour ago' : k + ' hours ago'; };
     var h = '<header>' + back('home') + '<div class="hd"><h1>History</h1></div></header><main class="hist">';
     if (!socH.length && !lo.length && !solD.length) return h + '<section class="glass card"><p class="mut">No history yet. ' +
-      'The unit asks the RedVision display for it every 15 minutes while it is connected.</p></section></main>';
+      'The unit reads it from the display every 15 minutes.</p></section></main>';
     var rev = function (a) { return a.slice().reverse(); }, pc = function (v) { return Math.round(v) + '%'; };
     if (socH.length) {
       var sh = rev(socH);
@@ -1002,8 +1001,7 @@
   function loadsView() {
     var ls = loadSplit(true), V = num(/^battery voltage$/i) || 13.2;
     var h = '<header>' + back(loadsBack) + '<div class="hd"><h1>Loads</h1></div></header><main class="pg">';
-    if (!ls) return h + '<section class="glass card"><p class="mut">Nothing learned yet. The unit learns what each switch draws from the change in the load ' +
-      'when it turns on or off, while it is connected to the display. Turn a few things on and off, a few seconds apart.</p></section></main>';
+    if (!ls) return h + '<section class="glass card"><p class="mut">Nothing learned yet. Turn a few things on and off, a few seconds apart, while the unit is connected to the display.</p></section></main>';
     var row = function (icon, name, sub, a, mut, col) {
       return '<div class="lrow' + (mut ? ' mut' : '') + '"' + (col ? ' style="--lc:' + col + '"' : '') + '>' + ic(icon, 20) + '<span>' + esc(name) + (sub ? ' <small>' + sub + '</small>' : '') + '</span>' +
         '<b>' + a.toFixed(1) + ' A</b><em>' + Math.round(a * V) + ' W</em></div>';
@@ -1015,17 +1013,15 @@
     ls.parts.forEach(function (p) { h += row(p.i, p.n, /fridge|freezer|pump|compressor/i.test(p.n) ? 'varies' : '', p.a, false, p.c); });
     h += row('list', 'Mixed', 'always on, and the rest', ls.mix.a, true, ls.mix.c) + '</section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'What each switch draws</h3>' +
-      '<p class="mut">Learned from the change in the load each time a switch turns on or off.</p>';
+      '<p class="mut">Learned each time a switch turns on or off.</p>';
     allSwitches().forEach(function (x) {
       var k = slotOf(x.cfg), l = ls.learned[k];
       if (!k || !x.shown) return;
       h += '<div class="lrow">' + ic(x.icon, 20) + '<span>' + esc(x.name) + '</span>' +
         (l ? '<b>' + l.a.toFixed(1) + ' A</b><em>' + l.n + (l.n > 1 ? ' times' : ' time') + '</em>' : '<em class="w">Not learned yet</em>') + '</div>';
     });
-    return h + '</section><p class="mut hnote">Mixed is an estimate of any power draw not tied to a specific switch, such as always-on gear, ' +
-      'cycling appliances (like a fridge or pump), and anything not wired to a Rogue output.</p><p class="mut hnote">The unit learns these patterns ' +
-      'while connected to the display, so keeping it on Stay connected speeds up accuracy. Home Assistant pulls the individual energy data from each ' +
-      'switch for its Energy dashboard.</p></main>';
+    return h + '</section><p class="mut hnote">Mixed is an estimate of power not tied to a switch, like always-on gear, a fridge cycling, or anything not on a Rogue output. ' +
+      'Stay connected learns faster.</p></main>';
   }
   // The Loads card on Settings, Your van: what has been learned, show or hide it on the home page,
   // and learn it all again.
@@ -1035,7 +1031,7 @@
     var on = !sl || isOn(sl);
     var h = '<section class="glass card"><h3>' + ic('bolt', 20) + 'Loads</h3><p class="mut">' +
       (nl ? 'The unit has learned what ' + nl + (nl > 1 ? ' switches draw.' : ' switch draws.') : 'Nothing learned yet.') +
-      ' It learns each switch\'s draw from the change in the load when the switch turns on or off.</p>';
+      '</p>';
     if (sl) h += '<p class="lab">On the home page</p><div class="seg"><button class="' + (on ? 'sel' : '') + '" data-act="loadsshow" data-n="on">Show</button>' +
       '<button class="' + (on ? '' : 'sel') + '" data-act="loadsshow" data-n="off">Hide</button></div>' +
       '<p class="mut">' + (nl ? 'Shown in the battery card.' : 'Shown in the battery card once a switch\'s draw is learned.') + '</p>';
@@ -1057,27 +1053,24 @@
     h += '<section class="glass card"><h3>' + ic('wifi', 20) + 'Which address to use</h3>' +
       '<p class="mut">The icon opens the address you added it from, so pick the right one first.</p>' +
       '<p><b>In the van only:</b> <code>http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
-      '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere, as long as the Tailscale app is on on your phone. One icon does both.</p>' +
+      '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere while the Tailscale app is on.</p>' +
       (vpn ? '<p><b>With Tailscale on this unit:</b> <code>http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
         : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Remote access once it is connected.</p>') +
-      '<p><b>With Home Assistant:</b> use the Home Assistant app instead. It reaches the van through Home Assistant.</p>' +
-      '<p class="mut">Type the address with <b>http://</b> at the front. The unit has no https certificate, so an address starting with https will not open.</p></section>';
+      '<p class="mut">Start the address with <b>http://</b>, not https.</p></section>';
     h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
-      '<p class="mut">The display talks to one Bluetooth device at a time: this unit or the RedVision app. ' +
-      '<b>Check periodically</b> (recommended) connects for a few seconds every few minutes and steps aside while the app is in use. ' +
-      '<b>Stay connected</b> makes switches instant but keeps the app out. <b>Off</b> leaves the display to the app.</p>' +
+      '<p class="mut">The display talks to one device at a time: this unit or the RedVision app. ' +
+      '<b>Check periodically</b> (recommended) steps aside for the app. <b>Stay connected</b> makes switches instant but blocks the app. <b>Off</b> leaves the display to the app.</p>' +
       '<p class="mut">Switches only work while connected. Tap <b>Connect now</b> on the home page to connect straight away.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
-      '<p class="mut">Names come from your RedVision setup. Rename, re-icon or hide any of them in Settings, Switches. ' +
-      'Circuits RedVision holds on or off itself are left out, as switching them would do nothing. ' +
-      'Circuits marked <b>Option</b> are only fitted to some vans.</p></section>';
+      '<p class="mut">Names come from RedVision. Change them in Settings, Switches. ' +
+      'Circuits RedVision controls itself are left out. <b>Option</b> marks circuits only some vans have.</p></section>';
     h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Access and passwords</h3>' +
-      '<p class="mut">Settings need the admin password. An admin can add an access password for family and friends, choose what people on the caravan Wi-Fi can do, and make a tablet a kiosk, on the Who can use this page card in Settings.</p>' +
-      '<p class="mut">If you forget the admin password, type a backup code instead, then set a new password. ' +
-      'If the codes are lost too, hold the button on the unit for 10 seconds, then let go. That clears both passwords and the kiosks, and the page asks for a new admin password.</p></section>';
+      '<p class="mut">Settings need the admin password. Admins can add family access and kiosk tablets in Settings.</p>' +
+      '<p class="mut">If you forget the admin password, sign in with a backup code. ' +
+      'If the codes are lost too, hold the unit\'s button for 10 seconds to clear all passwords and kiosks.</p></section>';
     h += '<section class="glass card"><h3>' + ic('gear', 20) + 'More help</h3>' +
-      '<p class="mut">Guides for Home Assistant and remote access: github.com/shanelord01/caravan-openarc-esphome</p></section>';
+      '<p class="mut">More guides: github.com/shanelord01/caravan-openarc-esphome</p></section>';
     return h + '</div></main>';
   }
 
@@ -1115,7 +1108,7 @@
       if (!tpls) loadTemplates();
       h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and template</h3>' + undoNote() + '<p class="mut">' +
         (!ctpl ? 'No van template chosen yet.' : ctpl === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(ctpl) + '</b> template.') +
-        ' Choose your van\'s template, then rename switches and tanks, choose their icons, and hide the ones you never use.</p>' +
+        ' Change the template, names, icons and which switches show.</p>' +
         (cnew ? '<p class="okt">A newer version of the ' + esc(cnew.name) + ' template is available.</p>' : '') +
         '<button class="b wide" data-act="view" data-n="customise">Switches and template</button></section>';
       h += loadsCard();
@@ -1198,8 +1191,8 @@
       (opts[mode.name] || [mode.state]).forEach(function (o) {
         h += '<option' + (o === mode.state ? ' selected' : '') + '>' + esc(o) + '</option>';
       });
-      h += '</select></label><p class="mut">The display talks to one Bluetooth device at a time. ' +
-        '"Check periodically" leaves it free for the phone app between short checks, and skips a check while the app is connected. "Stay connected" makes switches instant but keeps the phone app out.</p>';
+      h += '</select></label><p class="mut">The display talks to one device at a time. ' +
+        '"Check periodically" steps aside for the phone app. "Stay connected" makes switches instant but blocks the app.</p>';
     }
     h += '<button class="b" data-act="checknow">Connect now</button></section>';
     return h + '<section class="glass card"><h3>' + ic('lock', 20) + 'Pair with the display</h3>' +
@@ -1220,15 +1213,14 @@
       h += '<p class="mut">Why the unit started, newest first.</p>';
       rs.forEach(function (r) { h += '<p>' + esc(restartLine(r)) + '</p>'; });
     }
-    if (!crash.on) return h + '<p class="mut">The crash report is off. When it is on, the unit keeps its last 3 crashes, even after a power cut, ' +
-      'so you can send them in to help find the fault.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
+    if (!crash.on) return h + '<p class="mut">The crash report is off. Turn it on to keep the last 3 crashes, so you can send them in.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
     var cs = crash.crashes || [];
     if (cs.length) {
       cs.forEach(function (c) {
         h += '<p class="warnt">The unit crashed' + (c.when ? ' around ' + esc(new Date(c.when * 1000).toLocaleString()) : '') + '.</p>' +
           '<pre class="crash">' + esc(c.text) + '</pre>';
       });
-      h += '<p class="mut">Copy puts the diagnostics together. Paste them into a new issue on the project\'s GitHub page.</p>';
+      h += '<p class="mut">Copy them, then paste into a new issue on the project\'s GitHub page.</p>';
     } else {
       h += '<p class="mut">The crash report is on. No crash since it was turned on or cleared.</p>';
     }
@@ -1274,10 +1266,9 @@
     var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main class="two"><div class="scol">' + lookCard(false);
     h += '</div><div class="scol"><section class="glass card"><h3>' + ic('lock', 20) + 'Admin</h3>';
     if (auth && auth.role === 'kiosk')
-      h += '<p class="mut">This device is a kiosk' + (auth.name ? ': ' + esc(auth.name) : '') + '. It stays signed in and can switch things and change the colours. ' +
-        'Other settings are changed from an admin\'s phone or computer, on the Who can use this page card in Settings.</p>';
+      h += '<p class="mut">This device is a kiosk' + (auth.name ? ': ' + esc(auth.name) : '') + '. It can switch things and change the colours. Other settings need an admin.</p>';
     else
-      h += '<p class="mut">Connection, Wi-Fi, switches, pairing, remote access and updates need the admin password.' +
+      h += '<p class="mut">Other settings need the admin password.' +
         (auth && auth.signed_in && auth.role === 'admin' ? ' Your admin sign-in timed out.' : '') + '</p>' +
         '<input id="adm" type="password" autocomplete="current-password" placeholder="Admin password or backup code" value="' + esc(edit.adm || '') + '">' +
         '<button class="b wide acc" data-act="adminin">Sign in as admin</button>';
@@ -1330,9 +1321,8 @@
     }
     var h = '<header>' + back('settings/van') + '<div class="hd"><h1>Switches</h1></div>' +
       '<button class="b sm acc" data-act="custsave">Save</button></header><main>' + tplSection() +
-      '<h2>Your switches</h2><p class="mut">Names start as the ones set in your RedVision system. Change any of them here, pick an icon, or hide what you never use. ' +
-      'Home Assistant keeps its own names: the tag on each row is its name there.' +
-      (find(/^dimmable lights$/i, 'text') ? ' Tap ' + ic('dim', 14) + ' on a light that dims. On the home page its icon then switches it, and the rest of its tile opens a brightness slider. Leave it off for lights that do not dim.' : '') + '</p>';
+      '<h2>Your switches</h2><p class="mut">Names default to what is set in RedVision, and you can rename them, change their icons, or hide unused ones here.</p>' +
+      (find(/^dimmable lights$/i, 'text') ? '<p class="mut">For dimmable lights, toggle the dim setting ' + ic('dim', 14) + ' on - tapping the icon on the home page will switch the light on/off, while tapping the tile opens the brightness slider. Leave this setting off for non-dimmable lights.</p>' : '');
     var keys = cust ? Object.keys(cust).filter(function (k) { return !cust[k].tank; }).concat(custTanks) : [];
     if (!keys.length) h += '<p class="mut">Waiting for the switch list from the unit...</p><div>';
     keys.forEach(function (k, ki) {
@@ -1343,7 +1333,7 @@
         (c.tank ? '<span class="bub">' + ic(/grey|black/i.test(c.n + c.cfg) ? 'grey' : 'water', 20) + '</span>' :
           '<button class="bub pk" data-act="pick" data-n="' + esc(k) + '" aria-label="Choose icon">' + ic(c.i, 20) + '</button>') +
         '<input data-key="' + esc(k) + '" maxlength="24" value="' + esc(c.n) + '" placeholder="' + esc(c.auto) + '">' +
-        (/^rogue \d+ (output|tank) \d+$/i.test(c.cfg || '') ? '<span class="fx" title="Its name in Home Assistant: ' + esc(c.cfg) + '">' +
+        (/^rogue \d+ (output|tank) \d+$/i.test(c.cfg || '') ? '<span class="fx" title="' + esc(c.cfg) + '">' +
           esc(c.cfg.replace(/^rogue (\d+) output (\d+)$/i, 'R$1 out $2').replace(/^rogue (\d+) tank (\d+)$/i, 'R$1 tank $2')) + '</span>' : '') +
         (c.optional && !c.fixed ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' : '') +
         (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
@@ -1357,8 +1347,8 @@
       '<button class="b" data-act="readnames">Read names from RedVision</button></div>' +
       '<p class="mut">Reading names pauses live readings for about half a minute.</p>' +
       '<section class="glass card"><h3>' + ic('bolt', 20) + 'Template files</h3>' + tplFiles() +
-      '<p class="mut">Save as a file writes your saved setup as a template, to share with owners of the same van in the project\'s Discussions. ' +
-      'It holds the page title and your RedVision names, so check them before sharing. Load from a file applies a template someone sent you.</p></section>';
+      '<p class="mut">Save as a file makes a template of your setup to share in the project\'s Discussions. It includes the page title and names, so check them first. ' +
+      'Load from a file applies a template someone sent you.</p></section>';
     if (pickFor && cust[pickFor]) {
       h += '<div class="scrim" data-act="pickclose"></div><div class="glass sheet"><p>Icon for ' + esc(cust[pickFor].n) + '</p><div class="icons">';
       PICK.forEach(function (n) {
@@ -1393,7 +1383,7 @@
   }
   function writeCust(parts, then) {
     writeLayout(parts).then(function () { return then && then(); }).then(function () {
-      cust = null; setUndo(null); say(then ? 'Saved. The unit restarts to add or remove brightness in Home Assistant.' : 'Saved.');
+      cust = null; setUndo(null); say(then ? 'Saved. The unit restarts to apply the dimming change.' : 'Saved.');
       location.hash = 'settings/van'; view = viewFromHash(); },
       function (e) {
         say(e && e.message === 'full' ? 'Too many changes to save. Reset a few names and try again.' :
@@ -1403,9 +1393,8 @@
 
   function wifiCard() {
     if (!find(/^wi-fi 1 name$/i, 'text')) return '';
-    var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network on this list that it can find, ' +
-      'and moves down the list if one drops out. The network it was set up with is always kept as the last choice. ' +
-      'If none can be reached, it starts a hotspot called "Openarc Setup" so you can fix the list from your phone, after signing in with the admin password.</p>';
+    var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network on this list it can find. ' +
+      'The network it was set up with is always the last choice. If none is in range, it starts an "Openarc Setup" hotspot so you can fix the list.</p>';
     for (var i = 1; i <= 3; i++) {
       var ne = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'), saved = ne && ne.state;
       var nv = edit['wn' + i] !== undefined ? edit['wn' + i] : (saved || '');
@@ -1415,7 +1404,7 @@
         '<input id="wp' + i + '" type="password" autocomplete="new-password" placeholder="' + (saved ? 'Password (leave blank to keep)' : 'Password') + '" value="' + esc(pv) + '">' +
         '</div></div>';
     }
-    return h + '<p class="mut">Saving restarts the unit. It is back in about a minute, on the new network if that one is in range.</p>' +
+    return h + '<p class="mut">Saving restarts the unit. It is back in about a minute.</p>' +
       '<button class="b wide" data-act="wifisave">Save and restart</button></section>';
   }
   function vpnCard() {
@@ -1424,7 +1413,7 @@
     var on = isOn(find(/^vpn connected$/i, 'binary_sensor')), en = find(/^vpn enabled$/i, 'switch');
     var ip = txt(/^vpn ip$/i), hint = txt(/vpn setup hint/i), src = txt(/vpn auth key source/i);
     return '<section class="glass card"><h3>' + ic('shield', 20) + 'Remote access (Tailscale)</h3>' +
-      '<p class="mut">Reach this page and Home Assistant from anywhere through your own Tailscale network. ' +
+      '<p class="mut">Reach this page from anywhere through your own Tailscale network. ' +
       'Make an auth key in the Tailscale admin console (Settings, Keys), paste it here and save.</p>' +
       '<p class="mut">Status: ' + (on ? 'Connected' + (ip ? ', address ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
       (src ? '<p class="mut">Auth key: ' + esc(src) + '</p>' : '') +
@@ -1804,7 +1793,7 @@
     '.lrow .dot{width:10px;height:10px;border-radius:3px;background:var(--acc);flex:0 0 auto}.bfoot .hl{margin-top:8px}' +
     '.lrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--edge)}.lrow:last-child{border:0}.lrow>svg{color:var(--lc,var(--acc));flex:0 0 auto}' +
     '.lrow span{flex:1;min-width:0}.lrow small{color:var(--mut)}.lrow em{font-style:normal;color:var(--mut);font-size:13px;min-width:52px;text-align:right}.lrow em.w{min-width:0}.lrow.mut span{color:var(--mut)}' +
-    'main.pg{max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}' +
+    'main.pg{max-width:680px;margin-left:auto;margin-right:auto}header:has(+main.pg){max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}' +
     '.snav{padding:2px 14px}.srow{display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:14px 2px;border:0;border-bottom:1px solid var(--edge);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
     '.srow:last-child{border:0}.srow>svg:first-child{color:var(--acc);flex:0 0 auto}.srow>svg:last-child{color:var(--mut);flex:0 0 auto}.srow div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}' +
     '.srow b{font-size:16px;font-weight:600}.srow span{color:var(--mut);font-size:14px}.srow span.w{color:var(--warn)}' +
