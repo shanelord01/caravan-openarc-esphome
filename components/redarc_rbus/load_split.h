@@ -14,8 +14,11 @@ namespace redarc_rbus {
 // Splits the system's one load current between the Rogue outputs.
 //
 // Each time an output turns on or off while the display is streaming, the step in the load
-// current is that output's draw. It is averaged into what is already known for that output and
-// saved. A step is skipped when another output changed in the same few seconds, or when the
+// current is that output's draw: the readings from 3 s after the change, against those before it,
+// each up to the next or back to the last change of any output. An output turned on and off again
+// within about 10 s, with nothing else changing in between, is read as one pulse: the load while it was
+// on against the load before and after. Each result is averaged into what is already known for that
+// output and saved. A change is skipped when other outputs changed too close to it, or when the
 // readings around it are missing. What no output accounts for is the mixed load: gear that is
 // always on, loads that cycle by themselves and anything not wired to a Rogue.
 //
@@ -59,7 +62,7 @@ class LoadSplit : public Component, public RawListener {
     uint32_t ms;
     float amps;
   };
-  struct Pending {
+  struct Change {
     uint8_t out;  // index into outputs_
     bool on;
     uint32_t ms;
@@ -77,8 +80,13 @@ class LoadSplit : public Component, public RawListener {
   };
 
   void changed_(uint8_t out, bool on);
-  void judge_(const Pending &p);
-  bool mean_(uint32_t from, uint32_t to, float &mean, uint32_t &first) const;
+  bool neighbours_(const Change &c, uint32_t &prev, bool &has_prev, uint32_t &next, bool &has_next) const;
+  bool before_(const Change &c, float &mean) const;
+  bool after_(const Change &c, float &mean) const;
+  bool pulse_(const Change &on, const Change &off);
+  void edge_(const Change &c);
+  void learn_(uint8_t out, float step, const char *how, float from, float to);
+  bool mean_(uint32_t from, uint32_t to, uint8_t min_n, float &mean) const;
   void tick_(uint32_t now);
   void publish_energy_();
   void save_energy_();
@@ -91,18 +99,22 @@ class LoadSplit : public Component, public RawListener {
   sensor::Sensor *mixed_energy_{nullptr};
 
   std::vector<Output> outputs_;
-  static const uint8_t RING = 72;  // one reading every 0.5 s at most: 36 s
+  static const uint8_t RING = 120;  // one reading every 0.5 s at most: 60 s
   Sample ring_[RING]{};
   uint8_t ring_head_{0};
   uint8_t ring_len_{0};
   float load_{NAN};
   uint32_t load_ms_{0};  // when the last reading came
 
-  std::vector<Pending> pending_;
-  uint32_t recent_[8]{};  // when outputs last changed, any of them
-  uint8_t recent_head_{0};
+  std::vector<Change> pending_;  // changes still to learn from, oldest first
+  static const uint8_t HIST = 32;
+  Change hist_[HIST]{};  // the last changes of any output
+  uint8_t hist_head_{0};
+  uint8_t hist_len_{0};
 
   Learned learned_{};
+  uint8_t odd_[MAX_OUTPUTS]{};       // results in a row far from what is learned, for each output
+  float odd_amps_[MAX_OUTPUTS]{};    // and their average
   Energy energy_{};
   ESPPreferenceObject learned_pref_;
   ESPPreferenceObject energy_pref_;

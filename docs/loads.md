@@ -12,11 +12,19 @@ The battery card on the home page shows the van's whole load, like **8.7 A**. Ta
 
 REDARC measures the van's total load, but not what each switch uses. So the unit works it out by watching.
 
-When you turn a switch on, the load goes up. When you turn it off, the load comes back down. The unit notes the load just before you switched, waits a few seconds for things to settle, then notes it again. The difference is what that switch draws.
+When you turn a switch on, the load goes up. When you turn it off, the load comes back down. The unit notes the load just before you switched, waits 3 seconds for things to settle, then notes it again. The difference is what that switch draws. If you turn something on for a few seconds and straight off again, it compares the load while it was on with the load before and after.
 
 For example, if the load is 5.0 A and you turn the kitchen light on, and it settles at 6.9 A, the kitchen light draws about 1.9 A.
 
 It does this every time a switch turns on or off, whether you switch it from the page, Home Assistant or the RedVision display, and averages the results. So the figures get steadier the more you use the van. The Loads page shows how many times it has measured each switch.
+
+## Can it mix things up?
+
+It's built to avoid it:
+
+- **Two things at once:** if another switch changes within about 6 seconds, it can't tell which one made the difference, so it skips that measurement. Turning on **All Lights** teaches it nothing for that reason.
+- **Something starting by itself:** if the fridge compressor or a pump kicks in at the same moment you flick a light, that one measurement will be off. Once a switch has been measured four times, a result far from what it knows is set aside.
+- **A real change:** if you swap a globe or plug in something bigger, the results will keep coming out different. After three in a row it accepts the new figure and starts again from there. You can also start over yourself with **Learn again**.
 
 ## What "Mixed" means
 
@@ -31,7 +39,7 @@ The split appears on the home page once the unit has learned at least one switch
 To teach it quickly:
 
 1. In Settings, **RedVision display**, set the connection to **Stay connected**. The unit only learns while it's connected to the display, so it can't learn between checks if it's set to check periodically.
-2. Turn things on and off one at a time, about **20 seconds apart**. The unit needs the load to be steady before and after a switch to measure it, so if two things change within a few seconds of each other, it skips that measurement.
+2. Turn things on and off one at a time. Leave each one on for at least **6 seconds**, and wait about 6 seconds before the next. The unit needs a few seconds of steady load either side of a change to measure it.
 3. Do each switch two or three times.
 
 You can also just use the van normally. It learns as you go.

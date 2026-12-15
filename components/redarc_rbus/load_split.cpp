@@ -16,13 +16,16 @@ static const char *const TAG = "load_split";
 static const uint32_t LEARNED_MAGIC = 0x4C534C31;  // "LSL1"
 static const uint32_t ENERGY_MAGIC = 0x4C534531;   // "LSE1"
 
-// Readings used either side of a change: the 10 s before it, and from 5 s to 16 s after it, so
-// the averaged current has settled.
+// Readings used either side of a change: from SETTLE_MS after it, while the averaged current
+// settles, up to AFTER_MS, and the BEFORE_MS before it. Each window also stops short of any other
+// change, and needs WINDOW_MS of readings to count.
 static const uint32_t BEFORE_MS = 10000;
-static const uint32_t BEFORE_GAP_MS = 500;
-static const uint32_t STREAMING_MS = 7000;  // readings must reach back this far before the change
-static const uint32_t SETTLE_MS = 5000;
-static const uint32_t AFTER_MS = 16000;
+static const uint32_t GAP_MS = 500;
+static const uint32_t SETTLE_MS = 3000;
+static const uint32_t AFTER_MS = 10000;
+static const uint32_t WINDOW_MS = 2000;
+// An output turned off this soon after it turned on, with nothing else changing, is one pulse.
+static const uint32_t PULSE_MS = AFTER_MS + 500;
 static const uint32_t TICK_MS = 10000;
 static const uint32_t PUBLISH_MS = 60000;
 static const uint32_t SAVE_MS = 600000;  // 10 min, so a crash or power cut loses little energy
@@ -60,7 +63,7 @@ void LoadSplit::setup() {
       e.sw->add_on_state_callback([this, i](bool on) { this->changed_(i, on); });
     }
   }
-  this->pending_.reserve(8);
+  this->pending_.reserve(HIST);
   const uint32_t now = millis();
   this->last_tick_ = this->last_publish_ = this->last_save_ = now;
   this->publish_energy_();
@@ -94,76 +97,183 @@ void LoadSplit::changed_(uint8_t out, bool on) {
   if (on == o.on)
     return;
   o.on = on;
-  const uint32_t now = millis();
-  this->recent_[this->recent_head_] = now;
-  this->recent_head_ = (this->recent_head_ + 1) % (sizeof(this->recent_) / sizeof(this->recent_[0]));
-  if (this->pending_.size() < 8)
-    this->pending_.push_back({out, on, now});
+  const Change c{out, on, millis()};
+  this->hist_[this->hist_head_] = c;
+  this->hist_head_ = (this->hist_head_ + 1) % HIST;
+  if (this->hist_len_ < HIST)
+    this->hist_len_++;
+  if (this->pending_.size() < HIST)
+    this->pending_.push_back(c);
 }
 
-bool LoadSplit::mean_(uint32_t from, uint32_t to, float &mean, uint32_t &first) const {
+// The mean of the readings in [from, to], if there are at least min_n of them.
+bool LoadSplit::mean_(uint32_t from, uint32_t to, uint8_t min_n, float &mean) const {
+  if ((int32_t) (to - from) < (int32_t) WINDOW_MS / 2)
+    return false;
   float sum = 0;
   uint8_t n = 0;
-  bool have_first = false;
+  uint32_t first = 0, last = 0;
   for (uint8_t k = 0; k < this->ring_len_; k++) {
     const Sample &s = this->ring_[(this->ring_head_ + RING - this->ring_len_ + k) % RING];
-    if (!within(s.ms, from, to))
-      continue;
-    if (!have_first) {
-      first = s.ms;
-      have_first = true;
+    if (within(s.ms, from, to)) {
+      if (n == 0)
+        first = s.ms;
+      last = s.ms;
+      sum += s.amps;
+      n++;
     }
-    sum += s.amps;
-    n++;
   }
-  if (n < 3)
+  // The readings must cover at least half the window, so a display that has only just connected
+  // doesn't stand in for it with a couple of readings.
+  if (n < min_n || last - first < (to - from) / 2)
     return false;
   mean = sum / n;
   return true;
 }
 
-void LoadSplit::judge_(const Pending &p) {
-  const Output &o = this->outputs_[p.out];
-  const unsigned rogue = o.idx / SLOT_OUTPUTS + 1, output = o.idx % SLOT_OUTPUTS + 1;
-  for (uint32_t r : this->recent_) {
-    if (r != 0 && r != p.ms && within(r, p.ms - BEFORE_MS, p.ms + AFTER_MS)) {
-      ESP_LOGD(TAG, "Rogue %u Output %u: another output changed at the same time, not learned", rogue, output);
-      return;
+// The changes of any output just before and just after c. A change at the same moment counts as
+// both, so neither window has room.
+bool LoadSplit::neighbours_(const Change &c, uint32_t &prev, bool &has_prev, uint32_t &next, bool &has_next) const {
+  has_prev = has_next = false;
+  for (uint8_t k = 0; k < this->hist_len_; k++) {
+    const Change &h = this->hist_[k];
+    if (h.ms == c.ms && h.out == c.out && h.on == c.on)
+      continue;
+    const int32_t d = (int32_t) (h.ms - c.ms);
+    if (d <= 0 && (!has_prev || (int32_t) (h.ms - prev) > 0)) {
+      prev = h.ms;
+      has_prev = true;
+    }
+    if (d >= 0 && (!has_next || (int32_t) (next - h.ms) > 0)) {
+      next = h.ms;
+      has_next = true;
     }
   }
-  float before, after;
-  uint32_t first_before = 0, first_after = 0;
-  if (!this->mean_(p.ms - BEFORE_MS, p.ms - BEFORE_GAP_MS, before, first_before) ||
-      !within(first_before, p.ms - BEFORE_MS, p.ms - STREAMING_MS) ||
-      !this->mean_(p.ms + SETTLE_MS, p.ms + AFTER_MS, after, first_after)) {
-    ESP_LOGD(TAG, "Rogue %u Output %u: no steady readings around the change, not learned", rogue, output);
-    return;
-  }
-  float step = p.on ? after - before : before - after;
+  return true;
+}
+
+bool LoadSplit::before_(const Change &c, float &mean) const {
+  uint32_t prev = 0, next = 0;
+  bool hp, hn;
+  this->neighbours_(c, prev, hp, next, hn);
+  uint32_t from = c.ms - BEFORE_MS;
+  // With the history full, a change in the window may have dropped out of it: then it can't be
+  // known to be quiet.
+  if (this->hist_len_ == HIST && (int32_t) (this->hist_[this->hist_head_].ms - from) > 0)
+    return false;
+  if (hp && (int32_t) (prev + SETTLE_MS - from) > 0)
+    from = prev + SETTLE_MS;
+  const uint32_t to = c.ms - GAP_MS;
+  return (int32_t) (to - from) >= (int32_t) WINDOW_MS && this->mean_(from, to, 2, mean);
+}
+
+bool LoadSplit::after_(const Change &c, float &mean) const {
+  uint32_t prev = 0, next = 0;
+  bool hp, hn;
+  this->neighbours_(c, prev, hp, next, hn);
+  const uint32_t from = c.ms + SETTLE_MS;
+  uint32_t to = c.ms + AFTER_MS;
+  if (hn && (int32_t) (to - (next - GAP_MS)) > 0)
+    to = next - GAP_MS;
+  return (int32_t) (to - from) >= (int32_t) WINDOW_MS && this->mean_(from, to, 2, mean);
+}
+
+void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, float to) {
+  const Output &o = this->outputs_[out];
+  const unsigned rogue = o.idx / SLOT_OUTPUTS + 1, output = o.idx % SLOT_OUTPUTS + 1;
   if (step < -0.3f) {
-    ESP_LOGD(TAG, "Rogue %u Output %u: the load went the wrong way (%.1f A), not learned", rogue, output, step);
+    ESP_LOGD(TAG, "Rogue %u Output %u %s: the load went the wrong way (%.1f A), not learned", rogue, output, how,
+             step);
     return;
   }
   step = std::max(0.0f, std::min(step, 60.0f));
   const uint16_t n = this->learned_.count[o.idx];
   float &a = this->learned_.amps[o.idx];
-  a = n == 0 ? step : a + (step - a) * (n < 4 ? 1.0f / (n + 1) : 0.25f);
-  if (n < 60000)
-    this->learned_.count[o.idx] = n + 1;
+  // Once an output is known, a result far from it is most likely something else starting or
+  // stopping by itself at the same moment (a fridge compressor, a pump), so it is set aside. Three
+  // in a row means the output itself has changed, and the learning starts again from them.
+  auto far = [](float x, float y) { return std::fabs(x - y) > std::max(0.5f, y * 0.5f); };
+  if (n >= 4 && far(step, a)) {
+    uint8_t &odd = this->odd_[o.idx];
+    float &odd_a = this->odd_amps_[o.idx];
+    // Odd results count towards a new figure only while they agree with each other.
+    if (odd == 0 || far(step, odd_a)) {
+      odd = 1;
+      odd_a = step;
+    } else {
+      odd_a += (step - odd_a) / (odd + 1);
+      odd++;
+    }
+    if (odd < 3) {
+      ESP_LOGD(TAG, "Rogue %u Output %u %s: %.1f A is far from the %.2f A learned, set aside", rogue, output, how,
+               step, a);
+      return;
+    }
+    ESP_LOGI(TAG, "Rogue %u Output %u: three results near %.2f A, far from %.2f A, learning it again", rogue, output,
+             odd_a, a);
+    this->learned_.count[o.idx] = 0;
+    step = odd_a;
+  }
+  this->odd_[o.idx] = 0;
+  const uint16_t m = this->learned_.count[o.idx];
+  a = m == 0 ? step : a + (step - a) * (m < 4 ? 1.0f / (m + 1) : 0.25f);
+  if (m < 60000)
+    this->learned_.count[o.idx] = m + 1;
   this->learned_pref_.save(&this->learned_);
-  ESP_LOGI(TAG, "Rogue %u Output %u turned %s: load %.1f A to %.1f A, now %.2f A (%u times)", rogue, output,
-           p.on ? "on" : "off", before, after, a, this->learned_.count[o.idx]);
+  ESP_LOGI(TAG, "Rogue %u Output %u %s: load %.1f A to %.1f A, now %.2f A (%u times)", rogue, output, how, from, to,
+           a, this->learned_.count[o.idx]);
+}
+
+// One change on its own: the readings after it against those before.
+void LoadSplit::edge_(const Change &c) {
+  float before, after;
+  if (!this->before_(c, before) || !this->after_(c, after)) {
+    const Output &o = this->outputs_[c.out];
+    ESP_LOGD(TAG, "Rogue %u Output %u turned %s: no steady readings either side, not learned",
+             o.idx / SLOT_OUTPUTS + 1, o.idx % SLOT_OUTPUTS + 1, c.on ? "on" : "off");
+    return;
+  }
+  this->learn_(c.out, c.on ? after - before : before - after, c.on ? "turned on" : "turned off", before, after);
+}
+
+// An output on, then off, with nothing else changing between: the load while it was on, against the
+// load before it went on and after it went off (either, if only one is steady).
+bool LoadSplit::pulse_(const Change &on, const Change &off) {
+  float during, before = 0, after = 0;
+  const bool hb = this->before_(on, before), ha = this->after_(off, after);
+  if (!(hb || ha) || !this->mean_(on.ms + SETTLE_MS, off.ms - GAP_MS, 2, during))
+    return false;
+  const float base = hb && ha ? (before + after) / 2 : (hb ? before : after);
+  this->learn_(on.out, during - base, "on and off", base, during);
+  return true;
 }
 
 void LoadSplit::loop() {
   const uint32_t now = millis();
-  for (size_t k = 0; k < this->pending_.size();) {
-    if (now - this->pending_[k].ms >= AFTER_MS + 500) {
-      const Pending p = this->pending_[k];
-      this->pending_.erase(this->pending_.begin() + k);
-      this->judge_(p);
+  while (!this->pending_.empty()) {
+    const Change c = this->pending_.front();
+    // A pulse: this output turned on and then off, with no other change between.
+    const Change *off = nullptr;
+    if (c.on && this->pending_.size() > 1) {
+      const Change &n = this->pending_[1];
+      uint32_t prev = 0, next = 0;
+      bool hp, hn;
+      this->neighbours_(c, prev, hp, next, hn);
+      // Only when the history shows nothing else changed between them.
+      if (n.out == c.out && !n.on && (uint32_t) (n.ms - c.ms) <= PULSE_MS && hn && next == n.ms)
+        off = &this->pending_[1];
+    }
+    const uint32_t last = off != nullptr ? off->ms : c.ms;
+    if (now - last < AFTER_MS + 500)
+      break;  // wait for the readings after it
+    if (off != nullptr) {
+      const Change o = *off;
+      this->pending_.erase(this->pending_.begin(), this->pending_.begin() + 2);
+      // Too short or unsteady to read as a pulse is too short to read as two changes as well.
+      this->pulse_(c, o);
     } else {
-      k++;
+      this->pending_.erase(this->pending_.begin());
+      this->edge_(c);
     }
   }
   if (now - this->last_tick_ >= TICK_MS)
@@ -248,6 +358,8 @@ std::string LoadSplit::learned_text() const {
 
 void LoadSplit::forget() {
   this->learned_ = Learned{};
+  for (auto &d : this->odd_)
+    d = 0;
   this->learned_.magic = LEARNED_MAGIC;
   this->learned_pref_.save(&this->learned_);
   ESP_LOGI(TAG, "Learned loads cleared");
