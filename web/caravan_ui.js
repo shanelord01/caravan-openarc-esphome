@@ -651,7 +651,7 @@
   function home() {
     var sw = allSwitches();
     // Two groups, stacked on a phone and side by side on a tablet or computer.
-    var h = header() + '<main class="home">' + capsules(sw) + '<div class="hcol l">' + (isAdmin() ? undoNote() : '') + battery();
+    var h = header() + '<main class="home">' + capsules(sw) + '<div class="hcol l"><h2>Status</h2>' + (isAdmin() ? undoNote() : '') + battery();
     if (live && !linkOk()) {
       var mode = find(/connection$/i, 'select');
       if (isOn(find(/^display busy$/i, 'binary_sensor')))
@@ -661,7 +661,7 @@
           mode && /periodic/i.test(mode.state) ? 'It checks every few minutes. Tap Connect now to switch straight away.' : 'Connecting...') +
         ' <button class="lnk" data-act="checknow">Connect now</button></div>';
     }
-    return h + sources() + tanks() + '</div><div class="hcol r">' + switches(sw) + '</div><p class="foot">Tap the gear to rename switches, change icons or colours. <button class="lnk" data-act="view" data-n="help">Help</button></p></main>';
+    return h + sources() + tanks() + '</div><div class="hcol r">' + switches(sw) + '</div></main>';
   }
 
   /* -------------------------------------------------------------- sign-in */
@@ -1059,7 +1059,8 @@
   // One restart in words: when, why, and how long the unit had run before it.
   function restartLine(r) {
     var t = r.when ? new Date(r.when * 1000).toLocaleString() : 'Time not known';
-    return t + ': ' + r.why + (r.ran >= 0 ? ', after running ' + ranText(r.ran) : '') + (r.crash ? ' (crash below)' : '');
+    return t + ': ' + r.why + (r.ran >= 0 ? ', after running ' + ranText(r.ran) : '') +
+      (r.free >= 0 ? '. Memory then: ' + r.free + ' KB free, largest block ' + r.big + ' KB' : '') + (r.crash ? ' (crash below)' : '');
   }
   function ranText(s) {
     if (s < 60) return s + 's';
@@ -1568,7 +1569,7 @@
     '@media(min-width:960px) and (min-height:480px){' +
       '#app.v-home,#app.v-settings,#app.v-help,#app.v-logs,#app.v-history{max-width:1060px}' +
       '.home{display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);column-gap:24px;align-items:start}' +
-      '.home>.caps,.home>.foot{grid-column:1/-1}.hcol.r>h2:first-child{margin-top:4px}' +
+      '.home>.caps,.home>.foot{grid-column:1/-1}.hcol>h2:first-child{margin-top:4px}' +
       'main.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:18px;align-items:start}' +
       'main.two>.scol>.card:first-child{margin-top:0}' +
       '.cat{margin:26px 4px 8px;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}' +

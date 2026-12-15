@@ -13,7 +13,8 @@ namespace esphome::crash_report {
 static const size_t TEXT_LEN = 1400;
 static const size_t CRASHES = 3;    // crashes kept, newest first
 static const size_t RESTARTS = 12;  // restarts kept, newest first
-static const size_t BY_LEN = 56;    // what asked for a software restart
+static const size_t BY_LEN = 100;   // what asked for a software restart, or the fault
+static const size_t FAULT_LEN = 160;  // ESP-IDF's message as the firmware stopped
 
 // One crash, as ESPHome's crash handler logged it. Slot 0 also keeps the owner's on/off choice.
 struct CrashStore {
@@ -29,7 +30,9 @@ struct RestartEntry {
   uint32_t ran;     // seconds it had run before the restart, UINT32_MAX if not known
   uint8_t reason;   // esp_reset_reason()
   uint8_t crash;    // 1 if a crash record was saved for this restart
-  char by[BY_LEN];  // for a software restart: what asked for it, "" if not recorded
+  uint8_t fault;    // 1 if by is the message the firmware stopped with
+  uint16_t free_kb, big_kb, min_kb;  // memory just before, UINT16_MAX if not known
+  char by[BY_LEN];  // what asked for a software restart, or the fault; "" if not recorded
 } __attribute__((packed));
 
 struct RestartLog {
@@ -72,7 +75,7 @@ class CrashReport : public Component
   static void on_log_(void *self, uint8_t level, const char *tag, const char *message, size_t len);
   void save_crashes_();
   void save_log_();
-  bool read_crash_();
+  bool read_crash_(const std::string &extra);
 
   const char *board_{""};
   ESPPreferenceObject pref_[CRASHES];

@@ -45,14 +45,14 @@ A unit that hasn't been added to Home Assistant accepts it only during the first
 
 ## The unit keeps restarting
 
-Settings, under This unit, has a **Restarts and crashes** card. It lists the unit's last 12 starts, newest first, each with when it started, why, and how long it had run before. Home Assistant's **Last Restart** sensor shows the newest one.
+Settings, under This unit, has a **Restarts and crashes** card. It lists the unit's last 12 starts, newest first, each with when it started, why, how long it had run before, and how much memory was free just before. Home Assistant's **Last Restart** sensor shows the newest one.
 
 | Reason | What it means |
 |---|---|
 | Power on | The power was off, or the unit was plugged in |
 | Software restart | The unit restarted itself on purpose. The reason after it says what asked: a firmware update, the Restart button, saving Wi-Fi networks, a new switch layout from the display, Tailscale not reconnecting, or another part of the software by name |
-| Crash | The software stopped with an error |
-| Task watchdog, Interrupt watchdog | The software stalled or froze and the chip restarted it |
+| Crash | The software stopped with an error. It shows the message the software stopped with, such as a stack overflow and the task it was in |
+| Task watchdog, Interrupt watchdog | The software stalled or froze and the chip restarted it. A task watchdog names the tasks that stalled |
 | Brownout | The supply voltage dropped too low |
 
 Turn on the **Crash report** on the same card to keep the details of a crash. The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. Tap **Copy** to copy the restarts and crashes together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.

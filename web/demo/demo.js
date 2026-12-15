@@ -275,8 +275,8 @@
     kiosks: [{ id: 3, name: 'Lounge tablet' }] };
   var demoNow = Math.floor(Date.now() / 1000);
   var crashState = { on: false, board: 'atoms3r', crashes: [], restarts: [
-    { when: demoNow - 3 * 3600, ran: 187200, crash: false, why: 'Software restart: Firmware update installed' },
-    { when: demoNow - 190800, ran: -1, crash: false, why: 'Power on' }] };
+    { when: demoNow - 3 * 3600, ran: 187200, crash: false, free: 73, big: 31, why: 'Software restart: Firmware update installed' },
+    { when: demoNow - 190800, ran: -1, crash: false, free: -1, big: -1, why: 'Power on' }] };
   function handle(path, query, method, body) {
     var parts = path.split('/').map(decodeURIComponent);   // ['', dom, name, action]
     var dom = parts[1], name = parts[2], act = parts[3], q = form(body || query);

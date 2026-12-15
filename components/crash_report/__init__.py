@@ -42,3 +42,5 @@ async def to_code(config):
     request_log_listener()
     # A firmware update notes itself as the reason for the restart that follows it.
     request_ota_state_listeners()
+    # Keeps ESP-IDF's abort message (a stack overflow names its task) for the next start.
+    cg.add_build_flag("-Wl,--wrap=esp_system_abort")

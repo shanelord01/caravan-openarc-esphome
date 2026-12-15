@@ -8,7 +8,13 @@
 #ifdef USE_ESP32_CRASH_HANDLER
 #include "esphome/components/esp32/crash_handler.h"
 #endif
+#include <esp_attr.h>
 #include <esp_system.h>
+#include <esp_heap_caps.h>
+#include <esp_task_wdt.h>
+#include <esp_private/cache_utils.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <algorithm>
 #include <cstring>
 #include <ctime>
@@ -21,8 +27,8 @@ static const char *const TAG = "crash_report";
 // the crash already saved.
 static const uint32_t PREF_KEY[CRASHES] = {0x43524831, 0x43524832, 0x43524833};  // "CRH1".."CRH3"
 static const uint32_t MAGIC = 0x43524831;
-static const uint32_t LOG_KEY = 0x52535431;  // "RST1"
-static const uint32_t LOG_MAGIC = 0x52535431;
+static const uint32_t LOG_KEY = 0x52535432;  // "RST2"
+static const uint32_t LOG_MAGIC = 0x52535432;
 // Unix time later than this means the clock has been set (2024-01-01).
 static const time_t CLOCK_SET = 1704067200;
 
@@ -51,16 +57,91 @@ static const uint8_t NUM_REASONS = sizeof(REASONS) / sizeof(REASONS[0]);
 // carries its own check, so the garbage after power-on is never read as a note.
 static const uint32_t ALIVE_MAGIC = 0x414C5645;  // "ALVE"
 static const uint32_t BY_MAGIC = 0x42594259;     // "BYBY"
+static const uint32_t FAULT_MAGIC = 0x464C5431;  // "FLT1"
+static const uint32_t MEM_MAGIC = 0x4D454D31;    // "MEM1"
+static const size_t NAME_LEN = CONFIG_FREERTOS_MAX_TASK_NAME_LEN + 1;
 struct RtcNote {
   uint32_t alive_magic;
   uint32_t alive;  // seconds since this start, updated every second
   uint32_t alive_check;
   uint32_t by_magic;
   char by[BY_LEN];
+  // Written as the firmware stops: ESP-IDF's abort message, or the tasks the watchdog caught, and
+  // the task each core was running. ESPHome's crash record keeps neither.
+  uint32_t fault_magic;
+  char fault[FAULT_LEN];
+  char running[2][NAME_LEN];
+  // Memory, updated every second.
+  uint32_t mem_magic;
+  uint16_t free_kb, big_kb, min_kb;
+  uint16_t mem_check;
 };
 static RtcNote rtc_note __attribute__((section(".noinit")));  // NOLINT
 
 CrashReport *global_crash_report = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+}  // namespace esphome::crash_report
+
+// No library calls in the three functions below: they run as the firmware stops, sometimes in an
+// interrupt or with flash unreadable, so they are kept in IRAM and copy bytes by hand.
+namespace {
+using esphome::crash_report::rtc_note;
+
+IRAM_ATTR void put(char *dst, size_t cap, size_t &n, const char *src) {
+  if (src == nullptr) return;
+  for (size_t i = 0; src[i] && n < cap - 1; i++) dst[n++] = src[i];
+  dst[n] = 0;
+}
+
+IRAM_ATTR void note_running() {
+  for (int core = 0; core < portNUM_PROCESSORS && core < 2; core++) {
+    size_t n = 0;
+    rtc_note.running[core][0] = 0;
+    TaskHandle_t t = xTaskGetCurrentTaskHandleForCore(core);
+    if (t != nullptr) put(rtc_note.running[core], esphome::crash_report::NAME_LEN, n, pcTaskGetName(t));
+  }
+}
+
+size_t twdt_n = 0;
+int twdt_part = 0;
+IRAM_ATTR void twdt_line(void *, const char *msg) {
+  // ESP-IDF sends a heading, then "\n - ", name and core for each task that stalled.
+  if (twdt_part++ == 0) return;
+  if (msg[0] == '\n') {
+    put(rtc_note.fault, esphome::crash_report::FAULT_LEN, twdt_n, twdt_part > 2 ? ", " : " ");
+    return;
+  }
+  put(rtc_note.fault, esphome::crash_report::FAULT_LEN, twdt_n, msg);
+}
+}  // namespace
+
+// Every abort goes through esp_system_abort with ESP-IDF's message: a stack overflow (naming the
+// task), a failed assert (file, line and test), abort() (where it was called), a failed
+// allocation. Wrapped (linker --wrap, set in __init__.py) to keep the message for the next start.
+extern "C" [[noreturn]] void __real_esp_system_abort(const char *details);
+extern "C" [[noreturn]] IRAM_ATTR void __wrap_esp_system_abort(const char *details) {
+  size_t n = 0;
+  rtc_note.fault[0] = 0;
+  put(rtc_note.fault, esphome::crash_report::FAULT_LEN, n, details);
+  // The task lookups are in flash. A stack overflow can come mid flash write, with the cache off.
+  if (spi_flash_cache_enabled()) note_running();
+  else rtc_note.running[0][0] = rtc_note.running[1][0] = 0;
+  rtc_note.fault_magic = esphome::crash_report::FAULT_MAGIC;
+  __real_esp_system_abort(details);
+}
+
+// ESP-IDF calls this when the task watchdog fires, before it stops the firmware.
+extern "C" IRAM_ATTR void esp_task_wdt_isr_user_handler(void) {
+  twdt_n = 0;
+  twdt_part = 0;
+  rtc_note.fault[0] = 0;
+  put(rtc_note.fault, esphome::crash_report::FAULT_LEN, twdt_n, "Task watchdog, did not respond:");
+  esp_task_wdt_print_triggered_tasks(twdt_line, nullptr, nullptr);
+  note_running();
+  rtc_note.fault_magic = esphome::crash_report::FAULT_MAGIC;
+}
+
+namespace esphome::crash_report {
 
 void note_restart(const char *why) {
   if (why == nullptr) return;
@@ -85,6 +166,9 @@ static std::string why_words(const RestartEntry &e) {
   if (e.by[0] == 0) {
     if (e.reason == ESP_RST_SW) w += ", cause not recorded";
   } else if (e.reason == ESP_RST_SW) {
+    w += ": ";
+    w += e.by;
+  } else if (e.fault) {
     w += ": ";
     w += e.by;
   } else if (e.reason == ESP_RST_WDT) {
@@ -132,6 +216,35 @@ void CrashReport::setup() {
     rtc_note.by[BY_LEN - 1] = 0;
     memcpy(e.by, rtc_note.by, BY_LEN);
   }
+  e.free_kb = e.big_kb = e.min_kb = UINT16_MAX;
+  if (rtc_note.mem_magic == MEM_MAGIC &&
+      rtc_note.mem_check == (uint16_t) (rtc_note.free_kb ^ rtc_note.big_kb ^ rtc_note.min_kb ^ 0x5A5A)) {
+    e.free_kb = rtc_note.free_kb;
+    e.big_kb = rtc_note.big_kb;
+    e.min_kb = rtc_note.min_kb;
+  }
+  // What the firmware said as it stopped. It replaces a restart that was asked for, as the fault
+  // is what happened.
+  std::string fault;
+  if (rtc_note.fault_magic == FAULT_MAGIC) {
+    rtc_note.fault[FAULT_LEN - 1] = 0;
+    rtc_note.running[0][NAME_LEN - 1] = 0;
+    rtc_note.running[1][NAME_LEN - 1] = 0;
+    const char *f = rtc_note.fault;
+    if (strncmp(f, "***ERROR*** ", 12) == 0) f += 12;
+    fault = f;
+    while (!fault.empty() && (fault.back() == '\n' || fault.back() == ' ')) fault.pop_back();
+    snprintf(e.by, BY_LEN, "%s", fault.c_str());
+    e.fault = 1;
+    fault = "Stopped with: " + fault + "\nRunning: core 0 " + (rtc_note.running[0][0] ? rtc_note.running[0] : "?") +
+            ", core 1 " + (rtc_note.running[1][0] ? rtc_note.running[1] : "?") + "\n";
+  }
+  if (e.free_kb != UINT16_MAX) {
+    char m[96];
+    snprintf(m, sizeof(m), "Memory before: %u KB free, largest block %u KB, lowest %u KB\n", e.free_kb, e.big_kb,
+             e.min_kb);
+    fault += m;
+  }
   memset(&rtc_note, 0, sizeof(rtc_note));
   rtc_note.alive_magic = ALIVE_MAGIC;
   rtc_note.alive_check = ALIVE_MAGIC;
@@ -155,7 +268,7 @@ void CrashReport::setup() {
     this->log_.magic = LOG_MAGIC;
   }
 
-  bool saved_crash = this->enabled_ && this->read_crash_();
+  bool saved_crash = this->enabled_ && this->read_crash_(fault);
   e.crash = saved_crash ? 1 : 0;
   {
     std::lock_guard<std::mutex> lock(this->mu_);
@@ -178,7 +291,7 @@ void CrashReport::setup() {
 }
 
 // Copies ESPHome's crash record, if it has one and it is new, to the front of the list.
-bool CrashReport::read_crash_() {
+bool CrashReport::read_crash_(const std::string &extra) {
 #ifdef USE_ESP32_CRASH_HANDLER
   // ESPHome keeps the record until an ESPHome API client has read it, so the same crash can be
   // here again after a plain restart: it is only saved when it differs from the newest one kept.
@@ -189,7 +302,13 @@ bool CrashReport::read_crash_() {
   this->capturing_ = false;
   if (this->capture_.empty()) return false;  // the logger's level for esp32.crash drops the lines
 
-  std::string text = std::string("Read by firmware ") + ESPHOME_PROJECT_VERSION + " (" + this->board_ + ")\n" + this->capture_;
+  std::string text = std::string("Read by firmware ") + ESPHOME_PROJECT_VERSION + " (" + this->board_ + ")\n";
+  // The notes above belong to the last restart, so they go with the record only if that restart was
+  // the crash: ESPHome keeps its record until an API client reads it, so it can be older.
+  uint8_t r = (uint8_t) esp_reset_reason();
+  if (r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT) text += extra;
+  else text += "Older crash, from before the last restart\n";
+  text += this->capture_;
   this->capture_.clear();
   this->capture_.shrink_to_fit();
   if (text.size() >= TEXT_LEN) text.resize(TEXT_LEN - 1);
@@ -214,6 +333,11 @@ void CrashReport::loop() {
     this->last_alive_ = now_ms;
     rtc_note.alive = now_ms / 1000;
     rtc_note.alive_check = rtc_note.alive ^ ALIVE_MAGIC;
+    rtc_note.free_kb = (uint16_t) (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    rtc_note.big_kb = (uint16_t) (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024);
+    rtc_note.min_kb = (uint16_t) (heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    rtc_note.mem_check = (uint16_t) (rtc_note.free_kb ^ rtc_note.big_kb ^ rtc_note.min_kb ^ 0x5A5A);
+    rtc_note.mem_magic = MEM_MAGIC;
   }
   // Dates this start, and a crash saved on it, once the clock is set.
   if (!this->need_time_) return;
@@ -327,7 +451,9 @@ std::string CrashReport::json() const {
     const RestartEntry &e = this->log_.entry[i];
     if (i) j += ',';
     j += "{\"when\":" + to_string(e.when) + ",\"ran\":" + (e.ran == UINT32_MAX ? std::string("-1") : to_string(e.ran)) +
-         ",\"crash\":" + (e.crash ? "true" : "false") + ",\"why\":";
+         ",\"crash\":" + (e.crash ? "true" : "false") + ",\"free\":" +
+         (e.free_kb == UINT16_MAX ? std::string("-1") : to_string(e.free_kb)) + ",\"big\":" +
+         (e.big_kb == UINT16_MAX ? std::string("-1") : to_string(e.big_kb)) + ",\"why\":";
     json_str(j, why_words(e).c_str());
     j += '}';
   }
