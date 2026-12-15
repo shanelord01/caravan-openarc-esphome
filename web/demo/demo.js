@@ -115,10 +115,10 @@
   add('number', 'Check Every', saved.num['Check Every'] !== undefined ? saved.num['Check Every'] : 5, { uom: 'min' });
   var TEXTS = {
     'Display MAC': 'D4:CA:6E:00:00:01', 'Page Title': 'Demo caravan',
-    'Page Layout 1': '50.13~~~~o|48.17~~~~~~d', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
+    'Page Layout 1': '48.16~~~~~~d|48.17~~~~~~d|48.18~~~~~~d|48.19~~~~~~d|50.13~~~~o', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
     'Wi-Fi 1 Name': 'Van Wi-Fi', 'Wi-Fi 1 Password': '', 'Wi-Fi 2 Name': '', 'Wi-Fi 2 Password': '',
     'Wi-Fi 3 Name': '', 'Wi-Fi 3 Password': '',
-    'All Lights Group': '48.16 48.17 48.18 48.19', 'Van Template': 'Zone RV', 'Dimmable Lights': '48.17'
+    'All Lights Group': '48.16 48.17 48.18 48.19', 'Van Template': 'Zone RV', 'Dimmable Lights': '48.16 48.17 48.18 48.19'
   };
   Object.keys(TEXTS).forEach(function (n) { add('text', n, saved.txt[n] !== undefined ? saved.txt[n] : TEXTS[n]); });
   // A brightness for each light marked dimmable, as the unit has after its restart.
