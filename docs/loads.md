@@ -1,8 +1,8 @@
 # See what's using power
 
-The battery card on the home page shows the van's whole load, like **8.7 A**. Tap **Loads** under that figure and the card opens to show where the power is going: each switch that's on, what it draws, and the rest under **Mixed**. Tap **Loads** again to close it.
+The battery card on the home page shows the van's whole load, like **8.7 A**. Tap **Loads** under that figure and the card opens to show where the power is going: each switch that's on, what it draws, and the rest under **Mixed**. Tap **Loads** again to close it. Each switch has its own colour in the bar, matching the dot next to its name, and Mixed is grey.
 
-<p align="center"><img src="images/loads-home.png" width="300" alt="The battery card with Loads open: Fridge 4.0 A, Starlink 2.5 A, GPS 0.1 A and Mixed 2.1 A"></p>
+<p align="center"><img src="images/loads-home.png" width="300" alt="The battery card with Loads open: Fridge 4.0 A, Starlink 2.5 A, Kitchen Light 1.9 A, GPS 0.1 A and Mixed 0.7 A, each in its own colour"></p>
 
 **More detail** opens the Loads page, which also lists every switch and what the unit has learned it draws.
 

@@ -599,8 +599,8 @@
   function splitRow(ls) {
     var bar = '', rows = '', V = num(/^battery voltage$/i) || 13.2;
     ls.parts.concat([ls.mix]).forEach(function (p) {
-      if (p.a > 0) bar += '<i style="flex:' + p.a.toFixed(2) + ';opacity:' + p.o + '"></i>';
-      rows += '<div class="lrow' + (p === ls.mix ? ' mut' : '') + '"><i class="dot" style="opacity:' + p.o + '"></i><span>' + esc(p.n) + '</span>' +
+      if (p.a > 0) bar += '<i style="flex:' + p.a.toFixed(2) + ';' + p.s + '"></i>';
+      rows += '<div class="lrow' + (p === ls.mix ? ' mut' : '') + '"><i class="dot" style="' + p.s + '"></i><span>' + esc(p.n) + '</span>' +
         '<b>' + p.a.toFixed(1) + ' A</b><em>' + Math.round(p.a * V) + ' W</em></div>';
     });
     return '<div class="lsplit"><span class="lbar">' + bar + '</span>' + rows + '</div>';
@@ -630,9 +630,11 @@
     var f = sum > load && sum > 0 ? load / sum : 1;   // more than the whole load: each gets its share
     parts.forEach(function (p) { p.a *= f; });
     parts.sort(function (a, b) { return b.a - a.a; });
-    var OP = [1, 0.72, 0.52, 0.4, 0.32];
-    parts.forEach(function (p, i) { p.o = OP[Math.min(i, OP.length - 1)]; });
-    return { total: load, parts: parts, mix: { n: 'Mixed', a: Math.max(0, load - sum * f), o: 0.2 }, learned: L };
+    // Clearly different colours, the theme's accent first, leaving out the one that looks like it.
+    var near = { spring: '#4f9a3a', summer: '#e0861e', autumn: '#e0861e', winter: '#3d7fc0' }[document.documentElement.getAttribute('data-theme')];
+    var COL = ['var(--acc)'].concat(['#3d7fc0', '#8a5cc2', '#4f9a3a', '#cf4b5b', '#229a96', '#e0861e'].filter(function (c) { return c !== near; }));
+    parts.forEach(function (p, i) { p.s = 'background:' + COL[i % COL.length]; p.c = COL[i % COL.length]; });
+    return { total: load, parts: parts, mix: { n: 'Mixed', a: Math.max(0, load - sum * f), s: 'background:var(--mut);opacity:.35', c: 'var(--mut)' }, learned: L };
   }
   function kv(v, l) { return '<div><b>' + v + '</b><span>' + l + '</span></div>'; }
 
@@ -980,16 +982,16 @@
     var h = '<header>' + back(loadsBack) + '<div class="hd"><h1>Loads</h1></div></header><main class="pg">';
     if (!ls) return h + '<section class="glass card"><p class="mut">Nothing learned yet. The unit learns what each switch draws from the change in the load ' +
       'when it turns on or off, while it is connected to the display. Turn a few things on and off, a few seconds apart.</p></section></main>';
-    var row = function (icon, name, sub, a, mut) {
-      return '<div class="lrow' + (mut ? ' mut' : '') + '">' + ic(icon, 20) + '<span>' + esc(name) + (sub ? ' <small>' + sub + '</small>' : '') + '</span>' +
+    var row = function (icon, name, sub, a, mut, col) {
+      return '<div class="lrow' + (mut ? ' mut' : '') + '"' + (col ? ' style="--lc:' + col + '"' : '') + '>' + ic(icon, 20) + '<span>' + esc(name) + (sub ? ' <small>' + sub + '</small>' : '') + '</span>' +
         '<b>' + a.toFixed(1) + ' A</b><em>' + Math.round(a * V) + ' W</em></div>';
     };
     var bar = '';
-    ls.parts.concat([ls.mix]).forEach(function (p) { if (p.a > 0) bar += '<i style="flex:' + p.a.toFixed(2) + ';opacity:' + p.o + '"></i>'; });
+    ls.parts.concat([ls.mix]).forEach(function (p) { if (p.a > 0) bar += '<i style="flex:' + p.a.toFixed(2) + ';' + p.s + '"></i>'; });
     h += '<section class="glass card"><h3>' + ic('bolt', 20) + 'Using now</h3><p class="hro"><b class="big">' + ls.total.toFixed(1) + ' A</b>' +
       Math.round(ls.total * V) + ' W</p><span class="lbar">' + bar + '</span>';
-    ls.parts.forEach(function (p) { h += row(p.i, p.n, /fridge|freezer|pump|compressor/i.test(p.n) ? 'varies' : '', p.a); });
-    h += row('list', 'Mixed', 'always on, and the rest', ls.mix.a, true) + '</section>';
+    ls.parts.forEach(function (p) { h += row(p.i, p.n, /fridge|freezer|pump|compressor/i.test(p.n) ? 'varies' : '', p.a, false, p.c); });
+    h += row('list', 'Mixed', 'always on, and the rest', ls.mix.a, true, ls.mix.c) + '</section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'What each switch draws</h3>' +
       '<p class="mut">Learned from the change in the load each time a switch turns on or off.</p>';
     allSwitches().forEach(function (x) {
@@ -1722,7 +1724,7 @@
     '.lsplit{flex:0 0 100%;margin-top:14px;padding-top:12px;border-top:1px solid var(--edge)}' +
     '.lbar{display:flex;gap:3px;height:12px;border-radius:6px;overflow:hidden;margin:0 0 6px}.lbar i{background:var(--acc);min-width:3px}' +
     '.lrow .dot{width:10px;height:10px;border-radius:3px;background:var(--acc);flex:0 0 auto}.bfoot .hl{margin-top:8px}' +
-    '.lrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--edge)}.lrow:last-child{border:0}.lrow>svg{color:var(--acc);flex:0 0 auto}' +
+    '.lrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--edge)}.lrow:last-child{border:0}.lrow>svg{color:var(--lc,var(--acc));flex:0 0 auto}' +
     '.lrow span{flex:1;min-width:0}.lrow small{color:var(--mut)}.lrow em{font-style:normal;color:var(--mut);font-size:13px;min-width:52px;text-align:right}.lrow em.w{min-width:0}.lrow.mut span{color:var(--mut)}' +
     'main.pg{max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}' +
     '.snav{padding:2px 14px}.srow{display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:14px 2px;border:0;border-bottom:1px solid var(--edge);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
