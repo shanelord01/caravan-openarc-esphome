@@ -147,7 +147,7 @@
       d.value = !!e.v; d.state = e.v ? 'ON' : 'OFF';
     } else if (e.dom === 'update') {
       d.state = e.v; d.value = VERSION; d.current_version = VERSION; d.summary = 'Openarc ' + VERSION;
-      d.release_url = 'https://github.com/shanelord01/caravan-redvision-esphome/releases';
+      d.release_url = 'https://github.com/shanelord01/caravan-openarc-esphome/releases';
     } else { d.state = String(e.v); d.value = String(e.v); }
     return JSON.stringify(d);
   }

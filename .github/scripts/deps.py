@@ -28,7 +28,7 @@ INSTALLER = os.path.join(ROOT, "installer", "index.html")
 
 
 def get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "caravan-redvision-deps"})
+    req = urllib.request.Request(url, headers={"User-Agent": "caravan-openarc-deps"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read()
 

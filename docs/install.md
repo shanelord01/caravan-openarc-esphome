@@ -2,7 +2,7 @@
 
 This takes about 15 minutes. You need the board (an Atom or a Freenove board), a USB-C cable that carries data (some cheap cables only carry power), and a computer with Chrome or Edge.
 
-Want to see it first? The **[demo](https://shanelord01.github.io/caravan-redvision-esphome/demo/)** runs the full page with a sample caravan in your browser. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real van.
+Want to see it first? The **[demo](https://shanelord01.github.io/caravan-openarc-esphome/demo/)** runs the full page with a sample caravan in your browser. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real van.
 
 ## Which board to buy
 
@@ -20,7 +20,7 @@ If your caravan router already runs Tailscale (for example a Teltonika RUTX50), 
 
 ## Install the software
 
-1. On a computer, open the **[web installer](https://shanelord01.github.io/caravan-redvision-esphome/)** in Chrome or Edge.
+1. On a computer, open the **[web installer](https://shanelord01.github.io/caravan-openarc-esphome/)** in Chrome or Edge.
 2. Choose your board: **AtomS3 Lite**, **AtomS3R** or **Freenove ESP32-S3**.
 3. Plug the board into the computer. On a Freenove board, use the USB port marked **USB-UART**.
 4. Click **Install**, pick the port that appears (on an Atom it often mentions "USB JTAG", on a Freenove board "USB Single Serial"), and confirm. Tick **Erase device** if asked.

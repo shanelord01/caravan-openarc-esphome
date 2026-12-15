@@ -11,8 +11,8 @@ substitutions:
   friendly_name: Caravan
   version: dev
   ref: caravan
-  components_source: github://shanelord01/caravan-redvision-esphome@${ref}
-  manifest_url: https://shanelord01.github.io/caravan-redvision-esphome/atoms3-lite.json
+  components_source: github://shanelord01/caravan-openarc-esphome@${ref}
+  manifest_url: https://shanelord01.github.io/caravan-openarc-esphome/atoms3-lite.json
   release_board: atoms3-lite
   button_pin: GPIO41
 

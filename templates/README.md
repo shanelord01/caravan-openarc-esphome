@@ -72,7 +72,7 @@ on until they are renamed there.
 
 ## Adding a template from Discussions
 
-Owners share templates in the [Templates](https://github.com/shanelord01/caravan-redvision-esphome/discussions/categories/templates)
+Owners share templates in the [Templates](https://github.com/shanelord01/caravan-openarc-esphome/discussions/categories/templates)
 category, using its form. To add one:
 
 1. Save the file as `templates/<brand>/<id>.json`.

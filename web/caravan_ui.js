@@ -208,7 +208,7 @@
   // A template only changes the page layout and the All Lights group: the unit finds the switches
   // and tanks itself.
   var BUILTIN = [];   // filled in from templates/ by the release build
-  var TEMPLATES_URL = 'https://raw.githubusercontent.com/shanelord01/caravan-redvision-esphome/caravan/templates/';
+  var TEMPLATES_URL = 'https://raw.githubusercontent.com/shanelord01/caravan-openarc-esphome/caravan/templates/';
   var tpls = null, tplsOnline = false, tplsLoading = false, tplMsg = '';
   function groupKeys() {
     var g = find(/^all lights group$/i, 'text');
@@ -1055,7 +1055,7 @@
       '<p class="mut">If you forget the admin password, type a backup code instead, then set a new password. ' +
       'If the codes are lost too, hold the button on the unit for 10 seconds, then let go. That clears both passwords and the kiosks, and the page asks for a new admin password.</p></section>';
     h += '<section class="glass card"><h3>' + ic('gear', 20) + 'More help</h3>' +
-      '<p class="mut">Guides for Home Assistant and remote access: github.com/shanelord01/caravan-redvision-esphome</p></section>';
+      '<p class="mut">Guides for Home Assistant and remote access: github.com/shanelord01/caravan-openarc-esphome</p></section>';
     return h + '</div></main>';
   }
 

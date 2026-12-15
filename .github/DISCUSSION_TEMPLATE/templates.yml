@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Share a van template for your brand or model, or ask for one. To make the file, sign in as admin on your unit's page, open Settings, Switches and template, and tap **Save as a file** at the bottom. [Step-by-step guide](https://github.com/shanelord01/caravan-redvision-esphome/discussions/2).
+        Share a van template for your brand or model, or ask for one. To make the file, sign in as admin on your unit's page, open Settings, Switches and template, and tap **Save as a file** at the bottom. [Step-by-step guide](https://github.com/shanelord01/caravan-openarc-esphome/discussions/2).
   - type: input
     id: brand
     attributes:

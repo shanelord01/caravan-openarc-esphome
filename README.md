@@ -8,7 +8,7 @@ It runs on a small ESP32-S3 board (an M5Stack Atom or a Freenove board) that plu
 
 Works with caravans that have a REDARC RedVision display and Manager with TVMS Rogues. The unit reads your switches and tanks from RedVision itself, so it isn't tied to one brand. A [template](templates) for your brand or model fills in names, icons and the All Lights switch. Zone RV has one so far, and you can save your own setup as a template to share.
 
-**[Try the demo](https://shanelord01.github.io/caravan-redvision-esphome/demo/)**: the full page with a sample caravan, running in your browser. Switch lights and pumps, change colours, apply a template or run the setup. Nothing is connected to a real van, and changes stay in your browser.
+**[Try the demo](https://shanelord01.github.io/caravan-openarc-esphome/demo/)**: the full page with a sample caravan, running in your browser. Switch lights and pumps, change colours, apply a template or run the setup. Nothing is connected to a real van, and changes stay in your browser.
 
 > This is a community project. It is not made, supported or endorsed by REDARC or Zone RV. Use it at your own risk. It does not replace the RedVision display or app, and it does not change how your system is set up.
 
@@ -56,7 +56,7 @@ Then, if you want:
 - **[Check the van from anywhere with Tailscale](docs/remote-access.md)**
 - **[Read about security](docs/security.md)**, especially if the van is stored away from home
 
-Every feature is explained with screenshots in the **[wiki](https://github.com/shanelord01/caravan-redvision-esphome/wiki)**. Questions and van templates go in **[Discussions](https://github.com/shanelord01/caravan-redvision-esphome/discussions)**.
+Every feature is explained with screenshots in the **[wiki](https://github.com/shanelord01/caravan-openarc-esphome/wiki)**. Questions and van templates go in **[Discussions](https://github.com/shanelord01/caravan-openarc-esphome/discussions)**.
 
 If something isn't working, see [Troubleshooting](docs/troubleshooting.md) and [Access, passwords and kiosks](docs/sign-in.md).
 

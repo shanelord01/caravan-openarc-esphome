@@ -61,8 +61,8 @@ To read the addresses yourself, download the `.elf` file for your board and vers
 
 ## Update failed
 
-The unit keeps running its old version if an update doesn't finish. Check the van has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-redvision-esphome/). Choose **Install** (not erase) to keep your settings.
+The unit keeps running its old version if an update doesn't finish. Check the van has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-openarc-esphome/). Choose **Install** (not erase) to keep your settings.
 
 ## Start again from scratch
 
-On the [web installer](https://shanelord01.github.io/caravan-redvision-esphome/), install with **Erase device** ticked. This clears everything, including Wi-Fi, pairing and the password.
+On the [web installer](https://shanelord01.github.io/caravan-openarc-esphome/), install with **Erase device** ticked. This clears everything, including Wi-Fi, pairing and the password.
