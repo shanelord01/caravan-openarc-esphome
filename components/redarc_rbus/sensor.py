@@ -35,6 +35,17 @@ CONF_LOAD_POWER = "load_power"
 CONF_LOAD_ENERGY = "load_energy"
 CONF_MIXED_POWER = "mixed_power"
 CONF_MIXED_ENERGY = "mixed_energy"
+CONF_BATTERY_POWER_ID = "battery_power_id"
+CONF_BATTERY_CHARGE_ENERGY = "battery_charge_energy"
+CONF_BATTERY_DISCHARGE_ENERGY = "battery_discharge_energy"
+CONF_CAR_VOLTAGE_ID = "car_voltage_id"
+CONF_CAR_CURRENT_ID = "car_current_id"
+CONF_CAR_POWER = "car_power"
+CONF_CAR_ENERGY = "car_energy"
+CONF_MAINS_VOLTAGE_ID = "mains_voltage_id"
+CONF_MAINS_CURRENT_ID = "mains_current_id"
+CONF_MAINS_POWER = "mains_power"
+CONF_MAINS_ENERGY = "mains_energy"
 
 LoadSplit = redarc_rbus_ns.class_("LoadSplit", cg.Component)
 
@@ -214,6 +225,19 @@ CONFIG_SCHEMA = (
                     cv.Optional(CONF_LOAD_ENERGY): _energy(),
                     cv.Optional(CONF_MIXED_POWER): _power(),
                     cv.Optional(CONF_MIXED_ENERGY): _energy(),
+                    # Energy into and out of the battery, from its power.
+                    cv.Inclusive(CONF_BATTERY_POWER_ID, "battery"): cv.use_id(sensor.Sensor),
+                    cv.Inclusive(CONF_BATTERY_CHARGE_ENERGY, "battery"): _energy(),
+                    cv.Inclusive(CONF_BATTERY_DISCHARGE_ENERGY, "battery"): _energy(),
+                    # Energy in from the car (DC-DC) and mains chargers, from their volts and amps.
+                    cv.Inclusive(CONF_CAR_VOLTAGE_ID, "car"): cv.use_id(sensor.Sensor),
+                    cv.Inclusive(CONF_CAR_CURRENT_ID, "car"): cv.use_id(sensor.Sensor),
+                    cv.Optional(CONF_CAR_POWER): _power(),
+                    cv.Optional(CONF_CAR_ENERGY): _energy(),
+                    cv.Inclusive(CONF_MAINS_VOLTAGE_ID, "mains"): cv.use_id(sensor.Sensor),
+                    cv.Inclusive(CONF_MAINS_CURRENT_ID, "mains"): cv.use_id(sensor.Sensor),
+                    cv.Optional(CONF_MAINS_POWER): _power(),
+                    cv.Optional(CONF_MAINS_ENERGY): _energy(),
                 }
             ).extend(cv.COMPONENT_SCHEMA),
             cv.Optional(CONF_MIN_PUBLISH_INTERVAL, default="5s"): cv.positive_time_period_milliseconds,
@@ -296,10 +320,24 @@ async def to_code(config):
         for key, setter in ((CONF_LOAD_POWER, "set_load_power_sensor"),
                             (CONF_LOAD_ENERGY, "set_load_energy_sensor"),
                             (CONF_MIXED_POWER, "set_mixed_power_sensor"),
-                            (CONF_MIXED_ENERGY, "set_mixed_energy_sensor")):
+                            (CONF_MIXED_ENERGY, "set_mixed_energy_sensor"),
+                            (CONF_BATTERY_CHARGE_ENERGY, "set_battery_charge_energy_sensor"),
+                            (CONF_BATTERY_DISCHARGE_ENERGY, "set_battery_discharge_energy_sensor"),
+                            (CONF_CAR_POWER, "set_car_power_sensor"),
+                            (CONF_CAR_ENERGY, "set_car_energy_sensor"),
+                            (CONF_MAINS_POWER, "set_mains_power_sensor"),
+                            (CONF_MAINS_ENERGY, "set_mains_energy_sensor")):
             if key in conf:
                 sens = await sensor.new_sensor(conf[key])
                 cg.add(getattr(ls, setter)(sens))
+        if CONF_BATTERY_POWER_ID in conf:
+            cg.add(ls.set_battery_power_source(await cg.get_variable(conf[CONF_BATTERY_POWER_ID])))
+        if CONF_CAR_VOLTAGE_ID in conf:
+            cg.add(ls.set_car_sources(await cg.get_variable(conf[CONF_CAR_VOLTAGE_ID]),
+                                      await cg.get_variable(conf[CONF_CAR_CURRENT_ID])))
+        if CONF_MAINS_VOLTAGE_ID in conf:
+            cg.add(ls.set_mains_sources(await cg.get_variable(conf[CONF_MAINS_VOLTAGE_ID]),
+                                        await cg.get_variable(conf[CONF_MAINS_CURRENT_ID])))
         # Every streamed Load Current reading (127616, bytes 4-5), not just the published ones.
         cg.add(var.add_listener(ls, 127616, 32, 16, 0, 0, 0))
     cg.add(var.set_rssi_interval(config[CONF_RSSI_UPDATE_INTERVAL].total_milliseconds))

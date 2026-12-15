@@ -23,7 +23,8 @@ namespace redarc_rbus {
 // always on, loads that cycle by themselves and anything not wired to a Rogue.
 //
 // Energy for each output, the mixed load and the whole load is added up every 10 seconds, for
-// the Home Assistant Energy dashboard, and saved every 10 minutes so a restart loses little.
+// the Home Assistant Energy dashboard, and saved every 10 minutes so a restart loses little. So is
+// the energy into and out of the battery, and in from the car (DC-DC) and mains chargers.
 class LoadSplit : public Component, public RawListener {
  public:
   static const uint8_t MAX_OUTPUTS = SLOT_ROGUES * SLOT_OUTPUTS;
@@ -34,6 +35,17 @@ class LoadSplit : public Component, public RawListener {
   void set_load_energy_sensor(sensor::Sensor *s) { this->load_energy_ = s; }
   void set_mixed_power_sensor(sensor::Sensor *s) { this->mixed_power_ = s; }
   void set_mixed_energy_sensor(sensor::Sensor *s) { this->mixed_energy_ = s; }
+  // Battery power (W, negative while discharging), and the energy in and out of the battery.
+  void set_battery_power_source(sensor::Sensor *s) { this->battery_power_ = s; }
+  void set_battery_charge_energy_sensor(sensor::Sensor *s) { this->flow_sensors_[CHARGE] = s; }
+  void set_battery_discharge_energy_sensor(sensor::Sensor *s) { this->flow_sensors_[DISCHARGE] = s; }
+  // Car (DC-DC) and mains charger inputs: their volts and amps, and the power and energy in.
+  void set_car_sources(sensor::Sensor *v, sensor::Sensor *a) { this->in_v_[CAR] = v; this->in_a_[CAR] = a; }
+  void set_mains_sources(sensor::Sensor *v, sensor::Sensor *a) { this->in_v_[MAINS] = v; this->in_a_[MAINS] = a; }
+  void set_car_power_sensor(sensor::Sensor *s) { this->in_power_[CAR] = s; }
+  void set_mains_power_sensor(sensor::Sensor *s) { this->in_power_[MAINS] = s; }
+  void set_car_energy_sensor(sensor::Sensor *s) { this->flow_sensors_[CAR_IN] = s; }
+  void set_mains_energy_sensor(sensor::Sensor *s) { this->flow_sensors_[MAINS_IN] = s; }
 
   void setup() override;
   void loop() override;
@@ -72,6 +84,12 @@ class LoadSplit : public Component, public RawListener {
     float amps[MAX_OUTPUTS];
     uint16_t count[MAX_OUTPUTS];
   };
+  enum { CHARGE, DISCHARGE, CAR_IN, MAINS_IN, FLOWS };
+  enum { CAR, MAINS, INPUTS };
+  struct Flows {
+    uint32_t magic;
+    double wh[FLOWS];
+  };
   struct Energy {
     uint32_t magic;
     double wh[MAX_OUTPUTS];
@@ -89,6 +107,7 @@ class LoadSplit : public Component, public RawListener {
   bool mean_(uint32_t from, uint32_t to, uint8_t min_n, float &mean) const;
   void tick_(uint32_t now);
   void publish_energy_();
+  void add_flows_(float hours);
   void save_energy_();
 
   RedarcRbus *hub_{nullptr};
@@ -97,6 +116,14 @@ class LoadSplit : public Component, public RawListener {
   sensor::Sensor *load_energy_{nullptr};
   sensor::Sensor *mixed_power_{nullptr};
   sensor::Sensor *mixed_energy_{nullptr};
+  sensor::Sensor *battery_power_{nullptr};
+  sensor::Sensor *in_v_[INPUTS]{};
+  sensor::Sensor *in_a_[INPUTS]{};
+  sensor::Sensor *in_power_[INPUTS]{};
+  float last_in_w_[INPUTS]{NAN, NAN};
+  sensor::Sensor *flow_sensors_[FLOWS]{};
+  Flows flows_{};
+  ESPPreferenceObject flows_pref_;
 
   std::vector<Output> outputs_;
   static const uint8_t RING = 120;  // one reading every 0.5 s at most: 60 s

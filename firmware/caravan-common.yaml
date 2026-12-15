@@ -398,13 +398,15 @@ sensor:
       name: "Battery Current"
     battery_power:
       name: "Battery Power"
+      id: battery_power
     temperature:
       name: "Battery Temperature"
     load_current:
       name: "Load Current"
     # Splits the load between the switches, learning each one's draw when it turns on or off,
-    # and adds up energy for the Home Assistant Energy dashboard. Each switch's own energy sensor
-    # is in caravan-switches.yaml. "Mixed" is the load no switch accounts for.
+    # and adds up energy for the Home Assistant Energy dashboard: the load, each switch (their
+    # sensors are in caravan-switches.yaml), the battery in and out, and the car and mains
+    # charger inputs. "Mixed" is the load no switch accounts for.
     load_split:
       id: loads
       voltage_id: battery_voltage
@@ -416,6 +418,23 @@ sensor:
         name: "Mixed Load Power"
       mixed_energy:
         name: "Mixed Load Energy"
+      battery_power_id: battery_power
+      battery_charge_energy:
+        name: "Battery Charge Energy"
+      battery_discharge_energy:
+        name: "Battery Discharge Energy"
+      car_voltage_id: car_input_voltage
+      car_current_id: car_input_current
+      car_power:
+        name: "Car Input Power"
+      car_energy:
+        name: "Car Input Energy"
+      mains_voltage_id: mains_input_voltage
+      mains_current_id: mains_input_current
+      mains_power:
+        name: "Mains Input Power"
+      mains_energy:
+        name: "Mains Input Energy"
     solar_power:
       name: "Solar Power"
     solar_voltage:
@@ -435,12 +454,16 @@ sensor:
       state_class: measurement   # one value a day, kept in Home Assistant's long-term statistics
     dc_input_voltage:
       name: "Car Input Voltage"
+      id: car_input_voltage
     dc_input_current:
       name: "Car Input Current"
+      id: car_input_current
     ac_input_voltage:
       name: "Mains Input Voltage"
+      id: mains_input_voltage
     ac_input_current:
       name: "Mains Input Current"
+      id: mains_input_current
     charger_output_current:
       name: "Charger Output Current"
 

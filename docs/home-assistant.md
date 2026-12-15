@@ -23,6 +23,9 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Load Power, Load Energy | The whole load in W, and the energy it has used in Wh |
 | Rogue 1 Output 1 Energy and so on | The energy each output has used in Wh, from what the unit learned it draws (see below) |
 | Mixed Load Power, Mixed Load Energy | The load no switch accounts for: things that are always on, cycle by themselves, or aren't on a Rogue output. A best guess |
+| Battery Charge Energy, Battery Discharge Energy | Energy into and out of the battery in Wh, from Battery Power |
+| Car Input Power, Car Input Energy | Power and energy in from the car (DC-DC charger) |
+| Mains Input Power, Mains Input Energy | Power and energy in from mains. Mains is AC, so volts times amps reads a little over the real power |
 | Fault Active, Active Faults | REDARC faults |
 | Firmware | Software updates (Home Assistant shows them in Settings too) |
 | Last Restart | Why the unit last started, such as Power on, Crash, Brownout or what asked for a software restart, and how long it had run before. Under the device's Diagnostic section |
@@ -38,7 +41,18 @@ Other entity names match the unit's own settings, not the names you gave switche
 
 The unit learns what each switch draws from the change in the load when the switch turns on or off ([how it works](loads.md)), and adds up the energy each one uses. All the energy sensors are in Wh and count up, which is what the Energy dashboard needs. It learns only while it is connected to the display, so **Stay connected** learns fastest. When more is on than the whole load allows, each switch's share is scaled down to fit.
 
-In Home Assistant, go to Settings, **Dashboards**, **Energy**. Add **Solar Energy Today** as solar production, then under **Individual devices** add **Load Energy**, or each **Rogue R Output O Energy** you use plus **Mixed Load Energy** to see the split. Rename each output's energy sensor to match its switch, like **Fridge Energy**.
+The unit also adds up the energy into and out of the battery, and in from the car and mains chargers. Like the loads, these are counted only while it is connected to the display, so on **Check periodically** they miss what happens between checks.
+
+In Home Assistant, go to Settings, **Dashboards**, **Energy**, and add:
+
+| Energy dashboard | Sensor |
+|---|---|
+| Electricity grid, consumed from grid | **Mains Input Energy**, with **Mains Input Power**. Add a second grid for **Car Input Energy** and **Car Input Power** if you want the car shown apart |
+| Solar panels | **Solar Energy Today**, with **Solar Power** |
+| Home battery storage | **Battery Charge Energy** (into the battery) and **Battery Discharge Energy** (out of it), with **Battery State of Charge** |
+| Individual devices | **Load Energy** with **Load Power**, then each **Rogue R Output O Energy** you use and **Mixed Load Energy**, each set as included in **Load Energy** so they show as its parts |
+
+Name each output after its switch, like **Fridge**.
 
 **Learned Loads** and **Relearn Loads** are turned off in Home Assistant. The page uses them: Settings, **Your van**, **Loads** shows how many switches it has learned, hides the split on the home page, and starts the learning again.
 

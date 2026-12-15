@@ -15,6 +15,7 @@ static const char *const TAG = "load_split";
 
 static const uint32_t LEARNED_MAGIC = 0x4C534C31;  // "LSL1"
 static const uint32_t ENERGY_MAGIC = 0x4C534531;   // "LSE1"
+static const uint32_t FLOWS_MAGIC = 0x4C534631;    // "LSF1"
 
 // Readings used either side of a change: from SETTLE_MS after it, while the averaged current
 // settles, up to AFTER_MS, and the BEFORE_MS before it. Each window also stops short of any other
@@ -48,6 +49,12 @@ void LoadSplit::setup() {
   if (!this->energy_pref_.load(&this->energy_) || this->energy_.magic != ENERGY_MAGIC) {
     this->energy_ = Energy{};
     this->energy_.magic = ENERGY_MAGIC;
+  }
+  // Kept apart from the load energy, so adding them didn't reset those totals.
+  this->flows_pref_ = global_preferences->make_preference<Flows>(fnv1_hash("redarc_energy_flows"), true);
+  if (!this->flows_pref_.load(&this->flows_) || this->flows_.magic != FLOWS_MAGIC) {
+    this->flows_ = Flows{};
+    this->flows_.magic = FLOWS_MAGIC;
   }
 
   if (this->hub_ != nullptr) {
@@ -302,6 +309,7 @@ void LoadSplit::tick_(uint32_t now) {
   const float mixed = std::max(0.0f, this->load_ - on_amps * k);
   this->energy_.mixed_wh += mixed * volts * hours;
   this->energy_.load_wh += this->load_ * volts * hours;
+  this->add_flows_(hours);
 
   const float load_w = this->load_ * volts, mixed_w = mixed * volts;
   if (this->load_power_ != nullptr && (std::isnan(this->last_load_w_) || std::fabs(load_w - this->last_load_w_) >= 1.0f)) {
@@ -323,7 +331,38 @@ void LoadSplit::tick_(uint32_t now) {
   }
 }
 
+static bool reading(const sensor::Sensor *s, float &v) {
+  if (s == nullptr || !s->has_state() || std::isnan(s->state))
+    return false;
+  v = s->state;
+  return true;
+}
+
+// The battery and charger inputs, from their latest readings, over the same time as the load.
+void LoadSplit::add_flows_(float hours) {
+  float w;
+  if (reading(this->battery_power_, w)) {
+    this->flows_.wh[CHARGE] += std::max(0.0f, w) * hours;
+    this->flows_.wh[DISCHARGE] += std::max(0.0f, -w) * hours;
+  }
+  for (uint8_t i = 0; i < INPUTS; i++) {
+    float v, a;
+    if (!reading(this->in_v_[i], v) || !reading(this->in_a_[i], a))
+      continue;
+    // Mains is AC: volts times amps is close to the power drawn, a little over it.
+    const float p = std::max(0.0f, v * a);
+    this->flows_.wh[i == CAR ? CAR_IN : MAINS_IN] += p * hours;
+    if (this->in_power_[i] != nullptr && (std::isnan(this->last_in_w_[i]) || std::fabs(p - this->last_in_w_[i]) >= 1.0f)) {
+      this->in_power_[i]->publish_state(p);
+      this->last_in_w_[i] = p;
+    }
+  }
+}
+
 void LoadSplit::publish_energy_() {
+  for (uint8_t i = 0; i < FLOWS; i++)
+    if (this->flow_sensors_[i] != nullptr)
+      this->flow_sensors_[i]->publish_state(this->flows_.wh[i]);
   for (const auto &o : this->outputs_)
     if (o.energy != nullptr && !o.energy->is_internal())
       o.energy->publish_state(this->energy_.wh[o.idx]);
@@ -336,6 +375,8 @@ void LoadSplit::publish_energy_() {
 void LoadSplit::save_energy_() {
   this->energy_.magic = ENERGY_MAGIC;
   this->energy_pref_.save(&this->energy_);
+  this->flows_.magic = FLOWS_MAGIC;
+  this->flows_pref_.save(&this->flows_);
 }
 
 void LoadSplit::on_shutdown() {
@@ -372,6 +413,10 @@ void LoadSplit::dump_config() {
   LOG_SENSOR("  ", "Load Energy", this->load_energy_);
   LOG_SENSOR("  ", "Mixed Power", this->mixed_power_);
   LOG_SENSOR("  ", "Mixed Energy", this->mixed_energy_);
+  LOG_SENSOR("  ", "Battery Charge Energy", this->flow_sensors_[CHARGE]);
+  LOG_SENSOR("  ", "Battery Discharge Energy", this->flow_sensors_[DISCHARGE]);
+  LOG_SENSOR("  ", "Car Energy", this->flow_sensors_[CAR_IN]);
+  LOG_SENSOR("  ", "Mains Energy", this->flow_sensors_[MAINS_IN]);
 }
 
 }  // namespace redarc_rbus
