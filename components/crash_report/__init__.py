@@ -44,3 +44,5 @@ async def to_code(config):
     request_ota_state_listeners()
     # Keeps ESP-IDF's abort message (a stack overflow names its task) for the next start.
     cg.add_build_flag("-Wl,--wrap=esp_system_abort")
+    # Names the task behind a restart made with esp_restart() directly, outside ESPHome.
+    cg.add_build_flag("-Wl,--wrap=esp_restart")

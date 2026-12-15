@@ -96,7 +96,14 @@
     add('switch', slotName(k), saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
   });
   add('switch', 'All Lights', false);
-  ['Read Switch Names', 'Pair Now', 'Check Now', 'Check for Update', 'Restart', 'Save Wi-Fi Networks']
+  add('switch', 'Show Load Split', saved.sw['Show Load Split'] !== undefined ? saved.sw['Show Load Split'] : true);
+  // What the unit would have learned each switch draws, from the survey of a real van at 13.3 V.
+  var DRAW = { 'Ceiling Lights Master': 1.2, 'Bed Light': 0.8, 'Kitchen Light': 1.9, 'Lounge Light': 1.7, 'Toilet Light': 1.5,
+    'External Lights': 2.7, 'GPS': 0.08, 'Apple TV': 0.5, 'Fridge': 4.0, 'Starlink': 2.5, 'Inverter': 2.9, 'Water Tank 2': 3.4, 'Water Tank 3': 3.1 };
+  add('text_sensor', 'Learned Loads', switchKeys.filter(function (k) { return DRAW[label[k]]; }).map(function (k) {
+    return slotName(k).replace(/^Rogue (\d) Output (\d+)$/, '$1.$2') + '=' + DRAW[label[k]].toFixed(2) + '/' + (3 + k.length % 4) + ';';
+  }).join(''));
+  ['Read Switch Names', 'Pair Now', 'Check Now', 'Check for Update', 'Restart', 'Save Wi-Fi Networks', 'Relearn Loads']
     .forEach(function (n) { add('button', n, ''); });
   var SELECTS = {
     'Page Theme': [['Spring', 'Summer', 'Autumn', 'Winter'], 'Summer'],

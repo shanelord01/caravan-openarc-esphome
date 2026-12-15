@@ -1,6 +1,6 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import switch
+from esphome.components import sensor, switch
 
 from . import RedarcRbus, redarc_rbus_ns
 
@@ -16,6 +16,7 @@ CONF_NODE_ADDRESS = "node_address"
 CONF_SLOT = "slot"
 CONF_ROGUE = "rogue"
 CONF_OUTPUT = "output"
+CONF_ENERGY = "energy"
 
 RedarcRbusSwitch = redarc_rbus_ns.class_(
     "RedarcRbusSwitch", switch.Switch, cg.Component
@@ -39,6 +40,8 @@ def _one_mode(config):
     modes = (CONF_CHANNEL in config) + frames + (CONF_SLOT in config)
     if modes > 1:
         raise cv.Invalid("use one of channel, slot or on_frame/off_frame")
+    if CONF_ENERGY in config and CONF_SLOT not in config:
+        raise cv.Invalid("energy is only for slot outputs")
     if modes == 0 or (frames and not (CONF_ON_FRAME in config and CONF_OFF_FRAME in config)):
         raise cv.Invalid("set channel (recommended), slot, or both on_frame and off_frame")
     if CONF_SLOT in config and CONF_NODE_ADDRESS in config:
@@ -63,6 +66,14 @@ CONFIG_SCHEMA = cv.All(
                     cv.Required(CONF_ROGUE): cv.int_range(min=1, max=4),
                     cv.Required(CONF_OUTPUT): cv.int_range(min=1, max=10),
                 }
+            ),
+            # Energy this output has used, from the draw the load split learns for it (see
+            # load_split.h), for the Home Assistant Energy dashboard. Slot outputs only.
+            cv.Optional(CONF_ENERGY): sensor.sensor_schema(
+                unit_of_measurement="Wh",
+                accuracy_decimals=0,
+                device_class="energy",
+                state_class="total_increasing",
             ),
             cv.Optional(CONF_ON_FRAME): _hex_frame,
             cv.Optional(CONF_OFF_FRAME): _hex_frame,
@@ -90,6 +101,9 @@ async def to_code(config):
     elif CONF_SLOT in config:
         slot = config[CONF_SLOT]
         cg.add(parent.add_slot_switch(var, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1))
+        if CONF_ENERGY in config:
+            sens = await sensor.new_sensor(config[CONF_ENERGY])
+            cg.add(parent.add_output_energy(var, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1, sens))
     else:
         cg.add(var.set_on_frame(config[CONF_ON_FRAME]))
         cg.add(var.set_off_frame(config[CONF_OFF_FRAME]))

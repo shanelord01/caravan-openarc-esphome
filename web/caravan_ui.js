@@ -39,7 +39,17 @@
   var ents = {};          // "domain/name" -> {domain, name, state, value}
   var order = [];         // switch names in config order
   var opts = {};          // select name -> options
-  function viewFromHash() { if (location.hash === '#signin') return 'settings'; return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help', '#history': 'history', '#templates': 'customise' })[location.hash] || 'home'; }
+  // The view named by the address, and for #settings/<page> the Settings page to open.
+  function viewFromHash() {
+    var m = /^#settings\/(\w+)$/.exec(location.hash);
+    spage = m && SPAGES.some(function (p) { return p[0] === m[1]; }) ? m[1] : '';
+    if (spage || location.hash === '#signin') return 'settings';
+    return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help', '#history': 'history', '#loads': 'loads', '#templates': 'customise' })[location.hash] || 'home';
+  }
+  // Settings pages: address, icon, title.
+  var SPAGES = [['van', 'list', 'Your van'], ['display', 'bt', 'RedVision display'], ['look', 'palette', 'Appearance'],
+    ['access', 'lock', 'Sign-in and access'], ['net', 'wifi', 'Network and remote access'], ['unit', 'gear', 'This unit']];
+  var spage = '';
   var view = viewFromHash();
   var edit = {};          // input id -> text typed but not yet saved
   var cust = null;        // switch customising in progress: key -> {n, i, s}
@@ -54,6 +64,9 @@
   var codes = null;       // backup codes just made, shown once
   var step = 0;           // setup wizard step
   var wizAuto = false;    // wizard already opened by itself this visit
+  var loadsOpen = false;  // the load split open in the battery card
+  var loadsBack = 'home'; // where Back on the Loads page goes
+  try { loadsOpen = localStorage.cvLoads === '1'; } catch (e) {}
   var dark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
   function onState(d) {
@@ -61,7 +74,7 @@
     if (!id || id.indexOf('/') < 0) return;
     var dom = id.slice(0, id.indexOf('/')), name = id.slice(id.indexOf('/') + 1);
     var e = ents[id] || (ents[id] = { domain: dom, name: name });
-    if (dom === 'switch' && order.indexOf(name) < 0 && !/^vpn /i.test(name)) order.push(name);
+    if (dom === 'switch' && order.indexOf(name) < 0 && !/^vpn /i.test(name) && !/^show load split$/i.test(name)) order.push(name);
     e.state = d.state; e.value = d.value; e.uom = d.uom || e.uom;
     // The unit sends the summary and release link only in the first full event; later events
     // carry just the new version. When the version moves on, fetch the full details again.
@@ -567,15 +580,59 @@
     var v = soc === null ? 0 : Math.max(0, Math.min(100, soc)), R = 52, L = 2 * Math.PI * R;
     var ring = '<svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="' + R + '" class="rt"/>' +
       '<circle cx="60" cy="60" r="' + R + '" class="rv' + (soc !== null && soc <= 25 ? ' low' : '') + '" stroke-dasharray="' + (L * v / 100).toFixed(1) + ' ' + L.toFixed(1) + '"/></svg>';
-    var hist = hasHistory();
-    return '<section class="glass bat' + (hist ? ' tap" data-act="view" data-n="history' : '') + '">' +
+    var hist = hasHistory(), ls = loadSplit();
+    var histBtn = '<button class="hl" data-act="view" data-n="history">' + ic('chart', 16) + 'History' + ic('next', 16) + '</button>';
+    return '<section class="glass bat' + (ls ? ' ls' : '') + (hist && !(ls && loadsOpen) ? ' tap" data-act="view" data-n="history' : '') + '">' +
       '<div class="rw">' + ring + '<div class="rl"><b>' + (soc === null ? '--' : Math.round(soc)) + '<small>%</small></b><span>Battery</span></div></div>' +
       '<div class="kv">' +
       kv(fmt(num(/^battery voltage$/i), 1, ' V'), 'Voltage') +
       kv(cur === null ? '--' : (cur > 0 ? '+' : '') + cur.toFixed(1) + ' A', cur !== null && cur > 0 ? 'Charging' : 'Using') +
-      kv(fmt(load, 1, ' A'), 'Loads') +
+      (ls ? '<button class="kvb" data-act="loadsopen" aria-expanded="' + loadsOpen + '"><b>' + ls.total.toFixed(1) + ' A</b><span>Loads' +
+        ic(loadsOpen ? 'up' : 'down', 14) + '</span></button>' : kv(fmt(load, 1, ' A'), 'Loads')) +
       kv(esc(txt(/charging stage/i) || '--'), 'Stage') +
-      (hist ? '<button class="hl" data-act="view" data-n="history">' + ic('chart', 16) + 'History' + ic('next', 16) + '</button>' : '') + '</div></section>';
+      (hist && !(ls && loadsOpen) ? histBtn : '') + '</div>' +
+      (ls && loadsOpen ? splitRow(ls) + '<div class="bfoot"><button class="hl" data-act="view" data-n="loads">More detail' + ic('next', 16) + '</button>' +
+        (hist ? histBtn : '') + '</div>' : '') + '</section>';
+  }
+  // The load split, opened under the battery figures by tapping Loads: a bar, then each switch
+  // that is on with what it draws, biggest first, and the mixed rest.
+  function splitRow(ls) {
+    var bar = '', rows = '', V = num(/^battery voltage$/i) || 13.2;
+    ls.parts.concat([ls.mix]).forEach(function (p) {
+      if (p.a > 0) bar += '<i style="flex:' + p.a.toFixed(2) + ';opacity:' + p.o + '"></i>';
+      rows += '<div class="lrow' + (p === ls.mix ? ' mut' : '') + '"><i class="dot" style="opacity:' + p.o + '"></i><span>' + esc(p.n) + '</span>' +
+        '<b>' + p.a.toFixed(1) + ' A</b><em>' + Math.round(p.a * V) + ' W</em></div>';
+    });
+    return '<div class="lsplit"><span class="lbar">' + bar + '</span>' + rows + '</div>';
+  }
+  // What the unit has learned each switch draws, from "Learned Loads": "rogue.output" -> {a, n}.
+  function learnedLoads() {
+    var out = {};
+    txt(/^learned loads$/i).split(';').forEach(function (p) {
+      var m = /^(\d+\.\d+)=([\d.]+)\/(\d+)$/.exec(p.trim());
+      if (m) out[m[1]] = { a: +m[2], n: +m[3] };
+    });
+    return out;
+  }
+  function slotOf(cfg) { var m = /^rogue (\d) output (\d+)$/i.exec(cfg); return m ? m[1] + '.' + m[2] : ''; }
+  // The load split now: the switches that are on with their learned draw, biggest first, and the
+  // mixed rest. Null until a switch's draw is learned, or with the split hidden in Settings.
+  function loadSplit(always) {
+    var load = num(/^load current$/i), L = learnedLoads(), show = find(/^show load split$/i, 'switch');
+    if (load === null || !Object.keys(L).length || (!always && show && !isOn(show))) return null;
+    var parts = [], sum = 0;
+    allSwitches().forEach(function (x) {
+      var k = slotOf(x.cfg), l = L[k];
+      if (!l || !isOn(ents['switch/' + x.cfg])) return;
+      parts.push({ n: x.name, i: x.icon, a: l.a, k: k });
+      sum += l.a;
+    });
+    var f = sum > load && sum > 0 ? load / sum : 1;   // more than the whole load: each gets its share
+    parts.forEach(function (p) { p.a *= f; });
+    parts.sort(function (a, b) { return b.a - a.a; });
+    var OP = [1, 0.72, 0.52, 0.4, 0.32];
+    parts.forEach(function (p, i) { p.o = OP[Math.min(i, OP.length - 1)]; });
+    return { total: load, parts: parts, mix: { n: 'Mixed', a: Math.max(0, load - sum * f), o: 0.2 }, learned: L };
   }
   function kv(v, l) { return '<div><b>' + v + '</b><span>' + l + '</span></div>'; }
 
@@ -917,6 +974,50 @@
     }
     return h + '<p class="mut hnote">Kept by the RedVision display and read every 15 minutes. Tap a column to see its value.</p></main>';
   }
+  // The Loads page: the load now, split between the switches that are on, and what each switch draws.
+  function loadsView() {
+    var ls = loadSplit(true), V = num(/^battery voltage$/i) || 13.2;
+    var h = '<header>' + back(loadsBack) + '<div class="hd"><h1>Loads</h1></div></header><main class="pg">';
+    if (!ls) return h + '<section class="glass card"><p class="mut">Nothing learned yet. The unit learns what each switch draws from the change in the load ' +
+      'when it turns on or off, while it is connected to the display. Turn a few things on and off, a few seconds apart.</p></section></main>';
+    var row = function (icon, name, sub, a, mut) {
+      return '<div class="lrow' + (mut ? ' mut' : '') + '">' + ic(icon, 20) + '<span>' + esc(name) + (sub ? ' <small>' + sub + '</small>' : '') + '</span>' +
+        '<b>' + a.toFixed(1) + ' A</b><em>' + Math.round(a * V) + ' W</em></div>';
+    };
+    var bar = '';
+    ls.parts.concat([ls.mix]).forEach(function (p) { if (p.a > 0) bar += '<i style="flex:' + p.a.toFixed(2) + ';opacity:' + p.o + '"></i>'; });
+    h += '<section class="glass card"><h3>' + ic('bolt', 20) + 'Using now</h3><p class="hro"><b class="big">' + ls.total.toFixed(1) + ' A</b>' +
+      Math.round(ls.total * V) + ' W</p><span class="lbar">' + bar + '</span>';
+    ls.parts.forEach(function (p) { h += row(p.i, p.n, /fridge|freezer|pump|compressor/i.test(p.n) ? 'varies' : '', p.a); });
+    h += row('list', 'Mixed', 'always on, and the rest', ls.mix.a, true) + '</section>';
+    h += '<section class="glass card"><h3>' + ic('list', 20) + 'What each switch draws</h3>' +
+      '<p class="mut">Learned from the change in the load each time a switch turns on or off.</p>';
+    allSwitches().forEach(function (x) {
+      var k = slotOf(x.cfg), l = ls.learned[k];
+      if (!k || !x.shown) return;
+      h += '<div class="lrow">' + ic(x.icon, 20) + '<span>' + esc(x.name) + '</span>' +
+        (l ? '<b>' + l.a.toFixed(1) + ' A</b><em>' + l.n + (l.n > 1 ? ' times' : ' time') + '</em>' : '<em class="w">Not learned yet</em>') + '</div>';
+    });
+    return h + '</section><p class="mut hnote">Mixed is an estimate of any power draw not tied to a specific switch, such as always-on gear, ' +
+      'cycling appliances (like a fridge or pump), and anything not wired to a Rogue output.</p><p class="mut hnote">The unit learns these patterns ' +
+      'while connected to the display, so keeping it on Stay connected speeds up accuracy. Home Assistant pulls the individual energy data from each ' +
+      'switch for its Energy dashboard.</p></main>';
+  }
+  // The Loads card on Settings, Your van: what has been learned, show or hide it on the home page,
+  // and learn it all again.
+  function loadsCard() {
+    var sl = find(/^show load split$/i, 'switch'), nl = Object.keys(learnedLoads()).length;
+    if (!sl && !nl) return '';
+    var on = !sl || isOn(sl);
+    var h = '<section class="glass card"><h3>' + ic('bolt', 20) + 'Loads</h3><p class="mut">' +
+      (nl ? 'The unit has learned what ' + nl + (nl > 1 ? ' switches draw.' : ' switch draws.') : 'Nothing learned yet.') +
+      ' It learns each switch\'s draw from the change in the load when the switch turns on or off.</p>';
+    if (sl) h += '<p class="lab">On the home page</p><div class="seg"><button class="' + (on ? 'sel' : '') + '" data-act="loadsshow" data-n="on">Show</button>' +
+      '<button class="' + (on ? '' : 'sel') + '" data-act="loadsshow" data-n="off">Hide</button></div>' +
+      '<p class="mut">' + (nl ? 'Shown in the battery card.' : 'Shown in the battery card once a switch\'s draw is learned.') + '</p>';
+    if (nl) h += '<div class="row"><button class="b" data-act="view" data-n="loads">More detail</button><button class="b" data-act="loadsrelearn">Learn again</button></div>';
+    return h + '</section>';
+  }
   function helpView() {
     var here = window.CARAVAN_HOST || location.host, vpn = txt(/^vpn ip$/i), ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
     var steps = function (list) { return '<ol>' + list.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>'; };
@@ -924,7 +1025,7 @@
       'Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.']);
     var andSteps = steps(['Open this page in <b>Chrome</b>.', 'Tap the <b>three dots</b> menu at the top right.',
       'Tap <b>Add to Home screen</b> (or <b>Install app</b>), then <b>Add</b>.']);
-    var h = '<header>' + back('settings') + '<div class="hd"><h1>Help</h1></div></header><main class="two"><div class="scol">';
+    var h = '<header>' + back(isAdmin() ? 'settings/unit' : 'settings') + '<div class="hd"><h1>Help</h1></div></header><main class="two"><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('star', 20) + 'Put it on your home screen</h3>' +
       '<p class="mut">It then opens like an app, full screen, with its own icon.</p>' +
       '<p class="lab"><b>' + (ios ? 'iPhone and iPad (this device)' : 'iPhone and iPad') + '</b></p>' + iosSteps +
@@ -982,24 +1083,92 @@
   }
   function settings() {
     if (!isAdmin()) return settingsLimited();
+    var pg = SPAGES.filter(function (p) { return p[0] === spage; })[0];
+    if (!pg) return settingsList();
+    var h = '<header>' + back('settings') + '<div class="hd"><h1>' + pg[2] + '</h1></div></header><main class="pg">';
+    if (spage === 'van') {
+      var ctpl = curTpl().name, cnew = newerTpl();
+      if (!tpls) loadTemplates();
+      h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and template</h3>' + undoNote() + '<p class="mut">' +
+        (!ctpl ? 'No van template chosen yet.' : ctpl === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(ctpl) + '</b> template.') +
+        ' Choose your van\'s template, then rename switches and tanks, choose their icons, and hide the ones you never use.</p>' +
+        (cnew ? '<p class="okt">A newer version of the ' + esc(cnew.name) + ' template is available.</p>' : '') +
+        '<button class="b wide" data-act="view" data-n="customise">Switches and template</button></section>';
+      h += loadsCard();
+      h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(txt(/active faults/i) || 'None') + '</p></section>';
+    } else if (spage === 'display') {
+      h += displayCards();
+    } else if (spage === 'look') {
+      h += lookCard(true);
+    } else if (spage === 'access') {
+      h += accessCard();
+    } else if (spage === 'net') {
+      h += (wifiCard() + vpnCard()) || '<p class="mut">This unit has no network settings to change.</p>';
+    } else if (spage === 'unit') {
+      h += updateCard() + crashCard();
+      h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
+      h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
+      h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
+    }
+    return h + '</main>';
+  }
+  // The Settings front page: one row for each page, with what needs attention on it.
+  function settingsList() {
+    var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main class="pg">';
+    var up = updInfo();
+    if (up.ready || up.busy) h += updateCard();
+    if (auth && (!auth.set || auth.recovered || codes)) h += accessCard();
+    h += '<div class="glass list snav">';
+    SPAGES.forEach(function (p) {
+      var sub = spageNote(p[0]);
+      if (sub === null) return;
+      h += '<button class="srow" data-act="view" data-n="settings/' + p[0] + '">' + ic(p[1], 22) + '<div><b>' + p[2] + '</b>' +
+        (sub ? '<span' + (sub.w ? ' class="w"' : '') + '>' + esc(sub.t) + '</span>' : '') + '</div>' + ic('next', 20) + '</button>';
+    });
+    return h + '</div></main>';
+  }
+  // The line under a page's name on the front page: {t, w} with w set when it needs attention,
+  // '' for none, and null for a page this unit doesn't have.
+  function spageNote(p) {
+    if (p === 'van') {
+      var f = txt(/active faults/i), t = curTpl().name;
+      if (f && !/^none$/i.test(f)) return { t: 'Faults: ' + f, w: 1 };
+      return { t: !t ? 'No template chosen yet' : t === 'None' ? 'Names from RedVision' : t + ' template' };
+    }
+    if (p === 'display') {
+      if (isOn(find(/pairing required/i, 'binary_sensor'))) return { t: 'The display is asking for a pairing code', w: 1 };
+      return { t: txt(/link status/i) || 'Status unknown' };
+    }
+    if (p === 'look') {
+      var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select');
+      if (!th && !md) return null;
+      return { t: [th && th.state, md && md.state].filter(Boolean).join(', ') };
+    }
+    if (p === 'access') {
+      if (!auth) return '';
+      if (!auth.set || auth.recovered) return { t: 'Set an admin password', w: 1 };
+      var k = (auth.kiosks || []).length;
+      return { t: 'Access password ' + (auth.access ? 'on' : 'off') + ', ' + (k ? k + ' kiosk' + (k > 1 ? 's' : '') : 'no kiosks') };
+    }
+    if (p === 'net') {
+      var w = !!find(/^wi-fi 1 name$/i, 'text'), v = find(/vpn auth key override/i, 'text');
+      if (!w && !v) return null;
+      if (v) return { t: isOn(find(/^vpn connected$/i, 'binary_sensor')) ? 'Remote access connected' : 'Remote access not connected' };
+      return { t: 'Wi-Fi networks' };
+    }
+    if (p === 'unit') {
+      var up = updInfo(), n = crash && crash.on ? (crash.crashes || []).length : 0;
+      if (up.ready) return { t: 'Version ' + up.latest + ' is ready to install', w: 1 };
+      if (n) return { t: n + (n > 1 ? ' crashes' : ' crash') + ' recorded', w: 1 };
+      return { t: up.cur ? 'Version ' + up.cur : 'Software, diagnostics and logs' };
+    }
+    return '';
+  }
+  function displayCards() {
     var mode = find(/connection$/i, 'select');
     var found = txt(/display found/i), mac = find(/display mac/i, 'text');
     var needPair = isOn(find(/pairing required/i, 'binary_sensor'));
-    var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main class="two"><div class="scol">';
-
-    if (updInfo().ready || updInfo().busy) h += updateCard();
-    h += cat('Your van');
-    var ctpl = curTpl().name, cnew = newerTpl();
-    if (!tpls) loadTemplates();
-    h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and template</h3>' + undoNote() + '<p class="mut">' +
-      (!ctpl ? 'No van template chosen yet.' : ctpl === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(ctpl) + '</b> template.') +
-      ' Choose your van\'s template, then rename switches and tanks, choose their icons, and hide the ones you never use.</p>' +
-      (cnew ? '<p class="okt">A newer version of the ' + esc(cnew.name) + ' template is available.</p>' : '') +
-      '<button class="b wide" data-act="view" data-n="customise">Switches and template</button></section>';
-    var faults = txt(/active faults/i);
-    h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(faults || 'None') + '</p></section>';
-
-    h += cat('RedVision display') + '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection</h3><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
+    var h = '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection</h3><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
     if (mode) {
       h += '<label>Connect to the display<select data-act="sel" data-n="' + esc(mode.name) + '">';
       (opts[mode.name] || [mode.state]).forEach(function (o) {
@@ -1009,8 +1178,7 @@
         '"Check periodically" leaves it free for the phone app between short checks, and skips a check while the app is connected. "Stay connected" makes switches instant but keeps the phone app out.</p>';
     }
     h += '<button class="b" data-act="checknow">Connect now</button></section>';
-
-    h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Pair with the display</h3>' +
+    return h + '<section class="glass card"><h3>' + ic('lock', 20) + 'Pair with the display</h3>' +
       '<p class="mut">Only needed once. On the display, open Settings, Bluetooth, and get ready to read the 6-digit code.</p>' +
       '<p class="mut">Display seen nearby: ' + esc(found || 'none yet') + '</p>' +
       (mac ? '<p class="mut">Paired display: ' + esc(mac.state || 'none') + '</p>' : '') +
@@ -1019,23 +1187,10 @@
       '<div class="row"><button class="b" data-act="pair">Pair now</button>' +
       '<input id="code" inputmode="numeric" maxlength="6" placeholder="123456" value="' + esc(codeVal) + '"></div>' +
       (found && mac && !mac.state ? '<button class="b wide" data-act="usefound">Use the display seen nearby</button>' : '') + '</section>';
-
-    h += cat('Page appearance') + lookCard(true);
-
-    h += '</div><div class="scol">' + cat('Sign-in and access') + accessCard();
-    var net = wifiCard() + vpnCard();
-    if (net) h += cat('Network and remote access') + net;
-    h += cat('This unit');
-    if (!(updInfo().ready || updInfo().busy)) h += updateCard();
-    h += crashCard();
-    h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
-    h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
-    h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
-    return h + '</div></main>';
   }
   function crashCard() {
     if (!crash) return '';
-    var h = '<section class="glass card"><h3>' + ic('text', 20) + 'Restarts and crashes</h3>';
+    var h = '<section class="glass card"><h3>' + ic('text', 20) + 'Diagnostics</h3>';
     var rs = crash.restarts || [];
     if (rs.length) {
       h += '<p class="mut">Why the unit started, newest first.</p>';
@@ -1049,12 +1204,27 @@
         h += '<p class="warnt">The unit crashed' + (c.when ? ' around ' + esc(new Date(c.when * 1000).toLocaleString()) : '') + '.</p>' +
           '<pre class="crash">' + esc(c.text) + '</pre>';
       });
-      h += '<p class="mut">Copy puts the restarts and crashes together. Paste them into a new issue on the project\'s GitHub page.</p>';
+      h += '<p class="mut">Copy puts the diagnostics together. Paste them into a new issue on the project\'s GitHub page.</p>';
     } else {
       h += '<p class="mut">The crash report is on. No crash since it was turned on or cleared.</p>';
     }
     h += '<div class="row"><button class="b" data-act="crashcopy">Copy</button><button class="b" data-act="crashclear">Clear</button></div>';
     return h + '<button class="b wide" data-act="crashoff">Turn off</button></section>';
+  }
+  // Copies text. Browsers only allow the clipboard API on https, so on the unit's plain http page
+  // it copies through a hidden text box instead.
+  function copyText(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    var ta = document.createElement('textarea'), ok = false;
+    ta.value = t;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, t.length);
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok ? Promise.resolve() : Promise.reject();
   }
   // One restart in words: when, why, and how long the unit had run before it.
   function restartLine(r) {
@@ -1075,8 +1245,6 @@
     });
     return t;
   }
-  // A heading over a group of like settings.
-  function cat(t) { return '<h2 class="cat">' + t + '</h2>'; }
   // Settings for kiosks, signed-in users and guests: colours, light or dark, and admin sign-in.
   function settingsLimited() {
     var h = '<header>' + back('home') + '<div class="hd"><h1>Settings</h1></div></header><main class="two"><div class="scol">' + lookCard(false);
@@ -1136,7 +1304,7 @@
       custMoved = false;
       custBase = custParts().join('|');
     }
-    var h = '<header>' + back('settings') + '<div class="hd"><h1>Switches</h1></div>' +
+    var h = '<header>' + back('settings/van') + '<div class="hd"><h1>Switches</h1></div>' +
       '<button class="b sm acc" data-act="custsave">Save</button></header><main>' + tplSection() +
       '<h2>Your switches</h2><p class="mut">Names start as the ones set in your RedVision system. Change any of them here, pick an icon, or hide what you never use. ' +
       'Home Assistant keeps its own names: the tag on each row is its name there.</p>';
@@ -1190,7 +1358,7 @@
     return parts;
   }
   function writeCust(parts) {
-    writeLayout(parts).then(function () { cust = null; setUndo(null); say('Saved.'); view = 'settings'; location.hash = 'settings'; },
+    writeLayout(parts).then(function () { cust = null; setUndo(null); say('Saved.'); location.hash = 'settings/van'; view = viewFromHash(); },
       function (e) {
         say(e && e.message === 'full' ? 'Too many changes to save. Reset a few names and try again.' :
           e && e.message === 'none' ? 'This firmware has no place to keep page settings.' : 'Could not save. Check the connection to the unit.');
@@ -1252,7 +1420,7 @@
     if (view === 'logs') schedule();
   }
   function logsView() {
-    var h = '<header>' + back('settings') + '<div class="hd"><h1>Logs</h1></div><button class="b sm" data-act="logpause">' + (logPaused ? 'Resume' : 'Pause') + '</button>' +
+    var h = '<header>' + back('settings/unit') + '<div class="hd"><h1>Logs</h1></div><button class="b sm" data-act="logpause">' + (logPaused ? 'Resume' : 'Pause') + '</button>' +
       '<button class="b sm" data-act="logcopy">Copy</button></header><main class="glass logs">';
     if (!logs.length) h += '<p class="mut">Waiting for log lines. Lines appear here from the moment this page opened.</p>';
     logs.forEach(function (l) {
@@ -1270,7 +1438,7 @@
     if (ae && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;   // do not yank an open control
     if (view === 'home' && !wizAuto && live && needsSetup()) { wizAuto = true; view = 'setup'; step = 0; }
     if (!isAdmin() && /^(setup|logs|customise)$/.test(view) && auth && auth.set) view = 'settings';
-    var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'history' ? historyView() : view === 'customise' ? custView() : home()) +
+    var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'history' ? historyView() : view === 'loads' ? loadsView() : view === 'customise' ? custView() : home()) +
       (toast ? '<div class="toast">' + esc(toast) + '</div>' : '');
     root.className = 'v-' + view;
     if (html === root._last) return;
@@ -1285,7 +1453,7 @@
     var b = ev.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT') return;
     var a = b.getAttribute('data-act'), n = b.getAttribute('data-n');
-    if (a === 'view') { if (n !== 'customise') cust = null; view = n; location.hash = n === 'home' ? '' : n; window.scrollTo(0, 0); }
+    if (a === 'view') { if (n === 'loads') loadsBack = view === 'settings' && spage ? 'settings/' + spage : 'home'; if (n !== 'customise') cust = null; location.hash = n === 'home' ? '' : n; view = viewFromHash(); window.scrollTo(0, 0); }
     else if (a === 'wifisave') saveWifi();
     else if (a === 'vpnsave') {
       var k = find(/vpn auth key override/i, 'text'), v = (edit.vpnkey || '').trim();
@@ -1299,14 +1467,14 @@
     else if (a === 'logpause') logPaused = !logPaused;
     else if (a === 'crashon') loadCrash('on', 'Crash report on.');
     else if (a === 'crashoff') loadCrash('off', 'Crash report off.');
-    else if (a === 'crashclear') loadCrash('clear', 'Restarts and crashes cleared.');
+    else if (a === 'crashclear') loadCrash('clear', 'Diagnostics cleared.');
     else if (a === 'crashcopy') {
-      (navigator.clipboard && crash ? navigator.clipboard.writeText(crashText()) : Promise.reject()).then(function () { say('Restarts and crashes copied.'); },
+      (crash ? copyText(crashText()) : Promise.reject()).then(function () { say('Diagnostics copied.'); },
         function () { say('Copy is blocked on this connection. Select the text and copy it instead.'); });
     }
     else if (a === 'logcopy') {
       var t = logs.join('\n');
-      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { say('Logs copied.'); },
+      copyText(t).then(function () { say('Logs copied.'); },
         function () { say('Copy is blocked on this connection. Select the text and copy it instead.'); });
     }
     else if (a === 'sw' && level() < 2) say('View only. Sign in to switch things.');
@@ -1317,6 +1485,19 @@
     }
     else if (a === 'cancel') ask = null;
     else if (a === 'confirm') { post('switch', ask, 'turn_off'); ask = null; }
+    else if (a === 'loadsopen') {
+      loadsOpen = !loadsOpen;
+      try { localStorage.cvLoads = loadsOpen ? '1' : '0'; } catch (e) {}
+    }
+    else if (a === 'loadsshow') {
+      var sl = find(/^show load split$/i, 'switch');
+      if (sl) { sl.state = n === 'on' ? 'ON' : 'OFF'; sl.value = n === 'on'; post('switch', sl.name, n === 'on' ? 'turn_on' : 'turn_off'); }
+    }
+    else if (a === 'loadsrelearn') {
+      var rl = find(/^relearn loads$/i, 'button');
+      if (rl && confirm('Forget what each switch draws and learn it again? The energy totals stay.'))
+        post('button', rl.name, 'press').then(function () { say('Learning again.'); });
+    }
     else if (a === 'checknow') {
       var c = find(/check now/i, 'button');
       if (c) post('button', c.name, 'press').then(function () { say('Connecting to the display...'); });
@@ -1363,7 +1544,7 @@
     else if (a === 'codedone') codes = null;
     else if (a === 'codecopy') {
       var ct = (codes || []).join('\n');
-      (navigator.clipboard ? navigator.clipboard.writeText(ct) : Promise.reject()).then(function () { say('Codes copied.'); },
+      copyText(ct).then(function () { say('Codes copied.'); },
         function () { say('Copy is blocked on this connection. Write them down instead.'); });
     }
     else if (a === 'adminin') {
@@ -1517,7 +1698,7 @@
     '.sheet p{margin:0 0 14px;font-size:17px;font-weight:600;text-align:center}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.acr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 2px;border-top:1px solid var(--edge);margin-top:12px}.acr>div{display:flex;flex-direction:column;gap:2px}.acr b{font-size:15px;font-weight:600}.acr span{color:var(--mut);font-size:14px}.acr.sub{border:0;padding:4px 0 0 12px;margin-top:4px}.acr.sub span{color:inherit;font-size:15px}.b.sm{margin:0;padding:8px 14px;flex:0 0 auto}.af{margin-top:8px}' +
     '.b{border:1px solid var(--edge);background:var(--field);border-radius:14px;padding:12px;font-size:15px;margin-top:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px}' +
     '.b.warn{background:var(--warn);color:#fff;border-color:transparent}.b.acc{background:var(--acc);color:#fff;border-color:transparent}' +
-    '.bat.tap{cursor:pointer}.hl{grid-column:1/-1;justify-self:start;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--acc);' +
+    '.bat.tap{cursor:pointer}.hl{grid-column:1/-1;justify-self:end;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--acc);' +
     'background:var(--field);border:1px solid var(--edge);border-radius:999px;padding:6px 8px 6px 11px;cursor:pointer}' +
     '.hro{margin:0 0 12px;font-size:14px;color:var(--mut);min-height:24px}.hro b{color:var(--tx);font-weight:700}.hro .big{font-size:20px;margin-right:8px}' +
     '.chart{position:relative;padding-top:4px}.chart svg{display:block;width:100%;height:150px;overflow:visible}.gl{stroke:var(--edge);stroke-width:1}' +
@@ -1535,6 +1716,18 @@
     '.seg{display:flex;background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px;border-radius:11px;font-size:14px}.seg button.sel{background:var(--acc);color:#fff}' +
     '.wf{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.wn{width:28px;height:28px;border-radius:50%;background:var(--field);display:grid;place-items:center;font-size:13px;margin-top:12px;flex:none}.wf>div{flex:1}' +
     '.b.wide{display:flex;width:100%;margin-top:14px}.b.sm{padding:7px 12px;font-size:13px;margin:0;flex:none}' +
+    '.bat.ls{flex-wrap:wrap;align-items:flex-start}.bfoot{flex:0 0 100%;display:flex;justify-content:space-between;gap:8px}' +
+    '.kvb{display:block;margin:0;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
+    '.kvb span{display:inline-flex;align-items:center;gap:2px;color:var(--acc);font-weight:600}' +
+    '.lsplit{flex:0 0 100%;margin-top:14px;padding-top:12px;border-top:1px solid var(--edge)}' +
+    '.lbar{display:flex;gap:3px;height:12px;border-radius:6px;overflow:hidden;margin:0 0 6px}.lbar i{background:var(--acc);min-width:3px}' +
+    '.lrow .dot{width:10px;height:10px;border-radius:3px;background:var(--acc);flex:0 0 auto}.bfoot .hl{margin-top:8px}' +
+    '.lrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--edge)}.lrow:last-child{border:0}.lrow>svg{color:var(--acc);flex:0 0 auto}' +
+    '.lrow span{flex:1;min-width:0}.lrow small{color:var(--mut)}.lrow em{font-style:normal;color:var(--mut);font-size:13px;min-width:52px;text-align:right}.lrow em.w{min-width:0}.lrow.mut span{color:var(--mut)}' +
+    'main.pg{max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}' +
+    '.snav{padding:2px 14px}.srow{display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:14px 2px;border:0;border-bottom:1px solid var(--edge);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
+    '.srow:last-child{border:0}.srow>svg:first-child{color:var(--acc);flex:0 0 auto}.srow>svg:last-child{color:var(--mut);flex:0 0 auto}.srow div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}' +
+    '.srow b{font-size:16px;font-weight:600}.srow span{color:var(--mut);font-size:14px}.srow span.w{color:var(--warn)}' +
     '.list{border-radius:24px;padding:6px 12px;margin:12px 0}.ci{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--edge)}.ci:last-child{border:0}' +
     '.mv{display:flex;flex-direction:column;flex:none;border:1px solid var(--edge);border-radius:12px;background:var(--glass);overflow:hidden}' +
     '.mv button{border:0;background:none;padding:1px 6px;line-height:0;color:var(--tx)}.mv button+button{border-top:1px solid var(--edge)}.mv button:disabled{opacity:.25}' +
@@ -1572,8 +1765,6 @@
       '.home>.caps,.home>.foot{grid-column:1/-1}.hcol>h2:first-child{margin-top:4px}' +
       'main.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:18px;align-items:start}' +
       'main.two>.scol>.card:first-child{margin-top:0}' +
-      '.cat{margin:26px 4px 8px;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}' +
-      '.scol>.cat:first-child,main>.cat:first-child{margin-top:4px}' +
       '.hist{display:grid;grid-template-columns:1fr 1fr;gap:16px}.hist>.card{margin:0}.hist>.hnote{grid-column:1/-1;margin-top:0}' +
     '}' +
     '@media(min-width:1100px) and (min-height:480px){' +

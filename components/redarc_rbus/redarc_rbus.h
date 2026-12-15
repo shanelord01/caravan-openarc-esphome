@@ -246,6 +246,17 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   }
   // "Rogue 1 Output 6=48.17;..." for the page, from the saved layout ("" until one is saved).
   std::string channel_map() const;
+  // Energy sensors of the slot outputs, for the load split (load_split.h).
+  struct OutputEnergy {
+    RedarcRbusSwitch *sw;
+    uint8_t rogue;
+    uint8_t output;
+    sensor::Sensor *energy;
+  };
+  void add_output_energy(RedarcRbusSwitch *sw, uint8_t rogue, uint8_t output, sensor::Sensor *energy) {
+    this->output_energy_.push_back({sw, rogue, output, energy});
+  }
+  const std::vector<OutputEnergy> &output_energy() const { return this->output_energy_; }
   // Groups of slot switches, as "48.16 48.17 ..." (node.channel). group_on: any of them on.
   // group_set: switches each in turn, 150 ms apart, as the display's own group buttons do.
   bool group_on(const std::string &keys) const;
@@ -273,6 +284,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void setup_slots_();
   void save_layout_from_labels_();
   std::vector<SlotSwitch> slot_switches_;
+  std::vector<OutputEnergy> output_energy_;
   std::vector<SlotTank> slot_tanks_;
   SlotLayout layout_{};
   bool layout_valid_{false};
@@ -566,5 +578,7 @@ class RedarcRbusButton : public button::Button, public Component {
 
 }  // namespace redarc_rbus
 }  // namespace esphome
+
+#include "load_split.h"  // after the hub, which it uses
 
 #endif  // USE_ESP32

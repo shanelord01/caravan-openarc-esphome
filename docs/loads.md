@@ -1,0 +1,65 @@
+# See what's using power
+
+The battery card on the home page shows the van's whole load, like **8.7 A**. Tap **Loads** under that figure and the card opens to show where the power is going: each switch that's on, what it draws, and the rest under **Mixed**. Tap **Loads** again to close it.
+
+<p align="center"><img src="images/loads-home.png" width="300" alt="The battery card with Loads open: Fridge 4.0 A, Starlink 2.5 A, GPS 0.1 A and Mixed 2.1 A"></p>
+
+**More detail** opens the Loads page, which also lists every switch and what the unit has learned it draws.
+
+<p align="center"><img src="images/loads-page.png" width="300" alt="The Loads page: using now, and what each switch draws"></p>
+
+## How it knows what each switch draws
+
+REDARC measures the van's total load, but not what each switch uses. So the unit works it out by watching.
+
+When you turn a switch on, the load goes up. When you turn it off, the load comes back down. The unit notes the load just before you switched, waits a few seconds for things to settle, then notes it again. The difference is what that switch draws.
+
+For example, if the load is 5.0 A and you turn the kitchen light on, and it settles at 6.9 A, the kitchen light draws about 1.9 A.
+
+It does this every time a switch turns on or off, whether you switch it from the page, Home Assistant or the RedVision display, and averages the results. So the figures get steadier the more you use the van. The Loads page shows how many times it has measured each switch.
+
+## What "Mixed" means
+
+Mixed is an estimate of any power draw not tied to a specific switch, such as always-on gear, cycling appliances (like a fridge or pump), and anything not wired to a Rogue output.
+
+It's the whole load minus what the switches that are on should be drawing. If Mixed looks high, something you can't switch is using power.
+
+## Getting it started
+
+The split appears on the home page once the unit has learned at least one switch. Until then the battery card shows Loads as a plain figure, as before.
+
+To teach it quickly:
+
+1. In Settings, **RedVision display**, set the connection to **Stay connected**. The unit only learns while it's connected to the display, so it can't learn between checks if it's set to check periodically.
+2. Turn things on and off one at a time, about **20 seconds apart**. The unit needs the load to be steady before and after a switch to measure it, so if two things change within a few seconds of each other, it skips that measurement.
+3. Do each switch two or three times.
+
+You can also just use the van normally. It learns as you go.
+
+## How accurate it is
+
+The figures are good for things that draw a steady amount, like lights, a GPS or a router. They're rougher for things that change by themselves:
+
+- **A fridge** draws a lot while its compressor runs and very little between cycles, so its figure is an average and the Loads page marks it **varies**.
+- **Water pumps** only run while a tap is open.
+- **An inverter** draws more as you plug more into it.
+
+When the switches that are on add up to more than the whole load (say the fridge compressor has stopped), each one's share is scaled down so the split never adds up to more than the van is using.
+
+Watts are worked out from the amps and the battery voltage.
+
+## Show, hide or start again
+
+In Settings, **Your van**, the **Loads** card shows how many switches the unit has learned. It also has:
+
+- **Show** or **Hide**, to keep the split off the home page. Loads then goes back to a plain figure.
+- **More detail**, which opens the Loads page.
+- **Learn again**, which forgets what each switch draws and starts learning from scratch. Use it after you change lights or appliances. The energy totals in Home Assistant are kept.
+
+Only the admin sees this card.
+
+<p align="center"><img src="images/loads-settings.png" width="300" alt="The Loads card in Settings, Your van"></p>
+
+## In Home Assistant
+
+The unit adds up the energy each switch uses, so Home Assistant's Energy dashboard can show where your battery goes over a day or a week. See [Add it to Home Assistant](home-assistant.md#energy-dashboard).

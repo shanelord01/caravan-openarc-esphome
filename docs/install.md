@@ -28,7 +28,7 @@ If your caravan router already runs Tailscale (for example a Teltonika RUTX50), 
 
 Unplug the unit and take it to the van.
 
-> If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, Wi-Fi networks.
+> If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, **Network and remote access**.
 
 ## Set up Wi-Fi with the hotspot
 
@@ -62,7 +62,7 @@ A short setup opens by itself:
 3. **Pair.** Keep the display on **Settings**, **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
 4. **Your switches.** The unit reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the unit can't switch them.
 5. **Connection.** Choose how the unit shares the display with the RedVision phone app. **Check periodically** suits most people.
-6. **Admin password.** Choose the admin password and save your backup codes. Afterwards, the **Who can use this page** card in Settings sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
+6. **Admin password.** Choose the admin password and save your backup codes. Afterwards, the **Who can use this page** card in Settings, **Sign-in and access**, sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
 7. **All done.**
 
 **Finish later** leaves the setup for now. It opens again next time you load the page.

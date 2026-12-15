@@ -73,7 +73,7 @@ esphome:
 debug:
   update_interval: 30s
 
-# Restarts and crashes in Settings. Every start is logged with why the unit restarted (also the
+# Diagnostics in Settings. Every start is logged with why the unit restarted (also the
 # "Last Restart" sensor). The crash report (off until the owner turns it on) keeps the last 3
 # crashes in flash so a power cycle does not lose them. Decode their addresses with this board's
 # ELF file from the release.
@@ -393,6 +393,7 @@ sensor:
       name: "Battery State of Charge"
     voltage:
       name: "Battery Voltage"
+      id: battery_voltage
     current:
       name: "Battery Current"
     battery_power:
@@ -401,6 +402,20 @@ sensor:
       name: "Battery Temperature"
     load_current:
       name: "Load Current"
+    # Splits the load between the switches, learning each one's draw when it turns on or off,
+    # and adds up energy for the Home Assistant Energy dashboard. Each switch's own energy sensor
+    # is in caravan-switches.yaml. "Mixed" is the load no switch accounts for.
+    load_split:
+      id: loads
+      voltage_id: battery_voltage
+      load_power:
+        name: "Load Power"
+      load_energy:
+        name: "Load Energy"
+      mixed_power:
+        name: "Mixed Load Power"
+      mixed_energy:
+        name: "Mixed Load Energy"
     solar_power:
       name: "Solar Power"
     solar_voltage:

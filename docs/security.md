@@ -26,7 +26,7 @@ Passwords are stored on the unit as salted hashes, not as the password itself. A
 ## Recommended setup for a van stored away from home
 
 1. **Give the van Wi-Fi a strong password,** not the one printed on the router, and use WPA2 or WPA3.
-2. **Set Who can use this page to Nobody** in Settings. Sign your own phones in as admin, or set an access password for the family. Make a tablet that lives in the van a [kiosk](sign-in.md#kiosk-tablets).
+2. **Set Who can use this page to Nobody** in Settings, **Sign-in and access**. Sign your own phones in as admin, or set an access password for the family. Make a tablet that lives in the van a [kiosk](sign-in.md#kiosk-tablets).
 3. **Use Tailscale for remote access** ([how](remote-access.md)). Never forward a port on the router to the unit: the page has no encryption of its own, so it must not be open to the internet.
 4. **Keep the unit out of sight.** Anyone standing in the van can clear the passwords by holding its button for 10 seconds.
 5. **Keep the backup codes at home,** not in the van.

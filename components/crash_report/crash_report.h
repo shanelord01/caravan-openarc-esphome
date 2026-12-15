@@ -35,6 +35,15 @@ struct RestartEntry {
   char by[BY_LEN];  // what asked for a software restart, or the fault; "" if not recorded
 } __attribute__((packed));
 
+// A planned restart's note, also saved to flash just before the restart. The note in memory is
+// lost when a firmware update moves it, so the next start falls back to this one.
+struct FlashNote {
+  uint32_t magic;
+  uint32_t ran;  // seconds it had run
+  uint16_t free_kb, big_kb, min_kb;
+  char by[BY_LEN];
+} __attribute__((packed));
+
 struct RestartLog {
   uint32_t magic;
   uint8_t count;
@@ -57,7 +66,9 @@ class CrashReport : public Component
   void loop() override;
   void dump_config() override;
   void on_shutdown() override;
-  float get_setup_priority() const override { return setup_priority::LATE; }
+  // Early, straight after the logger, so a crash while the rest starts up is not reported with the
+  // notes of the restart before it.
+  float get_setup_priority() const override { return setup_priority::BUS; }
 #ifdef USE_OTA_STATE_LISTENER
   void on_ota_global_state(ota::OTAState state, float progress, uint8_t error, ota::OTAComponent *component) override;
 #endif
@@ -80,6 +91,7 @@ class CrashReport : public Component
   const char *board_{""};
   ESPPreferenceObject pref_[CRASHES];
   ESPPreferenceObject log_pref_;
+  ESPPreferenceObject note_pref_;
   bool enabled_{false};
   uint32_t crash_when_[CRASHES]{};
   std::string crash_text_[CRASHES];  // only as long as each record, empty when none

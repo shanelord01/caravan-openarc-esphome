@@ -5,7 +5,7 @@ from esphome.components import ble_client, sensor
 from esphome.const import CONF_ID, STATE_CLASS_MEASUREMENT
 from esphome.core import CORE
 
-from . import RedarcRbus, zigbee_filter
+from . import RedarcRbus, redarc_rbus_ns, zigbee_filter
 
 CODEOWNERS = ["@duarte-hub"]
 DEPENDENCIES = ["ble_client", "esp32_ble"]
@@ -29,6 +29,24 @@ CONF_TANK_SLOTS = "tank_slots"
 CONF_CHANNEL = "channel"
 CONF_DISCONNECTS = "disconnects"
 CONF_PAIRING_REQUESTS = "pairing_requests"
+CONF_LOAD_SPLIT = "load_split"
+CONF_VOLTAGE_ID = "voltage_id"
+CONF_LOAD_POWER = "load_power"
+CONF_LOAD_ENERGY = "load_energy"
+CONF_MIXED_POWER = "mixed_power"
+CONF_MIXED_ENERGY = "mixed_energy"
+
+LoadSplit = redarc_rbus_ns.class_("LoadSplit", cg.Component)
+
+
+def _power():
+    return sensor.sensor_schema(unit_of_measurement="W", accuracy_decimals=0, device_class="power",
+                                state_class=STATE_CLASS_MEASUREMENT)
+
+
+def _energy():
+    return sensor.sensor_schema(unit_of_measurement="Wh", accuracy_decimals=0, device_class="energy",
+                                state_class="total_increasing")
 
 # R-Bus fields, from the RedVision app's generated PGN catalogue (see pgn_table.md in the
 # research repo). Each: (pgn, start byte, start bit, bits, offset, scale) then entity defaults
@@ -185,6 +203,19 @@ CONFIG_SCHEMA = (
             # negotiated). Meant to leave the shared radio to Wi-Fi, but 75ms stopped telemetry on
             # a DISP4300, so it is off by default.
             # Changed sensor values go to HA at most this often (0s = every change).
+            # Splits the load current between the Rogue outputs by learning each one's draw when it
+            # switches, and adds up energy for the Energy dashboard (see load_split.h). The
+            # outputs' own energy sensors are on their switches.
+            cv.Optional(CONF_LOAD_SPLIT): cv.Schema(
+                {
+                    cv.GenerateID(): cv.declare_id(LoadSplit),
+                    cv.Required(CONF_VOLTAGE_ID): cv.use_id(sensor.Sensor),
+                    cv.Optional(CONF_LOAD_POWER): _power(),
+                    cv.Optional(CONF_LOAD_ENERGY): _energy(),
+                    cv.Optional(CONF_MIXED_POWER): _power(),
+                    cv.Optional(CONF_MIXED_ENERGY): _energy(),
+                }
+            ).extend(cv.COMPONENT_SCHEMA),
             cv.Optional(CONF_MIN_PUBLISH_INTERVAL, default="5s"): cv.positive_time_period_milliseconds,
             # How often to read the Display's cached history logs (SoC / solar). Feeds the
             # *_log text sensors and solar_energy_* / soc_*_last_day. 0s = never.
@@ -256,6 +287,21 @@ async def to_code(config):
     if CONF_PAIRING_REQUESTS in config:
         sens = await sensor.new_sensor(config[CONF_PAIRING_REQUESTS])
         cg.add(var.set_pairing_requests_sensor(sens))
+    if CONF_LOAD_SPLIT in config:
+        conf = config[CONF_LOAD_SPLIT]
+        ls = cg.new_Pvariable(conf[CONF_ID])
+        await cg.register_component(ls, conf)
+        cg.add(ls.set_hub(var))
+        cg.add(ls.set_voltage_sensor(await cg.get_variable(conf[CONF_VOLTAGE_ID])))
+        for key, setter in ((CONF_LOAD_POWER, "set_load_power_sensor"),
+                            (CONF_LOAD_ENERGY, "set_load_energy_sensor"),
+                            (CONF_MIXED_POWER, "set_mixed_power_sensor"),
+                            (CONF_MIXED_ENERGY, "set_mixed_energy_sensor")):
+            if key in conf:
+                sens = await sensor.new_sensor(conf[key])
+                cg.add(getattr(ls, setter)(sens))
+        # Every streamed Load Current reading (127616, bytes 4-5), not just the published ones.
+        cg.add(var.add_listener(ls, 127616, 32, 16, 0, 0, 0))
     cg.add(var.set_rssi_interval(config[CONF_RSSI_UPDATE_INTERVAL].total_milliseconds))
     cg.add(var.set_conn_interval(config[CONF_CONNECTION_INTERVAL].total_milliseconds))
     cg.add(var.set_min_publish_interval(config[CONF_MIN_PUBLISH_INTERVAL].total_milliseconds))

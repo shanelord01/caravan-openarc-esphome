@@ -23,6 +23,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Battery:** charge level, voltage, current in and out, and charging stage.
 - **Charging:** whether mains, the car or solar is charging, and how much.
 - **History:** tap the battery to see its charge over the last 24 hours, its lowest and highest charge each day for a month, and solar each day and hour. The RedVision display keeps this history, so it covers times the page wasn't open.
+- **Loads:** tap Loads in the battery card to see what's drawing power now, split between the switches that are on and the rest. The unit learns what each switch draws when it turns on or off, and gives Home Assistant the energy each one uses for its Energy dashboard. Hide it in Settings, **Your van**. See [how Loads works](docs/loads.md).
 - **Water:** each tank's level, with a warning when water is low or grey water is nearly full. Tanks show in name order with grey water last, and you can change the order.
 - **Switches:** lights, pumps, fridge, inverter, Starlink and more, with the names you set in RedVision. Rename them, change icons, or hide ones you never use.
 - **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.
@@ -31,7 +32,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Updates:** the page tells you when a new version is out, and installs it with one tap.
 - **Home Assistant:** everything shows up in Home Assistant automatically.
 - **Remote access:** with Tailscale on your caravan router, or on the unit itself (AtomS3R or Freenove board).
-- **Restarts and crashes:** the unit lists its last 12 restarts and why each happened, and shows the newest in Home Assistant. Turn on the crash report in Settings and it keeps its last 3 crashes too, even after a power cut, to send in a GitHub issue.
+- **Diagnostics:** the unit lists its last 12 restarts and why each happened, and shows the newest in Home Assistant. Turn on the crash report in Settings and it keeps its last 3 crashes too, even after a power cut, to send in a GitHub issue.
 
 ## What you need
 
@@ -50,6 +51,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 
 Then, if you want:
 
+- **[See what's using power](docs/loads.md)**
 - **[Add it to Home Assistant](docs/home-assistant.md)**
 - **[Check the van from anywhere with Tailscale](docs/remote-access.md)**
 - **[Read about security](docs/security.md)**, especially if the van is stored away from home

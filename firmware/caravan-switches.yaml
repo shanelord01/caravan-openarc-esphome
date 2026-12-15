@@ -32,6 +32,13 @@ text:
   - {platform: template, name: "Van Template", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 64, entity_category: config, disabled_by_default: true}
 
 text_sensor:
+  # What each switch draws, as the load split learned it: "rogue.output=amps/times;". For the page.
+  - platform: template
+    name: "Learned Loads"
+    entity_category: diagnostic
+    disabled_by_default: true   # for the page; too long for Home Assistant
+    update_interval: 30s
+    lambda: return id(loads).learned_text();
   # Which output (Rogue.channel) each slot is, so the page can use the names set in RedVision.
   - platform: template
     name: "Channel Map"
@@ -41,6 +48,14 @@ text_sensor:
     lambda: return id(redarc_hub).channel_map();
 
 switch:
+  # Shows the load split on the home page once the unit has learned a switch's draw. The owner can
+  # turn it off in Settings, Your van.
+  - platform: template
+    name: "Show Load Split"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    entity_category: config
+    disabled_by_default: true
   # Switches the outputs in "All Lights Group" together, like the display's own button. Shows on
   # only while every one of them is on: with some on, a tap turns the rest on, and a second tap
   # turns them all off. Does nothing until a template (or the page) sets the group.
@@ -52,43 +67,52 @@ switch:
       - lambda: id(redarc_hub).group_set(id(all_lights_group).state, true);
     turn_off_action:
       - lambda: id(redarc_hub).group_set(id(all_lights_group).state, false);
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 1", slot: {rogue: 1, output: 1}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 2", slot: {rogue: 1, output: 2}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 3", slot: {rogue: 1, output: 3}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 4", slot: {rogue: 1, output: 4}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 5", slot: {rogue: 1, output: 5}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 6", slot: {rogue: 1, output: 6}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 7", slot: {rogue: 1, output: 7}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 8", slot: {rogue: 1, output: 8}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 9", slot: {rogue: 1, output: 9}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 10", slot: {rogue: 1, output: 10}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 1", slot: {rogue: 2, output: 1}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 2", slot: {rogue: 2, output: 2}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 3", slot: {rogue: 2, output: 3}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 4", slot: {rogue: 2, output: 4}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 5", slot: {rogue: 2, output: 5}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 6", slot: {rogue: 2, output: 6}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 7", slot: {rogue: 2, output: 7}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 8", slot: {rogue: 2, output: 8}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 9", slot: {rogue: 2, output: 9}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 10", slot: {rogue: 2, output: 10}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 1", slot: {rogue: 3, output: 1}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 2", slot: {rogue: 3, output: 2}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 3", slot: {rogue: 3, output: 3}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 4", slot: {rogue: 3, output: 4}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 5", slot: {rogue: 3, output: 5}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 6", slot: {rogue: 3, output: 6}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 7", slot: {rogue: 3, output: 7}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 8", slot: {rogue: 3, output: 8}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 9", slot: {rogue: 3, output: 9}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 10", slot: {rogue: 3, output: 10}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 1", slot: {rogue: 4, output: 1}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 2", slot: {rogue: 4, output: 2}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 3", slot: {rogue: 4, output: 3}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 4", slot: {rogue: 4, output: 4}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 5", slot: {rogue: 4, output: 5}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 6", slot: {rogue: 4, output: 6}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 7", slot: {rogue: 4, output: 7}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 8", slot: {rogue: 4, output: 8}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 9", slot: {rogue: 4, output: 9}, restore_mode: DISABLED}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 10", slot: {rogue: 4, output: 10}, restore_mode: DISABLED}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 1", slot: {rogue: 1, output: 1}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 1 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 2", slot: {rogue: 1, output: 2}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 2 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 3", slot: {rogue: 1, output: 3}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 3 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 4", slot: {rogue: 1, output: 4}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 4 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 5", slot: {rogue: 1, output: 5}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 5 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 6", slot: {rogue: 1, output: 6}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 6 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 7", slot: {rogue: 1, output: 7}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 7 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 8", slot: {rogue: 1, output: 8}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 8 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 9", slot: {rogue: 1, output: 9}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 9 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 1 Output 10", slot: {rogue: 1, output: 10}, restore_mode: DISABLED, energy: {name: "Rogue 1 Output 10 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 1", slot: {rogue: 2, output: 1}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 1 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 2", slot: {rogue: 2, output: 2}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 2 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 3", slot: {rogue: 2, output: 3}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 3 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 4", slot: {rogue: 2, output: 4}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 4 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 5", slot: {rogue: 2, output: 5}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 5 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 6", slot: {rogue: 2, output: 6}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 6 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 7", slot: {rogue: 2, output: 7}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 7 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 8", slot: {rogue: 2, output: 8}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 8 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 9", slot: {rogue: 2, output: 9}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 9 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 2 Output 10", slot: {rogue: 2, output: 10}, restore_mode: DISABLED, energy: {name: "Rogue 2 Output 10 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 1", slot: {rogue: 3, output: 1}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 1 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 2", slot: {rogue: 3, output: 2}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 2 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 3", slot: {rogue: 3, output: 3}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 3 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 4", slot: {rogue: 3, output: 4}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 4 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 5", slot: {rogue: 3, output: 5}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 5 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 6", slot: {rogue: 3, output: 6}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 6 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 7", slot: {rogue: 3, output: 7}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 7 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 8", slot: {rogue: 3, output: 8}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 8 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 9", slot: {rogue: 3, output: 9}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 9 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 3 Output 10", slot: {rogue: 3, output: 10}, restore_mode: DISABLED, energy: {name: "Rogue 3 Output 10 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 1", slot: {rogue: 4, output: 1}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 1 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 2", slot: {rogue: 4, output: 2}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 2 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 3", slot: {rogue: 4, output: 3}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 3 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 4", slot: {rogue: 4, output: 4}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 4 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 5", slot: {rogue: 4, output: 5}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 5 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 6", slot: {rogue: 4, output: 6}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 6 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 7", slot: {rogue: 4, output: 7}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 7 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 8", slot: {rogue: 4, output: 8}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 8 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 9", slot: {rogue: 4, output: 9}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 9 Energy"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Rogue 4 Output 10", slot: {rogue: 4, output: 10}, restore_mode: DISABLED, energy: {name: "Rogue 4 Output 10 Energy"}}
+
+button:
+  # Forgets what each switch draws, so the load split learns it again (the energy totals stay).
+  - platform: template
+    name: "Relearn Loads"
+    entity_category: config
+    disabled_by_default: true
+    on_press:
+      - lambda: id(loads).forget();

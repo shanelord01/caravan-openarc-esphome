@@ -29,6 +29,8 @@ static const uint32_t PREF_KEY[CRASHES] = {0x43524831, 0x43524832, 0x43524833}; 
 static const uint32_t MAGIC = 0x43524831;
 static const uint32_t LOG_KEY = 0x52535432;  // "RST2"
 static const uint32_t LOG_MAGIC = 0x52535432;
+static const uint32_t NOTE_KEY = 0x4E4F5431;  // "NOT1"
+static const uint32_t NOTE_MAGIC = 0x4E4F5431;
 // Unix time later than this means the clock has been set (2024-01-01).
 static const time_t CLOCK_SET = 1704067200;
 
@@ -141,6 +143,20 @@ extern "C" IRAM_ATTR void esp_task_wdt_isr_user_handler(void) {
   rtc_note.fault_magic = esphome::crash_report::FAULT_MAGIC;
 }
 
+// Every restart ends in esp_restart. ESPHome's own restarts have noted why by now. One made
+// directly by other code (a library's restart endpoint, say) is put down to the task that made it.
+extern "C" [[noreturn]] void __real_esp_restart(void);
+extern "C" [[noreturn]] void __wrap_esp_restart(void) {
+  if (rtc_note.by_magic != esphome::crash_report::BY_MAGIC) {
+    size_t n = 0;
+    rtc_note.by[0] = 0;
+    put(rtc_note.by, esphome::crash_report::BY_LEN, n, "restarted directly by task ");
+    put(rtc_note.by, esphome::crash_report::BY_LEN, n, pcTaskGetName(nullptr));
+    rtc_note.by_magic = esphome::crash_report::BY_MAGIC;
+  }
+  __real_esp_restart();
+}
+
 namespace esphome::crash_report {
 
 void note_restart(const char *why) {
@@ -222,6 +238,28 @@ void CrashReport::setup() {
     e.free_kb = rtc_note.free_kb;
     e.big_kb = rtc_note.big_kb;
     e.min_kb = rtc_note.min_kb;
+  }
+  // The planned restart's note in flash fills what memory lost, as after a firmware update. It is
+  // cleared at once, so it only ever describes the restart just before this start, and used only
+  // when this start followed a software restart (a crash after it is its own cause).
+  this->note_pref_ = global_preferences->make_preference<FlashNote>(NOTE_KEY, true);
+  {
+    FlashNote n{};
+    if (this->note_pref_.load(&n) && n.magic == NOTE_MAGIC) {
+      bool planned = reason == ESP_RST_SW || (reason == ESP_RST_WDT && rtc_note.fault_magic != FAULT_MAGIC);
+      n.by[BY_LEN - 1] = 0;
+      if (planned) {
+        if (e.by[0] == 0) memcpy(e.by, n.by, BY_LEN);
+        if (e.ran == UINT32_MAX) e.ran = n.ran;
+        if (e.free_kb == UINT16_MAX) {
+          e.free_kb = n.free_kb;
+          e.big_kb = n.big_kb;
+          e.min_kb = n.min_kb;
+        }
+      }
+      memset(&n, 0, sizeof(n));
+      this->note_pref_.save(&n);
+    }
   }
   // What the firmware said as it stopped. It replaces a restart that was asked for, as the fault
   // is what happened.
@@ -361,12 +399,24 @@ void CrashReport::loop() {
 void CrashReport::on_shutdown() {
   rtc_note.alive = millis() / 1000;
   rtc_note.alive_check = rtc_note.alive ^ ALIVE_MAGIC;
-  if (rtc_note.by_magic == BY_MAGIC) return;
-  Component *c = App.get_current_component();
-  if (c == nullptr) return;
-  snprintf(rtc_note.by, BY_LEN, "asked by %s", LOG_STR_ARG(c->get_component_log_str()));
-  rtc_note.by_magic = BY_MAGIC;
-  ESP_LOGW(TAG, "Restarting, %s", rtc_note.by);
+  if (rtc_note.by_magic != BY_MAGIC) {
+    Component *c = App.get_current_component();
+    if (c != nullptr) snprintf(rtc_note.by, BY_LEN, "asked by %s", LOG_STR_ARG(c->get_component_log_str()));
+    else snprintf(rtc_note.by, BY_LEN, "asked by ESPHome");
+    rtc_note.by_magic = BY_MAGIC;
+    ESP_LOGW(TAG, "Restarting, %s", rtc_note.by);
+  }
+  // The same note in flash, for a start that cannot read the one in memory.
+  FlashNote n{};
+  n.magic = NOTE_MAGIC;
+  n.ran = rtc_note.alive;
+  n.free_kb = (uint16_t) (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+  n.big_kb = (uint16_t) (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024);
+  n.min_kb = (uint16_t) (heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
+  if (rtc_note.by_magic == BY_MAGIC) memcpy(n.by, rtc_note.by, BY_LEN);
+  n.by[BY_LEN - 1] = 0;
+  this->note_pref_.save(&n);
+  global_preferences->sync();
 }
 
 #ifdef USE_OTA_STATE_LISTENER

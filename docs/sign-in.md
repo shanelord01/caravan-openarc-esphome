@@ -1,6 +1,6 @@
 # Access, passwords and kiosks
 
-The page has three kinds of access. You set them up in Settings, on the **Who can use this page** and **Admin** cards, which only an admin can see.
+The page has three kinds of access. You set them up in Settings, **Sign-in and access**, on the **Who can use this page** and **Admin** cards, which only an admin can see.
 
 | Who | What they can do |
 |---|---|
@@ -19,7 +19,7 @@ You choose the admin password during setup. Settings other than the colours and 
 
 ## Who can use the page
 
-Choose on the **Who can use this page** card in Settings:
+Choose on the **Who can use this page** card in Settings, **Sign-in and access**:
 
 - **Anyone:** anyone on the caravan Wi-Fi can see the page and switch things, without signing in. This is the setting after setup.
 - **View only:** anyone on the caravan Wi-Fi can see the page, but not switch things.

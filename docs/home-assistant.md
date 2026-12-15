@@ -20,6 +20,9 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Battery Hourly Log, Battery Daily Lowest Log, Battery Daily Highest Log, Solar Daily Log, Solar Hourly Log | The history the RedVision display keeps, under the device's Diagnostic section (see below) |
 | Rogue 1 Tank 1, Rogue 1 Tank 2 and so on | Tank levels in % |
 | Rogue 1 Output 1 to Rogue 4 Output 10, All Lights | The outputs you can switch |
+| Load Power, Load Energy | The whole load in W, and the energy it has used in Wh |
+| Rogue 1 Output 1 Energy and so on | The energy each output has used in Wh, from what the unit learned it draws (see below) |
+| Mixed Load Power, Mixed Load Energy | The load no switch accounts for: things that are always on, cycle by themselves, or aren't on a Rogue output. A best guess |
 | Fault Active, Active Faults | REDARC faults |
 | Firmware | Software updates (Home Assistant shows them in Settings too) |
 | Last Restart | Why the unit last started, such as Power on, Crash, Brownout or what asked for a software restart, and how long it had run before. Under the device's Diagnostic section |
@@ -30,6 +33,14 @@ Switches and tanks are named by where they are wired: **Rogue 2 Output 6** is ou
 Other entity names match the unit's own settings, not the names you gave switches on the page.
 
 **Switch Names**, **Channel Map** and **Fixed Channels** are turned off in Home Assistant, as they are long text for the page's own use.
+
+## Energy dashboard
+
+The unit learns what each switch draws from the change in the load when the switch turns on or off ([how it works](loads.md)), and adds up the energy each one uses. All the energy sensors are in Wh and count up, which is what the Energy dashboard needs. It learns only while it is connected to the display, so **Stay connected** learns fastest. When more is on than the whole load allows, each switch's share is scaled down to fit.
+
+In Home Assistant, go to Settings, **Dashboards**, **Energy**. Add **Solar Energy Today** as solar production, then under **Individual devices** add **Load Energy**, or each **Rogue R Output O Energy** you use plus **Mixed Load Energy** to see the split. Rename each output's energy sensor to match its switch, like **Fridge Energy**.
+
+**Learned Loads** and **Relearn Loads** are turned off in Home Assistant. The page uses them: Settings, **Your van**, **Loads** shows how many switches it has learned, hides the split on the home page, and starts the learning again.
 
 ## Dashboard example
 

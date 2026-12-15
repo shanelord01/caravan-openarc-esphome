@@ -12,20 +12,20 @@
 
 The unit talks to the RedVision display over Bluetooth, and the display can only talk to one device at a time.
 
-- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, Connection), the unit steps aside while the app is in use and comes back after.
+- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, **RedVision display**), the unit steps aside while the app is in use and comes back after.
 - **Tap Connect now** on the home page to connect straight away.
 - **Too far away.** Move the unit closer to the display, with less metal in between. In Home Assistant, **BLE Signal** shows the strength: around -70 dBm or better is good.
-- **Needs pairing again.** If the page asks for pairing, open Settings and follow the pairing steps there, or use **Run setup again**.
+- **Needs pairing again.** If the page asks for pairing, open Settings, **RedVision display**, and follow the pairing steps there, or use **Run setup again**.
 
 ## A switch does nothing
 
 Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The unit can't override that, so it leaves them out.
 
-Some switches are only fitted to some vans, like the fresh water pump. They are marked **Option** and hidden by default. Show them in Settings, Switches if your van has one.
+Some switches are only fitted to some vans, like the fresh water pump. They are marked **Option** and hidden by default. Show them in Settings, **Your van**, **Switches and template** if your van has one.
 
 ## A switch has the wrong name
 
-Names come from your RedVision setup, or from the template you chose. Rename any switch in Settings, **Switches**. To read the names from RedVision again, tap **Read names from RedVision** on that page.
+Names come from your RedVision setup, or from the template you chose. Rename any switch in Settings, **Your van**, **Switches and template**. To read the names from RedVision again, tap **Read names from RedVision** on that page.
 
 ## A switch or tank is missing
 
@@ -33,7 +33,7 @@ The unit finds them by reading RedVision. It counts an output as a switch when R
 
 ## All Lights does nothing
 
-All Lights switches the lights your template lists. Choose a template in Settings, **Switches and template**, or choose **No template**, which picks the inside lights by their names. If a template doesn't work as it should, tap **Put it back** on the note it shows, or choose the one you had before.
+All Lights switches the lights your template lists. Choose a template in Settings, **Your van**, **Switches and template**, or choose **No template**, which picks the inside lights by their names. If a template doesn't work as it should, tap **Put it back** on the note it shows, or choose the one you had before.
 
 ## Forgot the admin password
 
@@ -45,23 +45,23 @@ A unit that hasn't been added to Home Assistant accepts it only during the first
 
 ## The unit keeps restarting
 
-Settings, under This unit, has a **Restarts and crashes** card. It lists the unit's last 12 starts, newest first, each with when it started, why, how long it had run before, and how much memory was free just before. Home Assistant's **Last Restart** sensor shows the newest one.
+Settings, **This unit**, has a **Diagnostics** card. It lists the unit's last 12 starts, newest first, each with when it started, why, how long it had run before, and how much memory was free just before. Home Assistant's **Last Restart** sensor shows the newest one.
 
 | Reason | What it means |
 |---|---|
 | Power on | The power was off, or the unit was plugged in |
-| Software restart | The unit restarted itself on purpose. The reason after it says what asked: a firmware update, the Restart button, saving Wi-Fi networks, a new switch layout from the display, Tailscale not reconnecting, or another part of the software by name |
+| Software restart | The unit restarted itself on purpose. The reason after it says what asked: a firmware update, the Restart button, saving Wi-Fi networks, a new switch layout from the display, Tailscale not reconnecting, another part of the software by name, or the task that restarted the chip directly |
 | Crash | The software stopped with an error. It shows the message the software stopped with, such as a stack overflow and the task it was in |
 | Task watchdog, Interrupt watchdog | The software stalled or froze and the chip restarted it. A task watchdog names the tasks that stalled |
 | Brownout | The supply voltage dropped too low |
 
-Turn on the **Crash report** on the same card to keep the details of a crash. The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. Tap **Copy** to copy the restarts and crashes together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
+Turn on the **Crash report** on the same card to keep the details of a crash. The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. Tap **Copy** to copy the diagnostics together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
 
 To read the addresses yourself, download the `.elf` file for your board and version from the release, then run `addr2line -pfiaC -e caravan-<board>-<version>.elf` followed by the addresses on the report's "Use:" line. Use the `addr2line` from the ESP32-S3 toolchain that comes with ESP-IDF.
 
 ## Update failed
 
-The unit keeps running its old version if an update doesn't finish. Check the van has internet, then try again from Settings, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-redvision-esphome/). Choose **Install** (not erase) to keep your settings.
+The unit keeps running its old version if an update doesn't finish. Check the van has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-redvision-esphome/). Choose **Install** (not erase) to keep your settings.
 
 ## Start again from scratch
 
