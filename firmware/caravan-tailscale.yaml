@@ -17,6 +17,9 @@ esp32:
       CONFIG_LWIP_MAX_SOCKETS: "24"
       CONFIG_LWIP_TCPIP_TASK_STACK_SIZE: "6144"
       CONFIG_ML_NVS_MAX_PEERS: "16"
+      # TLS buffers in PSRAM: with Bluetooth and Tailscale running, internal RAM is too short
+      # for the https download of a firmware update.
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: y
 
 time:
   - platform: sntp
