@@ -422,6 +422,11 @@ void CrashReport::on_shutdown() {
 #ifdef USE_OTA_STATE_LISTENER
 void CrashReport::on_ota_global_state(ota::OTAState state, float progress, uint8_t error,
                                       ota::OTAComponent *component) {
+  if (state == ota::OTA_STARTED)  // a download needs room for TLS: show how close it came
+    ESP_LOGI(TAG, "Update starting: internal RAM %u KB free, largest block %u KB, PSRAM %u KB free",
+             (unsigned) (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned) (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
   if (state == ota::OTA_COMPLETED) note_restart("Firmware update installed");
 }
 #endif

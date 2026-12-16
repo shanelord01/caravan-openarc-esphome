@@ -4,6 +4,8 @@ from esphome import pins
 from esphome.components import ble_client, sensor
 from esphome.const import CONF_ID, STATE_CLASS_MEASUREMENT
 from esphome.core import CORE
+import esphome.final_validate as fv
+from esphome.components.esp32 import add_idf_sdkconfig_option
 
 from . import RedarcRbus, redarc_rbus_ns, zigbee_filter
 
@@ -267,7 +269,35 @@ CONFIG_SCHEMA = (
 )
 
 
+def _final_validate(config):
+    # Updates come over the network to units already in vans, so a build must be able to recover
+    # from a bad image: rollback to the previous firmware needs safe_mode and OTA rollback on.
+    full = fv.full_config.get()
+    if "ota" in full:
+        if full.get("safe_mode", {"disabled": True}).get("disabled", False):
+            raise cv.Invalid("safe_mode must be on, so a bad update rolls back")
+        adv = full.get("esp32", {}).get("framework", {}).get("advanced", {})
+        if adv.get("enable_ota_rollback") is False:
+            raise cv.Invalid("esp32 enable_ota_rollback must stay on, so a bad update rolls back")
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
+
+
 async def to_code(config):
+    # Internal RAM must keep room for the https download of a firmware update, or the update
+    # fails with TLS alloc errors. Measured on a Freenove S3 with Tailscale, lowest internal free
+    # since boot: 44 KB with only TLS in PSRAM, 105 KB with all of these.
+    if "psram" in CORE.config:
+        add_idf_sdkconfig_option("CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC", True)  # TLS buffers
+        add_idf_sdkconfig_option("CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST", True)  # Bluetooth host
+        add_idf_sdkconfig_option("CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY", True)
+        add_idf_sdkconfig_option("CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP", True)  # Wi-Fi and lwIP
+        add_idf_sdkconfig_option("CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL", 4096)  # larger mallocs
+    else:
+        # No PSRAM: TLS buffers only while a connection sends or receives.
+        add_idf_sdkconfig_option("CONFIG_MBEDTLS_DYNAMIC_BUFFER", True)
     # Zigbee reports without bindings for the entities exposed on Zigbee (does nothing without `zigbee:`)
     CORE.add_job(zigbee_filter.sync_to_code)
     var = cg.new_Pvariable(config[CONF_ID])
