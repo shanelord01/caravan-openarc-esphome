@@ -1,0 +1,135 @@
+# RedVision charger settings for the page's Advanced settings, sent the way the display sends
+# them, and the storage profile. Included by every board file.
+select:
+  - platform: redarc_rbus
+    redarc_rbus_id: redarc_hub
+    charging_mode:
+      name: "System Mode"
+      id: system_mode
+      entity_category: config
+    dc_input_trigger:
+      name: "Vehicle Ignition Input"
+      entity_category: config
+    battery_type:
+      name: "Battery Type"
+      entity_category: config
+    night_mode:
+      name: "Night Mode"
+
+number:
+  - platform: redarc_rbus
+    redarc_rbus_id: redarc_hub
+    battery_capacity: {name: "Battery Capacity", mode: box}
+    battery_current_limit: {name: "Battery Current Limit", mode: box}
+    low_soc_alarm: {name: "Low SOC Alarm", mode: box}
+    low_voltage_alarm: {name: "Low Voltage Alarm", mode: box}
+    vehicle_current_limit: {name: "Vehicle Current Limit", mode: box}
+    ac_current_limit: {name: "AC Current Limit", id: ac_limit, mode: box}
+  # The AC limit the storage profile uses. Kept on the unit, sent only while the profile is on.
+  - platform: template
+    name: "Storage AC Limit"
+    id: storage_ac
+    unit_of_measurement: A
+    min_value: 1
+    max_value: 30
+    step: 0.5
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 5
+    entity_category: config
+    icon: mdi:power-plug-outline
+    set_action:
+      - if:
+          condition:
+            switch.is_on: storage_profile
+          then:
+            - lambda: id(ac_limit).apply(x);
+
+datetime:
+  - platform: redarc_rbus
+    redarc_rbus_id: redarc_hub
+    night_mode_start: {name: "Night Mode Start", entity_category: config}
+    night_mode_end: {name: "Night Mode End", entity_category: config}
+
+text:
+  # The outputs that stay on while the storage profile is on, as "48.16 50.17". Set on the page.
+  - {platform: template, name: "Storage Keep On", id: storage_keep_on, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config}
+  # The outputs that were on when the storage profile went on, put back when it goes off.
+  - {platform: template, name: "Storage Was On", id: storage_was_on, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, internal: true}
+
+switch:
+  # Storage profile: while on, the storage AC limit and only the outputs in "Storage Keep On" on.
+  # Off puts the normal AC limit and the outputs that were on back. It does not change the system
+  # mode. Changes to the normal AC limit while it is on wait until it is off.
+  - platform: template
+    name: "Storage Profile"
+    id: storage_profile
+    icon: mdi:caravan
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+    # At boot the display is not connected yet: the restored state is kept and only the AC limit
+    # hold is set, nothing is sent. After that, a change while the display is not connected is
+    # refused, so the switch never shows a state the van is not in.
+    turn_on_action:
+      - lambda: |-
+          if (!id(redarc_hub).ready()) {
+            if (!id(storage_restored)) {
+              id(storage_restored) = true;
+              id(ac_limit).set_held(true);
+              id(storage_profile).publish_state(true);
+              return;
+            }
+            ESP_LOGW("storage", "Display not connected: storage profile not changed");
+            id(storage_profile).publish_state(id(storage_profile).state);
+            return;
+          }
+          id(storage_restored) = true;
+          if (id(storage_profile).state)
+            return;  // already on: keep the outputs saved when it went on
+          if (!id(ac_limit).has_state()) {
+            // Turning it off again would have no AC limit to put back.
+            ESP_LOGW("storage", "Set the AC current limit first");
+            id(storage_profile).publish_state(false);
+            return;
+          }
+          const std::string was_on = id(redarc_hub).on_keys();
+          if (was_on.size() > 255) {
+            ESP_LOGW("storage", "Too many outputs on to remember: storage profile not applied");
+            id(storage_profile).publish_state(false);
+            return;
+          }
+          id(ac_limit).set_held(true);
+          if (!std::isnan(id(storage_ac).state))
+            id(ac_limit).apply(id(storage_ac).state);
+          // Remember what is on, then switch off everything not kept on.
+          id(storage_was_on).make_call().set_value(was_on).perform();
+          id(redarc_hub).all_off_except(id(storage_keep_on).state);
+          id(storage_profile).publish_state(true);
+    turn_off_action:
+      - lambda: |-
+          if (!id(redarc_hub).ready()) {
+            if (!id(storage_restored)) {
+              id(storage_restored) = true;
+              id(storage_profile).publish_state(false);
+              return;
+            }
+            ESP_LOGW("storage", "Display not connected: storage profile not changed");
+            id(storage_profile).publish_state(id(storage_profile).state);
+            return;
+          }
+          id(storage_restored) = true;
+          id(ac_limit).set_held(false);
+          if (id(ac_limit).has_state())
+            id(ac_limit).apply(id(ac_limit).state);
+          if (id(storage_profile).state) {
+            id(redarc_hub).group_set(id(storage_was_on).state, true);
+            id(storage_was_on).make_call().set_value("").perform();
+          }
+          id(storage_profile).publish_state(false);
+
+binary_sensor:
+  - platform: redarc_rbus
+    redarc_rbus_id: redarc_hub
+    battery_calibrating:
+      name: "Battery Calibrating"

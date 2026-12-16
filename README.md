@@ -4,9 +4,9 @@
 
 See your caravan's battery and water tanks on your phone, tablet or computer, and switch the lights and pumps from anywhere in the van. It also works with Home Assistant, and with Tailscale if you want to check the van from home.
 
-It runs on a small ESP32-S3 board (an M5Stack Atom or a Freenove board) that plugs into USB power near your REDARC RedVision display and talks to it over Bluetooth. On your Wi-Fi the unit is called `openarc`, so its page is at `http://openarc.local`. Nothing is wired into the caravan, and nothing on the REDARC system is changed.
+It runs on a small ESP32-S3 board (an M5Stack Atom or a Freenove board) that plugs into USB power near your REDARC RedVision display and talks to it over Bluetooth. On your Wi-Fi the unit is called `openarc`, so its page is at `http://openarc.local`. Nothing is wired into the caravan, and RedVision settings only change when an admin applies them.
 
-Works with caravans that have a REDARC RedVision display and Manager with TVMS Rogues. The unit reads your switches and tanks from RedVision itself, so it isn't tied to one brand. A [template](templates) for your brand or model fills in names, icons and the All Lights switch. Zone RV has one so far, and you can save your own setup as a template to share.
+Works with caravans that have a REDARC RedVision display and Manager with TVMS Rogues. Vans with a TVMS1280 should work too, but none has been tried yet. The unit reads your switches and tanks from RedVision itself, so it isn't tied to one brand. A [template](templates) for your brand or model fills in names, icons and the All Lights switch. Zone RV has one so far, and you can save your own setup as a template to share.
 
 **[Try the demo](https://shanelord01.github.io/caravan-openarc-esphome/demo/)**: the full page with a sample caravan, running in your browser. Switch lights and pumps, change colours, apply a template or run the setup. Nothing is connected to a real van, and changes stay in your browser.
 
@@ -27,6 +27,8 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Water:** each tank's level, with a warning when water is low or grey water is nearly full. Tanks show in name order with grey water last, and you can change the order.
 - **Switches:** lights, pumps, fridge, inverter, Starlink and more, with the names you set in RedVision. Rename them, change icons, or hide ones you never use.
 - **Dimming:** mark the lights that dim in Settings, **Switches**. Their icon switches them on and off, and the rest of the tile opens a brightness slider. Home Assistant gets a brightness for each one.
+- **RedVision settings:** battery type and size, charge and current limits, alarms, Touring or Storage mode and night mode, under Settings, **Advanced settings**. The page warns before a change that makes the battery recalibrate or turns outputs off.
+- **Storage profile:** for a parked van, lowers the AC current limit and turns off every output you haven't ticked to stay on. Turning it off puts them back.
 - **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.
 - **Looks:** spring, summer, autumn and winter colours, in light or dark mode.
 - **Access:** an admin password for settings, with backup codes, an optional access password for family and friends, and kiosk mode for a tablet in the van.

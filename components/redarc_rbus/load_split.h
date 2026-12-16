@@ -11,7 +11,7 @@
 namespace esphome {
 namespace redarc_rbus {
 
-// Splits the system's one load current between the Rogue outputs.
+// Splits the system's one load current between the IO module outputs.
 //
 // Each time an output turns on or off while the display is streaming, the step in the load
 // current is that output's draw: the readings from 3 s after the change, against those before it,
@@ -20,14 +20,14 @@ namespace redarc_rbus {
 // on against the load before and after. Each result is averaged into what is already known for that
 // output and saved. A change is skipped when other outputs changed too close to it, or when the
 // readings around it are missing. What no output accounts for is the mixed load: gear that is
-// always on, loads that cycle by themselves and anything not wired to a Rogue.
+// always on, loads that cycle by themselves and anything not wired to an IO module output.
 //
 // Energy for each output, the mixed load and the whole load is added up every 10 seconds, for
 // the Home Assistant Energy dashboard, and saved every 10 minutes so a restart loses little. So is
 // the energy into and out of the battery, and in from the car (DC-DC) and mains chargers.
 class LoadSplit : public Component, public RawListener {
  public:
-  static const uint8_t MAX_OUTPUTS = SLOT_ROGUES * SLOT_OUTPUTS;
+  static const uint8_t MAX_OUTPUTS = SLOT_MODULES * SLOT_OUTPUTS;
 
   void set_hub(RedarcRbus *hub) { this->hub_ = hub; }
   void set_voltage_sensor(sensor::Sensor *s) { this->voltage_ = s; }
@@ -57,7 +57,7 @@ class LoadSplit : public Component, public RawListener {
   // Each streamed load current reading (PGN 127616, averaged current).
   void on_raw(uint32_t raw) override;
 
-  // What each output draws, for the page: "rogue.output=amps/times;" for each output learned.
+  // What each output draws, for the page: "module.output=amps/times;" for each output learned.
   std::string learned_text() const;
   // Forget what was learned (the energy totals stay).
   void forget();
@@ -66,7 +66,7 @@ class LoadSplit : public Component, public RawListener {
   struct Output {
     RedarcRbusSwitch *sw;
     sensor::Sensor *energy;
-    uint8_t idx;  // rogue * SLOT_OUTPUTS + output, both from 0
+    uint8_t idx;  // module * SLOT_OUTPUTS + output, both from 0
     bool on;
     bool known;
   };

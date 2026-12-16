@@ -49,8 +49,9 @@ templates/
 }
 ```
 
-Each output is written as `node.channel`: the Rogue's address and the channel on it. Outputs are
-channels 12 to 21 and tank inputs 9 and 10. The page's "Save as a file" button writes them for you.
+Each output is written as `node.channel`: the IO module's address and the channel on it. On a
+TVMS Rogue, outputs are channels 12 to 21 and tank inputs 9 and 10. On a TVMS1280, outputs are
+channels 4 to 14 and tank inputs 21 to 26. The page's "Save as a file" button writes them for you.
 
 - `id`: lower case words joined by dashes. The file is `<id>.json`.
 - `name`: what owners see in the list, like `Zone RV` or `Jayco Journey`.
@@ -67,7 +68,7 @@ channels 12 to 21 and tank inputs 9 and 10. The page's "Save as a file" button w
 - `groups`: only "All Lights" for now. The page warns before applying a template whose All Lights
   includes something that doesn't look like a light.
 
-Names in Home Assistant are not set by templates: Home Assistant shows "Rogue 1 Output 4" and so
+Names in Home Assistant are not set by templates: Home Assistant shows "Module 1 Output 4" and so
 on until they are renamed there.
 
 ## Adding a template from Discussions

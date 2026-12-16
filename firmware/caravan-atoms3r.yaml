@@ -18,6 +18,7 @@ substitutions:
 packages:
   common: !include caravan-common.yaml
   switches: !include caravan-switches.yaml
+  settings: !include caravan-settings.yaml
   tailscale: !include caravan-tailscale.yaml
 
 esp32:

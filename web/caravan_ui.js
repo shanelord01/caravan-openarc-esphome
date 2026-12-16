@@ -48,10 +48,12 @@
   }
   // Settings pages: address, icon, title.
   var SPAGES = [['van', 'list', 'Your van'], ['display', 'bt', 'RedVision display'], ['look', 'palette', 'Appearance'],
-    ['access', 'lock', 'Sign-in and access'], ['net', 'wifi', 'Network and remote access'], ['unit', 'gear', 'This unit']];
+    ['access', 'lock', 'Sign-in and access'], ['net', 'wifi', 'Network and remote access'], ['storage', 'shield', 'Storage profile'], ['adv', 'battery', 'Advanced settings'],
+    ['unit', 'gear', 'This unit']];
   var spage = '';
   var view = viewFromHash();
   var edit = {};          // input id -> text typed but not yet saved
+  var adv = {};           // Advanced settings: entity id -> value changed but not applied yet
   var cust = null;        // switch customising in progress: key -> {n, i, s}
   var custTanks = [], custMoved = false;   // tank keys in page order, and whether the owner moved one
   var custBase = '';      // the switches as saved, to tell unsaved changes apart
@@ -75,7 +77,8 @@
     if (!id || id.indexOf('/') < 0) return;
     var dom = id.slice(0, id.indexOf('/')), name = id.slice(id.indexOf('/') + 1);
     var e = ents[id] || (ents[id] = { domain: dom, name: name });
-    if (dom === 'switch' && order.indexOf(name) < 0 && !/^vpn /i.test(name) && !/^show load split$/i.test(name)) order.push(name);
+    // Settings switches are not outputs: they live on their settings pages, not the home page.
+    if (dom === 'switch' && order.indexOf(name) < 0 && !/^vpn /i.test(name) && !/^(show load split|storage profile)$/i.test(name)) order.push(name);
     e.state = d.state; e.value = d.value; e.uom = d.uom || e.uom;
     // The unit sends the summary and release link only in the first full event; later events
     // carry just the new version. When the version moves on, fetch the full details again.
@@ -559,7 +562,8 @@
   function capsules(sw) {
     var c = [];
     var soc = num(/state of charge|battery so[ch]/i), cur = num(/^battery current$/i);
-    if (soc !== null) c.push([cur !== null && cur > 0.3 ? 'bolt' : 'battery', Math.round(soc) + '%' + (cur !== null && cur > 0.3 ? ' charging' : ''), soc <= 25 ? 'warn' : '']);
+    if (calibrating()) c.push(['battery', 'Battery calibrating', '']);
+    else if (soc !== null) c.push([cur !== null && cur > 0.3 ? 'bolt' : 'battery', Math.round(soc) + '%' + (cur !== null && cur > 0.3 ? ' charging' : ''), soc <= 25 ? 'warn' : '']);
     [['Mains', /mains connected|ac input active/i, 'plug'], ['Car', /car charging|dc input active/i, 'car'], ['Solar', /solar charging|solar input active/i, 'sun']]
       .forEach(function (s) { if (isOn(find(s[1], 'binary_sensor'))) c.push([s[2], s[0], 'on']); });
     var lights = sw.filter(function (x) { return x.shown && !/^all /i.test(x.cfg) && group(x.name) === 'Lights' && isOn(ents['switch/' + x.cfg]); }).length;
@@ -576,6 +580,8 @@
         : '<span class="cap ' + x[2] + '">' + ic(x[0], 16) + esc(x[1]) + '</span>';
     }).join('') + '</div>';
   }
+  // The battery monitor is working out the charge again (after a new battery or a capacity change).
+  function calibrating() { return isOn(find(/^battery calibrating$/i, 'binary_sensor')); }
   function battery() {
     var soc = num(/state of charge|battery so[ch]/i), cur = num(/^battery current$/i), load = num(/^load current$/i);
     var v = soc === null ? 0 : Math.max(0, Math.min(100, soc)), R = 52, L = 2 * Math.PI * R;
@@ -584,7 +590,7 @@
     var hist = hasHistory(), ls = loadSplit();
     var histBtn = '<button class="hl" data-act="view" data-n="history">' + ic('chart', 16) + 'History' + ic('next', 16) + '</button>';
     return '<section class="glass bat' + (ls ? ' ls' : '') + (hist && !(ls && loadsOpen) ? ' tap" data-act="view" data-n="history' : '') + '">' +
-      '<div class="rw">' + ring + '<div class="rl"><b>' + (soc === null ? '--' : Math.round(soc)) + '<small>%</small></b><span>Battery</span></div></div>' +
+      '<div class="rw">' + ring + '<div class="rl"><b>' + (soc === null ? '--' : Math.round(soc)) + '<small>%</small></b><span>' + (calibrating() ? 'Calibrating' : 'Battery') + '</span></div></div>' +
       '<div class="kv">' +
       kv(fmt(num(/^battery voltage$/i), 1, ' V'), 'Voltage') +
       kv(cur === null ? '--' : (cur > 0 ? '+' : '') + cur.toFixed(1) + ' A', cur !== null && cur > 0 ? 'Charging' : 'Using') +
@@ -606,7 +612,7 @@
     });
     return '<div class="lsplit"><span class="lbar">' + bar + '</span>' + rows + '</div>';
   }
-  // What the unit has learned each switch draws, from "Learned Loads": "rogue.output" -> {a, n}.
+  // What the unit has learned each switch draws, from "Learned Loads": "module.output" -> {a, n}.
   function learnedLoads() {
     var out = {};
     txt(/^learned loads$/i).split(';').forEach(function (p) {
@@ -615,7 +621,28 @@
     });
     return out;
   }
-  function slotOf(cfg) { var m = /^rogue (\d) output (\d+)$/i.exec(cfg); return m ? m[1] + '.' + m[2] : ''; }
+  function slotOf(cfg) { var m = /^module (\d) output (\d+)$/i.exec(cfg); return m ? m[1] + '.' + m[2] : ''; }
+  // "48" -> "Rogue": the type of each IO module, from "Module Types".
+  function moduleTypes() { return parsePairs(txt(/^module types$/i), ';'); }
+  // The short tag Customise shows for a slot: "Rogue 2 out 6", "Prime tank 3". A type with one
+  // module leaves out its number.
+  function slotTag(cfg) {
+    var m = /^module (\d+) (output|tank) (\d+)$/i.exec(cfg || '');
+    if (!m) return '';
+    var types = moduleTypes(), map = chanMap(), nodes = {}, k;
+    for (k in map) { var mm = /^module (\d+) /i.exec(k); if (mm) nodes[mm[1]] = map[k].split('.')[0]; }
+    var t = types[nodes[m[1]]] || 'Module', same = [];
+    for (k in nodes) if ((types[nodes[k]] || 'Module') === t) same.push(+k);
+    same.sort(function (a, b) { return a - b; });
+    var n = same.length > 1 ? ' ' + (same.indexOf(+m[1]) + 1) : '';
+    return t + n + ' ' + (/output/i.test(m[2]) ? 'out ' : 'tank ') + m[3];
+  }
+  function slotType(cfg) {
+    var m = /^module (\d+) /i.exec(cfg || ''), map = chanMap();
+    if (!m) return '';
+    for (var k in map) if (k.indexOf('Module ' + m[1] + ' ') === 0) return moduleTypes()[map[k].split('.')[0]] || '';
+    return '';
+  }
   // The load split now: the switches that are on with their learned draw, biggest first, and the
   // mixed rest. Null until a switch's draw is learned, or with the split hidden in Settings.
   function loadSplit(always) {
@@ -926,6 +953,7 @@
   /* ----------------------------------------------------------------- help */
   // History the RedVision display keeps: each log is "newest,...,oldest".
   function hlog(rx) { return txt(rx).split(',').map(function (x) { return x.trim() === '' ? NaN : +x; }).filter(isFinite); }
+  function hpct(rx) { return hlog(rx).filter(function (x) { return x <= 100; }); }   // 250 = calibrating
   function hasHistory() { return hlog(/^battery hourly log$/i).length > 0 || hlog(/^solar daily log$/i).length > 0; }
   var hsel = {};          // history chart -> index the owner tapped
   function wh(v) { return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + ' kWh' : Math.round(v) + ' Wh'; }
@@ -963,7 +991,7 @@
       '<div class="axis"><span>' + left + '</span><span>' + right + '</span></div></section>';
   }
   function historyView() {
-    var socH = hlog(/^battery hourly log$/i), lo = hlog(/^battery daily lowest log$/i), hi = hlog(/^battery daily highest log$/i),
+    var socH = hpct(/^battery hourly log$/i), lo = hpct(/^battery daily lowest log$/i), hi = hpct(/^battery daily highest log$/i),
       solD = hlog(/^solar daily log$/i), solH = hlog(/^solar hourly log$/i);
     var hour = function (k) { return k === 0 ? 'This hour' : k === 1 ? '1 hour ago' : k + ' hours ago'; };
     var h = '<header>' + back('home') + '<div class="hd"><h1>History</h1></div></header><main class="hist">';
@@ -1020,7 +1048,7 @@
       h += '<div class="lrow">' + ic(x.icon, 20) + '<span>' + esc(x.name) + '</span>' +
         (l ? '<b>' + l.a.toFixed(1) + ' A</b><em>' + l.n + (l.n > 1 ? ' times' : ' time') + '</em>' : '<em class="w">Not learned yet</em>') + '</div>';
     });
-    return h + '</section><p class="mut hnote">Mixed is an estimate of power not tied to a switch, like always-on gear, a fridge cycling, or anything not on a Rogue output. ' +
+    return h + '</section><p class="mut hnote">Mixed is an estimate of power not tied to a switch, like always-on gear, a fridge cycling, or anything not on a switched output. ' +
       'Stay connected learns faster.</p></main>';
   }
   // The Loads card on Settings, Your van: what has been learned, show or hide it on the home page,
@@ -1121,6 +1149,10 @@
       h += accessCard();
     } else if (spage === 'net') {
       h += (wifiCard() + vpnCard()) || '<p class="mut">This unit has no network settings to change.</p>';
+    } else if (spage === 'storage') {
+      h += advCards(['storage']);
+    } else if (spage === 'adv') {
+      h += advCards(['battery', 'charger', 'night']);
     } else if (spage === 'unit') {
       h += updateCard() + crashCard();
       h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
@@ -1128,6 +1160,124 @@
       h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
     }
     return h + '</main>';
+  }
+  // Advanced settings: RedVision charger settings. Changes wait on the page until Apply, which
+  // lists them and asks first. Rows: [domain, name, label, step].
+  var ADV = [
+    ['battery', 'battery', 'Battery', 'Changing the type or capacity makes the battery recalibrate.', [
+      ['select', 'Battery Type', 'Type'], ['number', 'Battery Capacity', 'Capacity', 5],
+      ['number', 'Battery Current Limit', 'Current limit', 1], ['number', 'Low SOC Alarm', 'Low SOC alarm', 1],
+      ['number', 'Low Voltage Alarm', 'Low voltage alarm', 0.1]]],
+    ['charger', 'bolt', 'Charger', '', [
+      ['select', 'System Mode', 'System mode'], ['select', 'Vehicle Ignition Input', 'Vehicle ignition input'],
+      ['number', 'Vehicle Current Limit', 'Vehicle current limit', 1], ['number', 'AC Current Limit', 'AC current limit', 0.5]]],
+    ['night', 'moon', 'Night mode', 'Turns the electrical system fan off between these times. Charging may slow.', [
+      ['select', 'Night Mode', 'Night mode'], ['time', 'Night Mode Start', 'Start'], ['time', 'Night Mode End', 'End']]],
+    ['storage', 'shield', 'Storage profile', 'Lowers the AC limit and turns off every output not ticked. Off puts both back.', [
+      ['switch', 'Storage Profile', 'Storage profile'], ['number', 'Storage AC Limit', 'Storage AC limit', 0.5], ['keep', 'Storage Keep On', 'Stay on in storage']]]];
+  var ADV_RECAL = /^battery (type|capacity)$/i;
+  var ADV_NOREAD = /^(vehicle current limit|ac current limit|night mode( start| end)?)$/i;
+  // The value a row shows now, as text: '' when not known.
+  function keepKeys(s) { return String(s || '').split(/[\s,;]+/).filter(function (k) { return /^\d+\.\d+$/.test(k); }).sort().join(' '); }
+  function keepOuts() {   // outputs that can stay on in storage: the ones shown on the home page
+    return allSwitches().filter(function (x) { return x.key && x.shown && !/^all lights$/i.test(x.cfg); });
+  }
+  function advNow(r) {
+    var e = ents[(r[0] === 'keep' ? 'text' : r[0]) + '/' + r[1]];
+    if (!e) return null;
+    if (r[0] === 'keep') return keepKeys(e.state);
+    if (r[0] === 'number') { var nv = parseFloat(e.value); return isFinite(nv) ? String(+nv.toFixed(2)) : ''; }   // the unit sends numbers as text
+    if (r[0] === 'switch') return isOn(e) ? 'On' : 'Off';
+    // A time is known once night mode has been set here: its card sends all three together.
+    if (r[0] === 'time') return /^\d\d:\d\d/.test(e.state || '') && advNow(['select', 'Night Mode']) ? e.state.slice(0, 5) : '';
+    return e.state || '';
+  }
+  // The circuits RedVision keeps on by itself, which Storage mode also turns off.
+  function modeDetails() {
+    var c = find(/^logic circuits$/i, 'text_sensor'), lab = labels(), rows = [];
+    String(c && c.state || '').split(/\s+/).forEach(function (p) {
+      var m = /^(\d+\.\d+)=(\d)\/(\d+)$/.exec(p);
+      if (m) rows.push('<li>' + esc(lab[m[1]] || m[1]) + ': ' + (m[2] === '1' ? 'on' : 'off') + '</li>');
+    });
+    return '<details class="mut"><summary>What Storage mode turns off</summary><p>Every output, and the always-on circuits below.</p>' +
+      (rows.length ? '<p class="lab">Always-on circuits, current state</p><ul>' + rows.join('') + '</ul>' : '') + '</details>';
+  }
+  function advVal(r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined ? adv[k] : advNow(r); }
+  function advCards(only) {
+    var h = '', any = false;
+    ADV.forEach(function (c) {
+      if (only.indexOf(c[0]) < 0) return;
+      var rows = c[4].filter(function (r) { return advNow(r) !== null; });
+      if (!rows.length) return;
+      any = true;
+      h += '<section class="glass card"><h3>' + ic(c[1], 20) + c[2] + '</h3>' + (c[3] ? '<p class="mut">' + c[3] + '</p>' : '');
+      rows.forEach(function (r) {
+        var k = r[0] + '/' + r[1], v = advVal(r), e = ents[(r[0] === 'keep' ? 'text' : r[0]) + '/' + r[1]] || {}, uom = e.uom ? ' (' + esc(e.uom) + ')' : '';
+        if (r[0] === 'keep') {
+          var on = ' ' + v + ' ';
+          h += '<p class="lab">' + r[2] + '</p><div class="keepl">' + keepOuts().map(function (x) {
+            return '<button class="' + (on.indexOf(' ' + x.key + ' ') >= 0 ? 'sel' : '') + '" data-act="advkeep" data-k="' + esc(x.key) + '">' + esc(x.name) + '</button>';
+          }).join('') + '</div>';
+        } else if (r[0] === 'switch') {
+          h += '<p class="lab">' + r[2] + '</p><div class="seg">' + ['On', 'Off'].map(function (o) {
+            return '<button class="' + (v === o ? 'sel' : '') + '" data-act="advsw" data-n="' + esc(k) + '" data-v="' + o + '">' + o + '</button>';
+          }).join('') + '</div>';
+        } else if (r[0] === 'select') {
+          h += (r[1] === 'System Mode' ? modeDetails() : '') + '<label>' + r[2] + '<select data-adv="' + esc(k) + '">' + (v ? '' : '<option value="">' + (ADV_NOREAD.test(r[1]) ? 'Not set yet' : 'Not read yet') + '</option>') +
+            (opts[r[1]] || []).map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>';
+        } else {
+          h += '<label>' + r[2] + uom + '<input data-adv="' + esc(k) + '" ' + (r[0] === 'time' ? 'type="time"' :
+            'type="number" inputmode="decimal" step="' + r[3] + '"') + ' placeholder="Not set yet" value="' + esc(v) + '"></label>';
+        }
+      });
+      if (rows.some(function (r) { return ADV_NOREAD.test(r[1]); }))
+        h += '<p class="mut">The system does not report ' + (c[0] === 'night' ? 'these' : 'the current limits') + ', so they show the last value set here.</p>';
+      h += '<button class="b wide" data-act="advapply" data-n="' + c[0] + '">Apply</button></section>';
+    });
+    return any ? h : '<p class="mut">This unit has no RedVision settings to change.</p>';
+  }
+  function advApply(card) {
+    var c = ADV.filter(function (x) { return x[0] === card; })[0];
+    if (!c) return;
+    var ch = c[4].filter(function (r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined && adv[k] !== advNow(r) && (adv[k] !== '' || r[0] === 'keep'); });
+    if (!ch.length) { say('Nothing has changed.'); return; }
+    if (card === 'storage' && adv['switch/Storage Profile'] === 'On' && !advNow(['number', 'AC Current Limit'])) {
+      say('Set the AC current limit under Charger first, so turning this off has a limit to put back.'); return;
+    }
+    if (card === 'night') {   // sent together, so the page always knows all three
+      ch = c[4].filter(function (r) { return advNow(r) !== null; });
+      if (ch.some(function (r) { return !advVal(r); })) { say('Set night mode and both times first.'); return; }
+      ch.forEach(function (r) { var k = r[0] + '/' + r[1]; if (adv[k] === undefined) adv[k] = advNow(r); });
+    }
+    if (!linkOk()) { say('Connect to the display first.'); return; }
+    if (String(adv['keep/Storage Keep On'] || '').length > 255) { say('Too many outputs ticked to stay on.'); return; }
+    var names = {};
+    keepOuts().forEach(function (x) { names[x.key] = x.name; });
+    function keepList(s) { return s ? s.split(' ').map(function (k) { return names[k] || k; }).join(', ') : 'none'; }
+    var msg = 'Change these RedVision settings?\n\n' + ch.map(function (r) {
+      if (r[0] === 'keep') return r[2] + ': ' + keepList(adv['keep/' + r[1]]);
+      var e = ents[r[0] + '/' + r[1]] || {}, u = r[0] === 'number' && e.uom ? ' ' + e.uom : '';
+      return r[2] + ': ' + (advNow(r) || 'not set') + (advNow(r) ? u : '') + ' to ' + adv[r[0] + '/' + r[1]] + u;
+    }).join('\n');
+    if (ch.some(function (r) { return ADV_RECAL.test(r[1]); }))
+      msg += '\n\nThe battery monitor will reset its charge reading and show Calibrating until the battery is next fully charged.';
+    if (ch.some(function (r) { return r[1] === 'System Mode' && adv['select/System Mode'] === 'Storage'; }))
+      msg += '\n\nStorage mode is for parking for weeks. It turns every output off, fridge included. Touring does not turn them back on.';
+    if (!confirm(msg)) return;
+    // Switches last, so the storage profile goes on with its new keep-on list and limit.
+    ch = ch.filter(function (r) { return r[0] !== 'switch'; }).concat(ch.filter(function (r) { return r[0] === 'switch'; }));
+    var p = Promise.resolve();
+    ch.forEach(function (r) {
+      var k = r[0] + '/' + r[1], v = adv[k];
+      p = p.then(function () {
+        if (r[0] === 'switch') return post('switch', r[1], v === 'On' ? 'turn_on' : 'turn_off');
+        if (r[0] === 'select') return post('select', r[1], 'set', '?option=' + encodeURIComponent(v));
+        if (r[0] === 'time') return post('time', r[1], 'set', '?value=' + encodeURIComponent(v + ':00'));
+        if (r[0] === 'keep') return post('text', r[1], 'set', '?value=' + encodeURIComponent(v));
+        return post('number', r[1], 'set', '?value=' + encodeURIComponent(v));
+      }).then(function () { delete adv[k]; });
+    });
+    p.then(function () { say('Sent. Each value updates once the system accepts it.'); schedule(); }).catch(function () { schedule(); });
   }
   // The Settings front page: one row for each page, with what needs attention on it.
   function settingsList() {
@@ -1172,6 +1322,15 @@
       if (!w && !v) return null;
       if (v) return { t: isOn(find(/^vpn connected$/i, 'binary_sensor')) ? 'Remote access connected' : 'Remote access not connected' };
       return { t: 'Wi-Fi networks' };
+    }
+    if (p === 'adv') {
+      if (!find(/^battery type$/i, 'select')) return null;
+      if (calibrating()) return { t: 'Battery calibrating', w: 1 };
+      return { t: 'Battery, charger and night mode' };
+    }
+    if (p === 'storage') {
+      if (!find(/^storage profile$/i, 'switch')) return null;
+      return { t: isOn(find(/^storage profile$/i, 'switch')) ? 'On' : 'Lower AC limit and outputs off while stored' };
     }
     if (p === 'unit') {
       var up = updInfo(), n = crash && crash.on ? (crash.crashes || []).length : 0;
@@ -1333,8 +1492,7 @@
         (c.tank ? '<span class="bub">' + ic(/grey|black/i.test(c.n + c.cfg) ? 'grey' : 'water', 20) + '</span>' :
           '<button class="bub pk" data-act="pick" data-n="' + esc(k) + '" aria-label="Choose icon">' + ic(c.i, 20) + '</button>') +
         '<input data-key="' + esc(k) + '" maxlength="24" value="' + esc(c.n) + '" placeholder="' + esc(c.auto) + '">' +
-        (/^rogue \d+ (output|tank) \d+$/i.test(c.cfg || '') ? '<span class="fx" title="' + esc(c.cfg) + '">' +
-          esc(c.cfg.replace(/^rogue (\d+) output (\d+)$/i, 'R$1 out $2').replace(/^rogue (\d+) tank (\d+)$/i, 'R$1 tank $2')) + '</span>' : '') +
+        (slotTag(c.cfg) ? '<span class="fx" title="' + esc(c.cfg) + '">' + esc(slotTag(c.cfg)) + '</span>' : '') +
         (c.optional && !c.fixed ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' : '') +
         (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
         (c.tank ? '<span class="mv"><button data-act="tmove" data-n="' + esc(k) + '" data-d="-1" aria-label="Move up"' + (ti === 0 ? ' disabled' : '') + '>' + ic('up', 18) + '</button>' +
@@ -1361,8 +1519,9 @@
   // Unsaved changes on Customise switches, which a template file would leave out.
   function unsavedNote() { return custDirty() ? 'Your unsaved changes to the switches below will be lost.\n\n' : ''; }
   function custDirty() { return !!cust && custParts().join('|') !== custBase; }
-  // Rogue outputs can be marked dimmable, once the firmware keeps the list of dimmable lights.
-  function canDim(cfg) { return /^rogue \d+ output \d+$/i.test(cfg || '') && !!find(/^dimmable lights$/i, 'text'); }
+  // Outputs can be marked dimmable, once the firmware keeps the list of dimmable lights. The
+  // TVMS1280's outputs are relays, which don't dim.
+  function canDim(cfg) { return /^module \d+ output \d+$/i.test(cfg || '') && slotType(cfg) !== 'Prime' && !!find(/^dimmable lights$/i, 'text'); }
   function dimKeys() { return keyList(Object.keys(cust || {}).filter(function (k) { return cust[k].d && !cust[k].tank; }).sort()); }
   function saveCust() {
     var t = find(/^dimmable lights$/i, 'text'), dk = dimKeys(), restart = !!t && String(t.state || '') !== dk;
@@ -1639,6 +1798,13 @@
     else if (a === 'kioskdel') authPost('/auth/kiosk_remove', 'id=' + n).then(function () { say('Kiosk removed.'); return loadAuth(); }, function (e) { say(e.message); });
     else if (a === 'signout') authPost('/auth/logout').then(function () { location.replace('/'); });
     else if (a === 'signoutall') authPost('/auth/signout_all').then(function () { say('Other devices signed out. Kiosks stay signed in.'); });
+    else if (a === 'advsw') adv[n] = b.getAttribute('data-v');
+    else if (a === 'advkeep') {
+      var kk = b.getAttribute('data-k'), cur = advVal(['keep', 'Storage Keep On']), ks = cur ? cur.split(' ') : [];
+      ks = ks.indexOf(kk) >= 0 ? ks.filter(function (x) { return x !== kk; }) : ks.concat([kk]);
+      adv['keep/Storage Keep On'] = keepKeys(ks.join(' '));
+    }
+    else if (a === 'advapply') advApply(n);
     else if (a === 'wizagain') { step = 0; view = 'setup'; location.hash = 'setup'; window.scrollTo(0, 0); }
     else if (a === 'pick') pickFor = n;
     else if (a === 'pickclose') pickFor = null;
@@ -1677,12 +1843,14 @@
     var t = ev.target;
     if (t.getAttribute('data-act') === 'sel')
       post('select', t.getAttribute('data-n'), 'set', '?option=' + encodeURIComponent(t.value));
+    if (t.getAttribute('data-adv')) adv[t.getAttribute('data-adv')] = t.value;
     if (t.tagName === 'SELECT') t.blur();
     root._last = ''; schedule();
   });
   document.addEventListener('input', function (ev) {
     var t = ev.target, key = t.getAttribute('data-key');
     if (key && cust && cust[key]) { cust[key].n = t.value; return; }
+    if (t.getAttribute('data-adv')) { adv[t.getAttribute('data-adv')] = t.value; return; }
     if (t.id === 'tplq') { tplQ = t.value; filterTpl(); return; }
     if (/^w[np][123]$|^vpnkey$|^ttl$|^pw(c|n|n2|cd)$|^adm$|^ac[12]$|^kname$/.test(t.id)) { edit[t.id] = t.value; return; }
     if (t.id !== 'code') return;
@@ -1782,7 +1950,7 @@
     '.sw4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.swatch{border:1px solid var(--edge);background:var(--field);border-radius:16px;padding:10px 4px;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:6px}' +
     '.swatch i{width:34px;height:34px;border-radius:50%;border:2px solid var(--edge)}.swatch.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}' +
     '.s-spring i{background:linear-gradient(135deg,#9fd48a,#f3b8cf)}.s-summer i{background:linear-gradient(135deg,#ffc35c,#6cc3e8)}.s-autumn i{background:linear-gradient(135deg,#d9874a,#8c4a2a)}.s-winter i{background:linear-gradient(135deg,#9cc8ef,#e8eef6)}' +
-    '.seg{display:flex;background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px;border-radius:11px;font-size:14px}.seg button.sel{background:var(--acc);color:#fff}' +
+    '.seg{display:flex;background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px;border-radius:11px;font-size:14px}.seg button.sel{background:var(--acc);color:#fff}.keepl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.keepl button{border:1px solid var(--edge);background:var(--field);padding:8px 12px;border-radius:12px;font-size:14px}.keepl button.sel{background:var(--acc);border-color:var(--acc);color:#fff}' +
     '.wf{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.wn{width:28px;height:28px;border-radius:50%;background:var(--field);display:grid;place-items:center;font-size:13px;margin-top:12px;flex:none}.wf>div{flex:1}' +
     '.b.wide{display:flex;width:100%;margin-top:14px}.b.sm{padding:7px 12px;font-size:13px;margin:0;flex:none}' +
     '.bat.ls{flex-wrap:wrap;align-items:flex-start}.bfoot{flex:0 0 100%;display:flex;justify-content:space-between;gap:8px}' +

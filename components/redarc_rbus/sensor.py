@@ -163,16 +163,16 @@ CONFIG_SCHEMA = (
                     }
                 )
             ),
-            # Tank inputs not tied to a channel when built: sensor input `tank` (1 or 2) of the Nth
-            # Rogue in address order, bound at boot from the saved RedVision layout (see the
+            # Tank inputs not tied to a channel when built: sensor input `tank` of the Nth IO
+            # module in the order found, bound at boot from the saved RedVision layout (see the
             # switch `slot` option). Hidden while that input is not in use.
             cv.Optional(CONF_TANK_SLOTS): cv.ensure_list(
                 sensor.sensor_schema(
                     unit_of_measurement="%", accuracy_decimals=0, state_class=STATE_CLASS_MEASUREMENT
                 ).extend(
                     {
-                        cv.Required("rogue"): cv.int_range(min=1, max=4),
-                        cv.Required("tank"): cv.int_range(min=1, max=2),
+                        cv.Required("module"): cv.int_range(min=1, max=4),
+                        cv.Required("tank"): cv.int_range(min=1, max=6),
                     }
                 )
             ),
@@ -214,7 +214,7 @@ CONFIG_SCHEMA = (
             # negotiated). Meant to leave the shared radio to Wi-Fi, but 75ms stopped telemetry on
             # a DISP4300, so it is off by default.
             # Changed sensor values go to HA at most this often (0s = every change).
-            # Splits the load current between the Rogue outputs by learning each one's draw when it
+            # Splits the load current between the IO module outputs by learning each one's draw when it
             # switches, and adds up energy for the Energy dashboard (see load_split.h). The
             # outputs' own energy sensors are on their switches.
             cv.Optional(CONF_LOAD_SPLIT): cv.Schema(
@@ -292,7 +292,7 @@ async def to_code(config):
                               conf.get("node_address", -1)))
     for conf in config.get(CONF_TANK_SLOTS, []):
         sens = await sensor.new_sensor(conf)
-        cg.add(var.add_slot_tank(sens, conf["rogue"] - 1, conf["tank"] - 1))
+        cg.add(var.add_slot_tank(sens, conf["module"] - 1, conf["tank"] - 1))
     if CONF_BATTERY_POWER in config:
         sens = await sensor.new_sensor(config[CONF_BATTERY_POWER])
         cg.add(var.set_battery_power_sensor(sens))

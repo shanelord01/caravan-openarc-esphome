@@ -15,7 +15,7 @@ CONF_OFF_FRAME = "off_frame"
 CONF_CHANNEL = "channel"
 CONF_NODE_ADDRESS = "node_address"
 CONF_SLOT = "slot"
-CONF_ROGUE = "rogue"
+CONF_MODULE = "module"
 CONF_OUTPUT = "output"
 CONF_ENERGY = "energy"
 CONF_BRIGHTNESS = "brightness"
@@ -64,12 +64,13 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_CHANNEL): cv.int_range(min=1, max=250),
             # R-Bus address of the node that owns the channel; learned automatically.
             cv.Optional(CONF_NODE_ADDRESS): cv.hex_int_range(min=0, max=0xFD),
-            # Output N of the Nth Rogue (in address order), bound at boot from the RedVision
-            # layout the unit reads and saves. Hidden while that output is not in use.
+            # Output N of the Nth IO module (Rogue, TVMS1280 or other, in the order found), bound
+            # at boot from the RedVision layout the unit reads and saves. Hidden while that output
+            # is not in use.
             cv.Optional(CONF_SLOT): cv.Schema(
                 {
-                    cv.Required(CONF_ROGUE): cv.int_range(min=1, max=4),
-                    cv.Required(CONF_OUTPUT): cv.int_range(min=1, max=10),
+                    cv.Required(CONF_MODULE): cv.int_range(min=1, max=4),
+                    cv.Required(CONF_OUTPUT): cv.int_range(min=1, max=12),
                 }
             ),
             # Energy this output has used, from the draw the load split learns for it (see
@@ -80,7 +81,7 @@ CONFIG_SCHEMA = cv.All(
                 device_class="energy",
                 state_class="total_increasing",
             ),
-            # Brightness, 1-100 %, for a light on a Rogue output that dims. Slot outputs only.
+            # Brightness, 1-100 %, for a light on an output that dims. Slot outputs only.
             cv.Optional(CONF_BRIGHTNESS): number.number_schema(
                 RedarcRbusBrightness,
                 unit_of_measurement=UNIT_PERCENT,
@@ -111,14 +112,14 @@ async def to_code(config):
         cg.add(parent.add_listener(var, 130304, 0, 2, config[CONF_CHANNEL], 7, 1, source))
     elif CONF_SLOT in config:
         slot = config[CONF_SLOT]
-        cg.add(parent.add_slot_switch(var, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1))
+        cg.add(parent.add_slot_switch(var, slot[CONF_MODULE] - 1, slot[CONF_OUTPUT] - 1))
         if CONF_ENERGY in config:
             sens = await sensor.new_sensor(config[CONF_ENERGY])
-            cg.add(parent.add_output_energy(var, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1, sens))
+            cg.add(parent.add_output_energy(var, slot[CONF_MODULE] - 1, slot[CONF_OUTPUT] - 1, sens))
         if CONF_BRIGHTNESS in config:
             bright = await number.new_number(config[CONF_BRIGHTNESS], min_value=1, max_value=100, step=1)
             cg.add(bright.set_parent(parent))
-            cg.add(parent.add_slot_brightness(bright, slot[CONF_ROGUE] - 1, slot[CONF_OUTPUT] - 1))
+            cg.add(parent.add_slot_brightness(bright, slot[CONF_MODULE] - 1, slot[CONF_OUTPUT] - 1))
     else:
         cg.add(var.set_on_frame(config[CONF_ON_FRAME]))
         cg.add(var.set_off_frame(config[CONF_OFF_FRAME]))

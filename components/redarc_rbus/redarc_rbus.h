@@ -24,6 +24,9 @@
 #ifdef USE_NUMBER
 #include "esphome/components/number/number.h"
 #endif
+#ifdef USE_DATETIME_TIME
+#include "esphome/components/datetime/time_entity.h"
+#endif
 
 #include <esp_gap_ble_api.h>
 #include <esp_gattc_api.h>
@@ -58,6 +61,7 @@ static const uint32_t PGN_SOLAR_INPUT_STATUS = 127496;           // I bytes0-3, 
 static const uint32_t PGN_ACKNOWLEDGEMENT = 66560;
 static const uint32_t PGN_DIGITAL_IO_STATUS = 130304;
 static const uint32_t PGN_IO_CHANNEL_GET_LABEL = 130308;  // [channel][chunk][6 chars]
+static const uint32_t PGN_DEVICE_IDENTITY = 128004;     // DGN 0x1F404: serial bytes 0-5, device type byte 6
 static const uint32_t PGN_ERROR_MESSAGE = 126978;         // [code LE16][flags LE16][status]
 
 // R-Bus broadcast destination (the app's "-1" address, masked to a byte).
@@ -99,16 +103,22 @@ class RawListener {
   virtual void on_raw(uint32_t raw) = 0;
 };
 
+// Told of every parameter acknowledgement (PGN 59392 replies to "parameter set"), from any node.
+// Status 0 = accepted.
+class AckListener {
+ public:
+  virtual void on_ack(uint8_t src, uint16_t spn, uint8_t index, uint8_t status) = 0;
+};
+
 class RedarcRbusSwitch;
 class RedarcRbusBrightness;
 
-// Layout of a TVMS Rogue's IO channels (the same on every Rogue): 9-10 are the two sensor
-// inputs (tanks), 12-21 the ten outputs.
-static const uint8_t SLOT_OUTPUT_FIRST = 12;
-static const uint8_t SLOT_OUTPUTS = 10;
-static const uint8_t SLOT_TANK_FIRST = 9;
-static const uint8_t SLOT_TANKS = 2;
-static const uint8_t SLOT_ROGUES = 4;
+// Slots: up to 4 IO modules (a TVMS Rogue, a TVMS1280 Prime, or a type not known yet), each with
+// up to 12 outputs and 6 tank inputs. Which IO channel each slot uses depends on the module's
+// type, read from the identity it broadcasts (MODULE_TYPES in redarc_rbus.cpp).
+static const uint8_t SLOT_MODULES = 4;
+static const uint8_t SLOT_OUTPUTS = 12;
+static const uint8_t SLOT_TANKS = 6;
 
 class RedarcRbus : public Component, public ble_client::BLEClientNode {
  public:
@@ -142,6 +152,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // Node address that last sent `pgn` (so commands go to the node that owns the data),
   // or `fallback` if that PGN hasn't been seen yet.
   uint8_t source_of(uint32_t pgn, uint8_t fallback) const;
+  void add_ack_listener(AckListener *l) { this->ack_listeners_.push_back(l); }
   bool ready() const { return this->notify_started_ && this->notify_handle_ != 0; }
 
   // Bind an entity to an R-Bus field (called from the generated code).
@@ -220,6 +231,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
 #ifdef USE_TEXT_SENSOR
   void set_labels_sensor(text_sensor::TextSensor *s) { this->labels_sensor_ = s; }
   void set_fixed_sensor(text_sensor::TextSensor *s) { this->fixed_sensor_ = s; }
+  void set_circuits_sensor(text_sensor::TextSensor *s) { this->circuits_sensor_ = s; }
 #endif
 
   // Link diagnostics, so HA history shows when and why the link dropped or the bond was lost.
@@ -230,6 +242,8 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
 #endif
 #ifdef USE_BINARY_SENSOR
   void set_pairing_required_sensor(binary_sensor::BinarySensor *s) { this->pairing_required_ = s; }
+  // On while the battery monitor is calibrating (it sends 250 in place of the state of charge).
+  void set_battery_calibrating_sensor(binary_sensor::BinarySensor *s) { this->battery_calibrating_ = s; }
 #endif
   void set_disconnects_sensor(sensor::Sensor *s) { this->disconnects_sensor_ = s; }
   void set_pairing_requests_sensor(sensor::Sensor *s) { this->pairing_requests_sensor_ = s; }
@@ -239,61 +253,79 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void set_status_led(GPIOPin *pin) { this->status_led_ = pin; }
 
   // Slots: switches and tanks that are not tied to an output when built. The unit reads the
-  // RedVision layout (the channel labels), saves which Rogue outputs and sensor inputs are in
-  // use, and binds each slot to one at boot. Unused slots are hidden. rogue/output/tank count
-  // from 0; Rogues are taken in address order.
-  void add_slot_switch(RedarcRbusSwitch *sw, uint8_t rogue, uint8_t output) {
-    this->slot_switches_.push_back({sw, rogue, output});
+  // RedVision layout (the channel labels), saves which outputs and sensor inputs of each IO
+  // module are in use, and binds each slot to one at boot. Unused slots are hidden.
+  // module/output/tank count from 0.
+  void add_slot_switch(RedarcRbusSwitch *sw, uint8_t module, uint8_t output) {
+    this->slot_switches_.push_back({sw, module, output});
   }
-  void add_slot_tank(sensor::Sensor *s, uint8_t rogue, uint8_t tank) {
-    this->slot_tanks_.push_back({s, rogue, tank});
+  void add_slot_tank(sensor::Sensor *s, uint8_t module, uint8_t tank) {
+    this->slot_tanks_.push_back({s, module, tank});
   }
-  // Brightness of a slot output, for lights on a Rogue that dims them. Hidden with its output.
-  void add_slot_brightness(RedarcRbusBrightness *b, uint8_t rogue, uint8_t output) {
-    this->slot_brightness_.push_back({b, rogue, output});
+  // Brightness of a slot output, for lights on an output that dims. Hidden with its output.
+  void add_slot_brightness(RedarcRbusBrightness *b, uint8_t module, uint8_t output) {
+    this->slot_brightness_.push_back({b, module, output});
   }
   // The outputs marked dimmable on the page, as "48.17 49.12" (node.channel). Only those show a
   // brightness. A change is saved and the unit restarts, so Home Assistant sees the new set.
   void set_dimmable(const std::string &keys);
-  // "Rogue 1 Output 6=48.17;..." for the page, from the saved layout ("" until one is saved).
+  // "Module 1 Output 6=48.17;..." for the page, from the saved layout ("" until one is saved).
   std::string channel_map() const;
+  // "48=Rogue;36=Prime" for the page: the type of each IO module in the saved layout.
+  std::string module_types() const;
   // Energy sensors of the slot outputs, for the load split (load_split.h).
   struct OutputEnergy {
     RedarcRbusSwitch *sw;
-    uint8_t rogue;
+    uint8_t module;
     uint8_t output;
     sensor::Sensor *energy;
   };
-  void add_output_energy(RedarcRbusSwitch *sw, uint8_t rogue, uint8_t output, sensor::Sensor *energy) {
-    this->output_energy_.push_back({sw, rogue, output, energy});
+  void add_output_energy(RedarcRbusSwitch *sw, uint8_t module, uint8_t output, sensor::Sensor *energy) {
+    this->output_energy_.push_back({sw, module, output, energy});
   }
   const std::vector<OutputEnergy> &output_energy() const { return this->output_energy_; }
   // Groups of slot switches, as "48.16 48.17 ..." (node.channel). group_on: any of them on.
-  // group_set: switches each in turn, 150 ms apart, as the display's own group buttons do.
+  // group_set: switches each one, back to back, as the display's own All Lights does.
   bool group_on(const std::string &keys) const;
   void group_set(const std::string &keys, bool on);
+  // The outputs that are on now, as "48.16 50.17". Empty if none or before the layout is known.
+  std::string on_keys() const;
+  // Switches off every output that is on and not in `keep`, back to back.
+  void all_off_except(const std::string &keys);
 
  protected:
   struct SlotLayout {
     uint8_t version;
-    uint8_t count;                  // Rogues in use
-    uint8_t rogue[SLOT_ROGUES];     // node addresses, ascending
-    uint16_t outputs[SLOT_ROGUES];  // bit i = output channel SLOT_OUTPUT_FIRST + i in use
-    uint8_t tanks[SLOT_ROGUES];     // bit i = sensor channel SLOT_TANK_FIRST + i in use
+    uint8_t count;                               // IO modules in use
+    uint8_t node[SLOT_MODULES];                  // node addresses, in the order first found
+    uint8_t type[SLOT_MODULES];                  // device type from its identity, 0 if not heard
+    uint8_t out_ch[SLOT_MODULES][SLOT_OUTPUTS];  // IO channel of each output slot, 0 = not in use
+    uint8_t tank_ch[SLOT_MODULES][SLOT_TANKS];   // IO channel of each tank slot, 0 = not in use
   };
+  // The layout as saved before modules had types: Rogue channels only.
+  struct SlotLayoutV1 {
+    uint8_t version;
+    uint8_t count;
+    uint8_t rogue[4];
+    uint16_t outputs[4];  // bit i = channel 12 + i
+    uint8_t tanks[4];     // bit i = channel 9 + i
+  };
+  // IO channel of a slot from the saved layout, 0 when the slot is not in use.
+  uint8_t out_channel_(uint8_t module, uint8_t output) const;
+  uint8_t tank_channel_(uint8_t module, uint8_t tank) const;
   struct SlotSwitch {
     RedarcRbusSwitch *sw;
-    uint8_t rogue;
+    uint8_t module;
     uint8_t output;
   };
   struct SlotTank {
     sensor::Sensor *sensor;
-    uint8_t rogue;
+    uint8_t module;
     uint8_t tank;
   };
   struct SlotBrightness {
     RedarcRbusBrightness *b;
-    uint8_t rogue;
+    uint8_t module;
     uint8_t output;
   };
   std::vector<SlotBrightness> slot_brightness_;
@@ -422,7 +454,11 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *labels_sensor_{nullptr};
   text_sensor::TextSensor *fixed_sensor_{nullptr};
+  text_sensor::TextSensor *circuits_sensor_{nullptr};
+  void publish_circuits_();
   std::map<uint16_t, uint8_t> origins_;  // (node<<8|channel) -> origin from Digital IO Status
+  std::map<uint16_t, uint8_t> io_states_;  // (node<<8|channel) -> state bits (0 off, 1 on)
+  std::set<uint16_t> logic_seen_;          // channels seen held on by RedVision logic (origin 5)
   void publish_fixed_();
 #endif
 
@@ -480,7 +516,9 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
 #endif
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *pairing_required_{nullptr};
+  binary_sensor::BinarySensor *battery_calibrating_{nullptr};
 #endif
+  std::vector<AckListener *> ack_listeners_;
   sensor::Sensor *disconnects_sensor_{nullptr};
   sensor::Sensor *pairing_requests_sensor_{nullptr};
 
@@ -494,6 +532,8 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // IO nodes that send Digital IO Status (each Rogue), and the last status logged for each
   // (node << 8 | first channel; analog status keys have bit 15 set).
   std::map<uint16_t, uint64_t> io_status_seen_;
+  // Device type each node gives in its identity broadcast (DGN 0x1F404): 0x16 Rogue, 0x0E TVMS1280.
+  std::map<uint8_t, uint8_t> device_type_;
   std::map<uint32_t, uint64_t> level_seen_;  // PGN 130322 / 130324 per node and channel
 
   uint16_t notify_handle_{0};  // char 8001 value handle
@@ -571,6 +611,7 @@ class RedarcRbusSelect : public select::Select, public Component, public RawList
  public:
   void set_parent(RedarcRbus *parent) { this->parent_ = parent; }
   void set_spn(uint16_t spn) { this->spn_ = spn; }
+  void set_index(uint8_t index) { this->index_ = index; }
   // Destination: the node that sends `pgn`, or `fallback` until it has been seen.
   // pgn = 0 means always use `fallback` (e.g. broadcast).
   void set_destination(uint32_t pgn, uint8_t fallback) {
@@ -585,10 +626,106 @@ class RedarcRbusSelect : public select::Select, public Component, public RawList
 
   RedarcRbus *parent_{nullptr};
   uint16_t spn_{0};
+  uint8_t index_{0};
   uint32_t dest_pgn_{0};
   uint8_t dest_fallback_{RBUS_BROADCAST};
   size_t commanded_{0};
   uint32_t hold_until_{0};
+};
+#endif
+
+// Shared by the settings below: where a "parameter set" goes and how its reply is tracked.
+// A setting with no streamed read-back keeps the last value the system accepted (saved across
+// restarts), and is unknown until one has been set here. A value no node accepts within 3 s is
+// dropped and the entity falls back to what it showed before.
+class SettingTarget {
+ public:
+  void set_parent(RedarcRbus *parent) { this->parent_ = parent; }
+  void set_spn(uint16_t spn) { this->spn_ = spn; }
+  void set_index(uint8_t index) { this->index_ = index; }
+  void set_destination(uint32_t pgn, uint8_t fallback) {
+    this->dest_pgn_ = pgn;
+    this->dest_fallback_ = fallback;
+  }
+
+ protected:
+  bool send_(uint16_t spn, uint32_t raw);
+  RedarcRbus *parent_{nullptr};
+  uint16_t spn_{0};
+  uint8_t index_{0};
+  uint32_t dest_pgn_{0};
+  uint8_t dest_fallback_{RBUS_BROADCAST};
+  bool pending_{false};
+  uint32_t pending_until_{0};
+};
+
+#ifdef USE_NUMBER
+// A number setting: value x scale = the raw value sent. With a read-back it follows what the
+// system streams; without one see SettingTarget.
+class RedarcRbusSetting : public number::Number, public Component, public RawListener, public AckListener,
+                          public SettingTarget {
+ public:
+  void set_scale(float scale) { this->scale_ = scale; }
+  void set_readback(bool on) { this->readback_ = on; }
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  void on_raw(uint32_t raw) override;
+  void on_ack(uint8_t src, uint16_t spn, uint8_t index, uint8_t status) override;
+  // Send a value without making it this setting's own (the storage profile uses this).
+  void apply(float value) { this->send_value_(value, false); }
+  // While held, changes are kept for later and not sent (the storage profile holds the AC limit).
+  void set_held(bool held) { this->held_ = held; }
+  bool is_held() const { return this->held_; }
+
+ protected:
+  void control(float value) override;
+  void send_value_(float value, bool remember);
+  float scale_{1.0f};
+  bool readback_{false};
+  bool held_{false};
+  float pending_value_{NAN};
+  float previous_value_{NAN};
+  bool pending_remember_{false};
+  uint32_t hold_until_{0};
+  ESPPreferenceObject pref_;
+};
+#endif
+
+#ifdef USE_SELECT
+// A setting whose options are its raw values (option index = value), with no read-back: blank
+// until set here, then the last value the system accepted. Night mode on/off uses it.
+class RedarcRbusSettingSelect : public select::Select, public Component, public AckListener, public SettingTarget {
+ public:
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  void on_ack(uint8_t src, uint16_t spn, uint8_t index, uint8_t status) override;
+
+ protected:
+  void control(size_t index) override;
+  uint8_t pending_index_{0};
+  ESPPreferenceObject pref_;
+};
+#endif
+
+#ifdef USE_DATETIME_TIME
+// A time of day set as two parameters: the hour to `spn`, then the minute to `spn` + 1. Kept only
+// once both are accepted.
+class RedarcRbusSettingTime : public datetime::TimeEntity, public Component, public AckListener,
+                              public SettingTarget {
+ public:
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  void on_ack(uint8_t src, uint16_t spn, uint8_t index, uint8_t status) override;
+
+ protected:
+  void control(const datetime::TimeCall &call) override;
+  uint8_t pending_hour_{0};
+  uint8_t pending_minute_{0};
+  uint8_t acked_{0};  // bit 0: hour accepted, bit 1: minute
+  ESPPreferenceObject pref_;
 };
 #endif
 

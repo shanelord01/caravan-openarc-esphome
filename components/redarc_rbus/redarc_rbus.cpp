@@ -885,6 +885,31 @@ void RedarcRbus::publish_labels_() {
     this->labels_sensor_->publish_state(all.empty() ? "none received" : all);
 }
 
+// Circuits the system holds on by itself ("Overridden by Logic", 5), and the same circuits while
+// Storage mode holds them off ("Overridden by Charging Mode", 9): not the switched outputs.
+// Published as "node.channel=state/origin ...", e.g. "48.12=1/5 49.16=0/9".
+void RedarcRbus::publish_circuits_() {
+  if (this->circuits_sensor_ == nullptr) return;
+  std::string out;
+  for (auto &kv : this->origins_) {
+    if (kv.second != 5 && !(kv.second == 9 && this->logic_seen_.count(kv.first))) continue;
+    const uint8_t node = kv.first >> 8, ch = kv.first & 0xff;
+    bool slot = false;
+    if (this->layout_valid_)
+      for (uint8_t r = 0; r < this->layout_.count && !slot; r++)
+        if (this->layout_.node[r] == node)
+          for (uint8_t i = 0; i < SLOT_OUTPUTS; i++)
+            slot = slot || this->layout_.out_ch[r][i] == ch;
+    if (slot) continue;
+    auto st = this->io_states_.find(kv.first);
+    if (!out.empty()) out += ' ';
+    out += to_string(node) + "." + to_string(ch) + "=" + to_string(st == this->io_states_.end() ? 0 : st->second) +
+           "/" + to_string(kv.second);
+  }
+  if (out.empty()) out = "none";
+  if (out != this->circuits_sensor_->state) this->circuits_sensor_->publish_state(out);
+}
+
 // Outputs the system itself holds in their state: "Overridden by Logic" (5), e.g. circuits set
 // up in RedVision as always on, and "Channel Disabled" (62). Switching them does nothing, so the
 // page hides them. Published as "node.channel" list, e.g. "48.12 49.14".
@@ -935,25 +960,77 @@ void RedarcRbus::keep_awake_check_(uint32_t now) {
   this->send_command(std::vector<uint8_t>(INIT_8001, INIT_8001 + sizeof(INIT_8001)));
 }
 
-static const uint8_t LAYOUT_VERSION = 1;
+static const uint8_t LAYOUT_VERSION = 2;
+
+// Where each known type of IO module keeps its outputs and tank inputs. The type comes from the
+// identity each device broadcasts (DGN 0x1F404); until that is heard, from the address REDARC
+// gives the type. A type not in this list gets as outputs the channels it reports a state for and
+// names itself (see save_layout_from_labels_), and no tanks.
+struct ModuleType {
+  uint8_t code;      // device type in the identity broadcast (DGN 0x1F404, payload byte 6 from 0)
+  const char *name;  // as the page shows it
+  uint8_t out_first, outs, tank_first, tanks;
+};
+static const ModuleType MODULE_TYPES[] = {
+    {0x16, "Rogue", 12, 10, 9, 2},
+    // TVMS1280: channels from community notes on its CAN traffic, not yet seen on a van here.
+    {0x0E, "Prime", 4, 11, 21, 6},
+};
+static const uint8_t TYPE_ROGUE = 0x16, TYPE_1280 = 0x0E;
+static uint8_t type_from_address(uint8_t node) {
+  if (node == 0x24)
+    return TYPE_1280;
+  if (node >= 0x30 && node <= 0x37)
+    return TYPE_ROGUE;
+  return 0;
+}
+static const ModuleType *module_type(uint8_t code) {
+  for (const auto &t : MODULE_TYPES)
+    if (t.code == code)
+      return &t;
+  return nullptr;
+}
 
 // Runs from setup(), above setup_priority::AFTER_WIFI, so hiding unused slots takes effect
 // before the API and web server list the entities.
 void RedarcRbus::setup_slots_() {
-  this->layout_pref_ = global_preferences->make_preference<SlotLayout>(fnv1_hash("redarc_slot_layout"), true);
+  this->layout_pref_ = global_preferences->make_preference<SlotLayout>(fnv1_hash("redarc_module_layout"), true);
   SlotLayout l{};
-  if (this->layout_pref_.load(&l) && l.version == LAYOUT_VERSION && l.count >= 1 && l.count <= SLOT_ROGUES) {
+  if (this->layout_pref_.load(&l) && l.version == LAYOUT_VERSION && l.count >= 1 && l.count <= SLOT_MODULES) {
     this->layout_ = l;
     this->layout_valid_ = true;
+  } else {
+    // A layout saved before modules had types: the same outputs, now as Module 1, 2 ...
+    auto old_pref = global_preferences->make_preference<SlotLayoutV1>(fnv1_hash("redarc_slot_layout"), true);
+    SlotLayoutV1 o{};
+    if (old_pref.load(&o) && o.version == 1 && o.count >= 1 && o.count <= 4) {
+      memset(&l, 0, sizeof(l));
+      l.version = LAYOUT_VERSION;
+      l.count = o.count;
+      for (uint8_t r = 0; r < o.count; r++) {
+        l.node[r] = o.rogue[r];
+        l.type[r] = TYPE_ROGUE;
+        for (uint8_t i = 0; i < 10; i++)
+          if ((o.outputs[r] >> i) & 1)
+            l.out_ch[r][i] = 12 + i;
+        for (uint8_t i = 0; i < 2; i++)
+          if ((o.tanks[r] >> i) & 1)
+            l.tank_ch[r][i] = 9 + i;
+      }
+      this->layout_pref_.save(&l);
+      global_preferences->sync();
+      this->layout_ = l;
+      this->layout_valid_ = true;
+      ESP_LOGI(TAG, "Layout moved to the module format (%u modules)", l.count);
+    }
   }
-  const SlotLayout &L = this->layout_;
   for (auto &s : this->slot_switches_) {
-    const bool used = this->layout_valid_ && s.rogue < L.count && (L.outputs[s.rogue] >> s.output) & 1;
-    if (!used) {
+    const uint8_t channel = this->out_channel_(s.module, s.output);
+    if (channel == 0) {
       s.sw->set_internal(true);
       continue;
     }
-    const uint8_t node = L.rogue[s.rogue], channel = SLOT_OUTPUT_FIRST + s.output;
+    const uint8_t node = this->layout_.node[s.module];
     s.sw->set_node_address(node);
     s.sw->set_channel(channel);
     this->add_listener(s.sw, PGN_DIGITAL_IO_STATUS, 0, 2, channel, 7, 1, node);
@@ -966,29 +1043,30 @@ void RedarcRbus::setup_slots_() {
   dim.keys[sizeof(dim.keys) - 1] = 0;
   const std::string dims = std::string(" ") + dim.keys + " ";
   for (auto &b : this->slot_brightness_) {
-    bool used = this->layout_valid_ && b.rogue < L.count && (L.outputs[b.rogue] >> b.output) & 1;
+    const uint8_t channel = this->out_channel_(b.module, b.output);
+    bool used = channel != 0;
     if (used) {
       char key[12];
-      snprintf(key, sizeof(key), " %u.%u ", L.rogue[b.rogue], SLOT_OUTPUT_FIRST + b.output);
+      snprintf(key, sizeof(key), " %u.%u ", this->layout_.node[b.module], channel);
       used = dims.find(key) != std::string::npos;
     }
     if (!used) {
       b.b->set_internal(true);
       continue;
     }
-    const uint8_t node = L.rogue[b.rogue], channel = SLOT_OUTPUT_FIRST + b.output;
+    const uint8_t node = this->layout_.node[b.module];
     b.b->bind(node, channel);
     // PGN 130322: first IO channel, then one level byte (0-100) per channel, 7 per frame.
     this->add_listener(b.b, 130322, 0, 8, channel, 7, 1, node);
   }
 #endif
   for (auto &t : this->slot_tanks_) {
-    const bool used = this->layout_valid_ && t.rogue < L.count && (L.tanks[t.rogue] >> t.tank) & 1;
-    if (!used) {
+    const uint8_t channel = this->tank_channel_(t.module, t.tank);
+    if (channel == 0) {
       t.sensor->set_internal(true);
       continue;
     }
-    this->add_sensor(t.sensor, 130306, 0, 16, 0, 1.0f, -1, SLOT_TANK_FIRST + t.tank, 3, 2, L.rogue[t.rogue]);
+    this->add_sensor(t.sensor, 130306, 0, 16, 0, 1.0f, -1, channel, 3, 2, this->layout_.node[t.module]);
   }
   this->names_pref_ = global_preferences->make_preference<SlotNames>(fnv1_hash("redarc_slot_names"), true);
 #ifdef USE_TEXT_SENSOR
@@ -1000,12 +1078,25 @@ void RedarcRbus::setup_slots_() {
   }
 #endif
   if (this->layout_valid_) {
-    for (uint8_t r = 0; r < L.count; r++)
-      ESP_LOGI(TAG, "Layout: Rogue %u is node 0x%02x, outputs 0x%03x, tanks 0x%x", r + 1, L.rogue[r],
-               L.outputs[r], L.tanks[r]);
+    const SlotLayout &L = this->layout_;
+    for (uint8_t r = 0; r < L.count; r++) {
+      const ModuleType *t = module_type(L.type[r]);
+      ESP_LOGI(TAG, "Layout: Module %u is node 0x%02x (%s)", r + 1, L.node[r], t ? t->name : "unknown type");
+    }
   } else {
     ESP_LOGI(TAG, "No layout saved yet: switches and tanks appear after the first layout read");
   }
+}
+
+uint8_t RedarcRbus::out_channel_(uint8_t module, uint8_t output) const {
+  if (!this->layout_valid_ || module >= this->layout_.count || output >= SLOT_OUTPUTS)
+    return 0;
+  return this->layout_.out_ch[module][output];
+}
+uint8_t RedarcRbus::tank_channel_(uint8_t module, uint8_t tank) const {
+  if (!this->layout_valid_ || module >= this->layout_.count || tank >= SLOT_TANKS)
+    return 0;
+  return this->layout_.tank_ch[module][tank];
 }
 
 // RedVision's own name for an unused channel ("Dimmable Output 7", "Generic Analog Input 2"),
@@ -1041,82 +1132,170 @@ void RedarcRbus::save_layout_from_labels_() {
     if (whole)
       names[ch.first] = s;
   }
-  // Each Rogue keeps the slot position it was first given, so Home Assistant's "Rogue 2 Output 6"
-  // always means the same output. A Rogue or channel that did not answer this read keeps what was
-  // saved: only a name RedVision actually reports changes the layout.
+  // Each module keeps the slot position it was first given, so Home Assistant's "Module 2 Output 6"
+  // always means the same output. A module or channel that did not answer this read keeps what
+  // was saved: only a name RedVision actually reports changes the layout.
   SlotLayout l;
   memset(&l, 0, sizeof(l));
   l.version = LAYOUT_VERSION;
   if (this->layout_valid_) {
     l.count = this->layout_.count;
-    memcpy(l.rogue, this->layout_.rogue, sizeof(l.rogue));
+    memcpy(l.node, this->layout_.node, sizeof(l.node));
+    memcpy(l.type, this->layout_.type, sizeof(l.type));
   }
   auto slot_of = [&l](uint8_t node) -> int {
     for (uint8_t r = 0; r < l.count; r++)
-      if (l.rogue[r] == node)
+      if (l.node[r] == node)
         return r;
     return -1;
   };
+  // Was this channel in use in the saved layout?
+  auto was_output = [this](int old, uint8_t ch) {
+    if (old < 0)
+      return false;
+    for (uint8_t i = 0; i < SLOT_OUTPUTS; i++)
+      if (this->layout_.out_ch[old][i] == ch)
+        return true;
+    return false;
+  };
+  auto was_tank = [this](int old, uint8_t ch) {
+    if (old < 0)
+      return false;
+    for (uint8_t i = 0; i < SLOT_TANKS; i++)
+      if (this->layout_.tank_ch[old][i] == ch)
+        return true;
+    return false;
+  };
   for (uint8_t node : nodes) {
-    uint16_t outputs = 0;
-    uint8_t tanks = 0;
     const int old = slot_of(node);
-    for (uint8_t i = 0; i < SLOT_OUTPUTS; i++) {
-      const uint16_t key = ((uint16_t) node << 8) | (SLOT_OUTPUT_FIRST + i);
-      auto n = names.find(key);
-      if (n == names.end()) {  // no answer for this channel: keep what was saved
-        if (old >= 0 && ((this->layout_.outputs[old] >> i) & 1))
-          outputs |= 1 << i;
-        continue;
-      }
-      if (n->second.empty() || is_default_name(n->second, "Dimmable Output"))
-        continue;
+    uint8_t code = 0;
+    auto dt = this->device_type_.find(node);
+    if (dt != this->device_type_.end())
+      code = dt->second;
+    else if (old >= 0)
+      code = this->layout_.type[old];
+    if (code == 0)
+      code = type_from_address(node);
+    const ModuleType *type = module_type(code);
+    // The channels that can be outputs: the type's own, or for a type not known, every channel
+    // the module reports a state for.
+    std::vector<uint8_t> out_chs, tank_chs;
+    if (type != nullptr) {
+      for (uint8_t i = 0; i < type->outs; i++)
+        out_chs.push_back(type->out_first + i);
+      for (uint8_t i = 0; i < type->tanks; i++)
+        tank_chs.push_back(type->tank_first + i);
+    } else {
 #ifdef USE_TEXT_SENSOR
-      auto o = this->origins_.find(key);
-      if (o == this->origins_.end()) {  // no IO status for it yet: keep what was saved
-        if (old >= 0 && ((this->layout_.outputs[old] >> i) & 1))
-          outputs |= 1 << i;
-        continue;
-      }
-      if (o->second == 5 || o->second == 62)
-        continue;
+      for (auto &o : this->origins_)
+        if ((o.first >> 8) == node)
+          out_chs.push_back(o.first & 0xFF);
 #endif
-      outputs |= 1 << i;
+      if (out_chs.size() > SLOT_OUTPUTS)
+        out_chs.resize(SLOT_OUTPUTS);
     }
-    for (uint8_t i = 0; i < SLOT_TANKS; i++) {
-      auto n = names.find(((uint16_t) node << 8) | (SLOT_TANK_FIRST + i));
-      if (n == names.end()) {
-        if (old >= 0 && ((this->layout_.tanks[old] >> i) & 1))
-          tanks |= 1 << i;
-        continue;
+    uint8_t outs[SLOT_OUTPUTS] = {}, tanks[SLOT_TANKS] = {};
+    uint8_t n_out = 0, n_tank = 0;
+    for (uint8_t ch : out_chs) {
+      const uint16_t key = ((uint16_t) node << 8) | ch;
+      auto n = names.find(key);
+      bool used;
+      if (n == names.end()) {  // no answer for this channel: keep what was saved
+        used = was_output(old, ch);
+      } else if (n->second.empty() || is_default_name(n->second, "Dimmable Output")) {
+        used = false;
+      } else {
+        used = true;
+#ifdef USE_TEXT_SENSOR
+        auto o = this->origins_.find(key);
+        if (o == this->origins_.end())  // no IO status for it yet: keep what was saved
+          used = was_output(old, ch);
+        else if (o->second == 5 || o->second == 62)
+          used = false;
+#endif
       }
-      if (!n->second.empty() && !is_default_name(n->second, "Generic Analog Input"))
-        tanks |= 1 << i;
+      if (used && n_out < SLOT_OUTPUTS)
+        outs[n_out++] = ch;
+    }
+    for (uint8_t ch : tank_chs) {
+      auto n = names.find(((uint16_t) node << 8) | ch);
+      const bool used = n == names.end() ? was_tank(old, ch)
+                                         : !n->second.empty() && !is_default_name(n->second, "Generic Analog Input");
+      if (used && n_tank < SLOT_TANKS)
+        tanks[n_tank++] = ch;
     }
     int r = old;
     if (r < 0) {
-      if (outputs == 0 && tanks == 0)
+      if (n_out == 0 && n_tank == 0)
         continue;  // nothing on this node to show
-      if (l.count >= SLOT_ROGUES) {
-        ESP_LOGW(TAG, "Layout: more than %u Rogues, node 0x%02x left out", SLOT_ROGUES, node);
+      if (l.count >= SLOT_MODULES) {
+        ESP_LOGW(TAG, "Layout: more than %u IO modules, node 0x%02x left out", SLOT_MODULES, node);
         continue;
       }
       r = l.count++;
-      l.rogue[r] = node;
+      l.node[r] = node;
     }
-    l.outputs[r] = outputs;
-    l.tanks[r] = tanks;
+    l.type[r] = code;
+    // A slot keeps its channel while that channel stays in use, so Module 1 Output 3 does not
+    // move to another output when one before it is taken out of use.
+    uint8_t *slot_out = l.out_ch[r], *slot_tank = l.tank_ch[r];
+    if (old >= 0) {
+      for (uint8_t i = 0; i < SLOT_OUTPUTS; i++) {
+        const uint8_t ch = this->layout_.out_ch[old][i];
+        for (uint8_t k = 0; ch && k < n_out; k++)
+          if (outs[k] == ch) {
+            slot_out[i] = ch;
+            outs[k] = 0;
+          }
+      }
+      for (uint8_t i = 0; i < SLOT_TANKS; i++) {
+        const uint8_t ch = this->layout_.tank_ch[old][i];
+        for (uint8_t k = 0; ch && k < n_tank; k++)
+          if (tanks[k] == ch) {
+            slot_tank[i] = ch;
+            tanks[k] = 0;
+          }
+      }
+    }
+    for (uint8_t k = 0; k < n_out; k++) {
+      if (outs[k] == 0)
+        continue;
+      // A Rogue's outputs keep the position RedVision numbers them by (Output 6 = channel 17).
+      const int want = type != nullptr ? outs[k] - type->out_first : -1;
+      uint8_t i = 0;
+      if (want >= 0 && want < SLOT_OUTPUTS && slot_out[want] == 0)
+        i = want;
+      else
+        while (i < SLOT_OUTPUTS && slot_out[i] != 0)
+          i++;
+      if (i < SLOT_OUTPUTS)
+        slot_out[i] = outs[k];
+    }
+    for (uint8_t k = 0; k < n_tank; k++) {
+      if (tanks[k] == 0)
+        continue;
+      const int want = type != nullptr ? tanks[k] - type->tank_first : -1;
+      uint8_t i = 0;
+      if (want >= 0 && want < SLOT_TANKS && slot_tank[want] == 0)
+        i = want;
+      else
+        while (i < SLOT_TANKS && slot_tank[i] != 0)
+          i++;
+      if (i < SLOT_TANKS)
+        slot_tank[i] = tanks[k];
+    }
   }
-  // Rogues that did not answer at all keep their saved outputs and tanks.
+  // Modules that did not answer at all keep their saved outputs and tanks.
   for (uint8_t r = 0; r < l.count; r++)
-    if (this->layout_valid_ && r < this->layout_.count && !nodes.count(l.rogue[r])) {
-      l.outputs[r] = this->layout_.outputs[r];
-      l.tanks[r] = this->layout_.tanks[r];
-      ESP_LOGW(TAG, "Layout: node 0x%02x did not answer; keeping its saved outputs", l.rogue[r]);
+    if (this->layout_valid_ && r < this->layout_.count && !nodes.count(l.node[r])) {
+      memcpy(l.out_ch[r], this->layout_.out_ch[r], sizeof(l.out_ch[r]));
+      memcpy(l.tank_ch[r], this->layout_.tank_ch[r], sizeof(l.tank_ch[r]));
+      ESP_LOGW(TAG, "Layout: node 0x%02x did not answer; keeping its saved outputs", l.node[r]);
     }
   bool any = false;
   for (uint8_t r = 0; r < l.count; r++)
-    any = any || l.outputs[r] || l.tanks[r];
+    for (uint8_t i = 0; i < SLOT_OUTPUTS || i < SLOT_TANKS; i++)
+      any = any || (i < SLOT_OUTPUTS && l.out_ch[r][i]) || (i < SLOT_TANKS && l.tank_ch[r][i]);
   if (l.count == 0 || !any) {
     ESP_LOGW(TAG, "Layout read found no switches or tanks; keeping the saved layout");
     return;
@@ -1124,17 +1303,27 @@ void RedarcRbus::save_layout_from_labels_() {
   std::string kept;
   for (uint8_t r = 0; r < l.count; r++) {
     for (uint8_t i = 0; i < SLOT_OUTPUTS + SLOT_TANKS; i++) {
-      const bool out = i < SLOT_OUTPUTS;
-      if (out ? !((l.outputs[r] >> i) & 1) : !((l.tanks[r] >> (i - SLOT_OUTPUTS)) & 1))
+      const uint8_t ch = i < SLOT_OUTPUTS ? l.out_ch[r][i] : l.tank_ch[r][i - SLOT_OUTPUTS];
+      if (ch == 0)
         continue;
-      const uint8_t ch = out ? SLOT_OUTPUT_FIRST + i : SLOT_TANK_FIRST + (i - SLOT_OUTPUTS);
-      auto n = names.find(((uint16_t) l.rogue[r] << 8) | ch);
+      auto n = names.find(((uint16_t) l.node[r] << 8) | ch);
       if (n == names.end())
         continue;
-      std::string e = std::to_string(l.rogue[r]) + "." + std::to_string(ch) + "=" + n->second;
+      std::string e = std::to_string(l.node[r]) + "." + std::to_string(ch) + "=" + n->second;
       if (kept.size() + e.size() + 2 < sizeof(SlotNames::text))
         kept += (kept.empty() ? "" : "; ") + e;
     }
+  }
+  // Names of the circuits the system holds on itself, for the page's Storage mode details.
+  for (auto &kv : this->origins_) {
+    if (kv.second != 5) continue;
+    auto n = names.find(kv.first);
+    if (n == names.end() || n->second.empty()) continue;
+    std::string e = std::to_string(kv.first >> 8) + "." + std::to_string(kv.first & 0xff) + "=" + n->second;
+    const std::string key = std::to_string(kv.first >> 8) + "." + std::to_string(kv.first & 0xff) + "=";
+    if (kept.compare(0, key.size(), key) != 0 && kept.find("; " + key) == std::string::npos &&
+        kept.size() + e.size() + 2 < sizeof(SlotNames::text))
+      kept += (kept.empty() ? "" : "; ") + e;
   }
   this->save_slot_names_(kept);
   if (this->layout_valid_ && memcmp(&l, &this->layout_, sizeof(l)) == 0) {
@@ -1143,7 +1332,7 @@ void RedarcRbus::save_layout_from_labels_() {
   }
   this->layout_pref_.save(&l);
   global_preferences->sync();
-  ESP_LOGI(TAG, "New layout saved (%u Rogues); restarting so the switches and tanks appear", l.count);
+  ESP_LOGI(TAG, "New layout saved (%u IO modules); restarting so the switches and tanks appear", l.count);
   this->set_timeout("layout_restart", 3000, []() {
 #ifdef USE_CRASH_REPORT
     crash_report::note_restart("New switch layout read from the display");
@@ -1187,17 +1376,28 @@ std::string RedarcRbus::channel_map() const {
     return out;
   const SlotLayout &L = this->layout_;
   for (uint8_t r = 0; r < L.count; r++) {
-    const std::string node = std::to_string(L.rogue[r]);
-    const std::string rogue = "Rogue " + std::to_string(r + 1);
+    const std::string node = std::to_string(L.node[r]);
+    const std::string module = "Module " + std::to_string(r + 1);
     for (uint8_t i = 0; i < SLOT_OUTPUTS; i++)
-      if ((L.outputs[r] >> i) & 1)
-        out += rogue + " Output " + std::to_string(i + 1) + "=" + node + "." + std::to_string(SLOT_OUTPUT_FIRST + i) + ";";
+      if (L.out_ch[r][i])
+        out += module + " Output " + std::to_string(i + 1) + "=" + node + "." + std::to_string(L.out_ch[r][i]) + ";";
     for (uint8_t i = 0; i < SLOT_TANKS; i++)
-      if ((L.tanks[r] >> i) & 1)
-        out += rogue + " Tank " + std::to_string(i + 1) + "=" + node + "." + std::to_string(SLOT_TANK_FIRST + i) + ";";
+      if (L.tank_ch[r][i])
+        out += module + " Tank " + std::to_string(i + 1) + "=" + node + "." + std::to_string(L.tank_ch[r][i]) + ";";
   }
   if (!out.empty())
     out.pop_back();
+  return out;
+}
+
+std::string RedarcRbus::module_types() const {
+  std::string out;
+  if (!this->layout_valid_)
+    return out;
+  for (uint8_t r = 0; r < this->layout_.count; r++) {
+    const ModuleType *t = module_type(this->layout_.type[r]);
+    out += (out.empty() ? "" : ";") + std::to_string(this->layout_.node[r]) + "=" + (t ? t->name : "IO module");
+  }
   return out;
 }
 
@@ -1220,9 +1420,8 @@ bool RedarcRbus::group_on(const std::string &keys) const {
     return false;
   bool any = false;
   for (auto &s : this->slot_switches_) {
-    if (s.rogue >= this->layout_.count || !((this->layout_.outputs[s.rogue] >> s.output) & 1))
-      continue;
-    if (!key_in(keys, this->layout_.rogue[s.rogue], SLOT_OUTPUT_FIRST + s.output))
+    const uint8_t ch = this->out_channel_(s.module, s.output);
+    if (ch == 0 || !key_in(keys, this->layout_.node[s.module], ch))
       continue;
     if (!s.sw->state)
       return false;
@@ -1234,18 +1433,40 @@ bool RedarcRbus::group_on(const std::string &keys) const {
 void RedarcRbus::group_set(const std::string &keys, bool on) {
   if (!this->layout_valid_)
     return;
-  uint32_t delay = 0;
+  // Back to back, as the display's own All Lights sends them.
   for (auto &s : this->slot_switches_) {
-    if (s.rogue >= this->layout_.count || !((this->layout_.outputs[s.rogue] >> s.output) & 1))
+    const uint8_t ch = this->out_channel_(s.module, s.output);
+    if (ch == 0 || !key_in(keys, this->layout_.node[s.module], ch))
       continue;
-    if (!key_in(keys, this->layout_.rogue[s.rogue], SLOT_OUTPUT_FIRST + s.output))
+    on ? s.sw->turn_on() : s.sw->turn_off();
+  }
+}
+
+std::string RedarcRbus::on_keys() const {
+  std::string out;
+  if (!this->layout_valid_)
+    return out;
+  for (auto &s : this->slot_switches_) {
+    const uint8_t ch = this->out_channel_(s.module, s.output);
+    if (ch == 0 || !s.sw->state)
       continue;
-    RedarcRbusSwitch *sw = s.sw;
-    if (delay == 0)
-      on ? sw->turn_on() : sw->turn_off();
-    else
-      this->set_timeout(delay, [sw, on]() { on ? sw->turn_on() : sw->turn_off(); });
-    delay += 150;
+    char k[12];
+    snprintf(k, sizeof(k), "%u.%u", this->layout_.node[s.module], ch);
+    if (!out.empty())
+      out += ' ';
+    out += k;
+  }
+  return out;
+}
+
+void RedarcRbus::all_off_except(const std::string &keys) {
+  if (!this->layout_valid_)
+    return;
+  for (auto &s : this->slot_switches_) {
+    const uint8_t ch = this->out_channel_(s.module, s.output);
+    if (ch == 0 || !s.sw->state || key_in(keys, this->layout_.node[s.module], ch))
+      continue;
+    s.sw->turn_off();
   }
 }
 
@@ -1325,7 +1546,7 @@ void RedarcRbusSelect::control(size_t index) {
     return;
   const uint8_t dest =
       this->dest_pgn_ ? this->parent_->source_of(this->dest_pgn_, this->dest_fallback_) : this->dest_fallback_;
-  if (this->parent_->set_parameter(dest, this->spn_, 0, (uint32_t) index)) {
+  if (this->parent_->set_parameter(dest, this->spn_, this->index_, (uint32_t) index)) {
     this->commanded_ = index;
     this->hold_until_ = millis() + COMMAND_HOLD_MS;
     this->publish_state(index);
@@ -1344,6 +1565,206 @@ void RedarcRbusSelect::on_raw(uint32_t raw) {
 }
 
 void RedarcRbusSelect::dump_config() { LOG_SELECT("", "REDARC Setting", this); }
+#endif
+
+static const uint32_t SETTING_REPLY_MS = 3000;
+
+bool SettingTarget::send_(uint16_t spn, uint32_t raw) {
+  if (this->parent_ == nullptr)
+    return false;
+  const uint8_t dest =
+      this->dest_pgn_ ? this->parent_->source_of(this->dest_pgn_, this->dest_fallback_) : this->dest_fallback_;
+  return this->parent_->set_parameter(dest, spn, this->index_, raw);
+}
+
+static uint32_t setting_pref_key(const char *kind, uint16_t spn) {
+  return fnv1_hash(std::string("redarc_setting_") + kind + std::to_string(spn));
+}
+
+#ifdef USE_NUMBER
+void RedarcRbusSetting::setup() {
+  this->parent_->add_ack_listener(this);
+  if (this->readback_)
+    return;
+  this->pref_ = global_preferences->make_preference<float>(setting_pref_key("n", this->spn_), true);
+  float v;
+  if (this->pref_.load(&v) && !std::isnan(v))
+    this->publish_state(v);
+}
+
+void RedarcRbusSetting::control(float value) {
+  if (std::isnan(value))
+    return;
+  if (this->held_) {  // kept for when the hold ends
+    this->publish_state(value);
+    if (!this->readback_)
+      this->pref_.save(&value);
+    return;
+  }
+  this->send_value_(value, true);
+}
+
+void RedarcRbusSetting::send_value_(float value, bool remember) {
+  const uint32_t raw = (uint32_t) std::lround(value * this->scale_);
+  if (!this->send_(this->spn_, raw)) {
+    ESP_LOGW(TAG, "%s: not sent, the display is not connected", this->get_name().c_str());
+    if (this->has_state())
+      this->publish_state(this->state);  // put the page back to the current value
+    return;
+  }
+  this->pending_ = true;
+  this->pending_until_ = millis() + SETTING_REPLY_MS;
+  this->pending_value_ = value;
+  this->pending_remember_ = remember;
+  this->previous_value_ = this->has_state() ? this->state : NAN;
+  if (this->readback_ && remember) {
+    this->hold_until_ = millis() + COMMAND_HOLD_MS;
+    this->publish_state(value);
+  }
+}
+
+void RedarcRbusSetting::on_ack(uint8_t src, uint16_t spn, uint8_t index, uint8_t status) {
+  if (!this->pending_ || spn != this->spn_ || status != 0)
+    return;
+  this->pending_ = false;
+  ESP_LOGI(TAG, "%s: node 0x%02x accepted %.1f", this->get_name().c_str(), src, this->pending_value_);
+  if (this->readback_ || !this->pending_remember_)
+    return;
+  this->publish_state(this->pending_value_);
+  this->pref_.save(&this->pending_value_);
+}
+
+void RedarcRbusSetting::loop() {
+  if (!this->pending_ || (int32_t) (millis() - this->pending_until_) < 0)
+    return;
+  this->pending_ = false;
+  this->hold_until_ = 0;
+  ESP_LOGW(TAG, "%s: no node accepted %.1f", this->get_name().c_str(), this->pending_value_);
+  if (!std::isnan(this->previous_value_))
+    this->publish_state(this->previous_value_);
+}
+
+void RedarcRbusSetting::on_raw(uint32_t raw) {
+  if (!this->readback_)
+    return;
+  const float v = (float) raw / this->scale_;
+  if (std::fabs(v - this->pending_value_) > 0.001f && (int32_t) (millis() - this->hold_until_) < 0)
+    return;  // still waiting for the system to report the value just set
+  this->hold_until_ = 0;
+  if (!this->has_state() || std::fabs(this->state - v) > 0.001f)
+    this->publish_state(v);
+}
+
+void RedarcRbusSetting::dump_config() {
+  LOG_NUMBER("", "REDARC Setting", this);
+  ESP_LOGCONFIG(TAG, "  SPN: %u, index: %u, read-back: %s", this->spn_, this->index_, YESNO(this->readback_));
+}
+#endif
+
+#ifdef USE_SELECT
+void RedarcRbusSettingSelect::setup() {
+  this->parent_->add_ack_listener(this);
+  this->pref_ = global_preferences->make_preference<uint8_t>(setting_pref_key("s", this->spn_), true);
+  uint8_t v;
+  if (this->pref_.load(&v) && v < this->size())
+    this->publish_state((size_t) v);
+}
+
+void RedarcRbusSettingSelect::control(size_t index) {
+  if (!this->send_(this->spn_, (uint32_t) index)) {
+    ESP_LOGW(TAG, "%s: not sent, the display is not connected", this->get_name().c_str());
+    if (this->has_state())
+      this->publish_state(this->active_index_);
+    return;
+  }
+  this->pending_ = true;
+  this->pending_until_ = millis() + SETTING_REPLY_MS;
+  this->pending_index_ = (uint8_t) index;
+}
+
+void RedarcRbusSettingSelect::on_ack(uint8_t src, uint16_t spn, uint8_t index, uint8_t status) {
+  if (!this->pending_ || spn != this->spn_ || status != 0)
+    return;
+  this->pending_ = false;
+  this->pref_.save(&this->pending_index_);
+  this->publish_state((size_t) this->pending_index_);
+}
+
+void RedarcRbusSettingSelect::loop() {
+  if (!this->pending_ || (int32_t) (millis() - this->pending_until_) < 0)
+    return;
+  this->pending_ = false;
+  ESP_LOGW(TAG, "%s: no node accepted the change", this->get_name().c_str());
+  if (this->has_state())
+    this->publish_state(this->active_index_);
+}
+
+void RedarcRbusSettingSelect::dump_config() {
+  LOG_SELECT("", "REDARC Setting", this);
+  ESP_LOGCONFIG(TAG, "  SPN: %u, index: %u", this->spn_, this->index_);
+}
+#endif
+
+#ifdef USE_DATETIME_TIME
+void RedarcRbusSettingTime::setup() {
+  this->parent_->add_ack_listener(this);
+  this->pref_ = global_preferences->make_preference<uint16_t>(setting_pref_key("t", this->spn_), true);
+  uint16_t m;
+  if (this->pref_.load(&m) && m < 24 * 60) {
+    this->hour_ = m / 60;
+    this->minute_ = m % 60;
+    this->second_ = 0;
+    this->publish_state();
+  }
+}
+
+void RedarcRbusSettingTime::control(const datetime::TimeCall &call) {
+  const uint8_t hour = call.get_hour().value_or(this->hour_);
+  const uint8_t minute = call.get_minute().value_or(this->minute_);
+  if (hour > 23 || minute > 59)
+    return;
+  // The display sends the hour then the minute. Both must be accepted before the time is kept.
+  if (!this->send_(this->spn_, hour) || !this->send_(this->spn_ + 1, minute)) {
+    ESP_LOGW(TAG, "%s: not sent, the display is not connected", this->get_name().c_str());
+    if (this->has_state())
+      this->publish_state();
+    return;
+  }
+  this->pending_ = true;
+  this->pending_until_ = millis() + SETTING_REPLY_MS;
+  this->acked_ = 0;
+  this->pending_hour_ = hour;
+  this->pending_minute_ = minute;
+}
+
+void RedarcRbusSettingTime::on_ack(uint8_t src, uint16_t spn, uint8_t index, uint8_t status) {
+  if (!this->pending_ || status != 0 || (spn != this->spn_ && spn != this->spn_ + 1))
+    return;
+  this->acked_ |= spn == this->spn_ ? 1 : 2;
+  if (this->acked_ != 3)
+    return;  // both the hour and the minute must be accepted
+  this->pending_ = false;
+  this->hour_ = this->pending_hour_;
+  this->minute_ = this->pending_minute_;
+  this->second_ = 0;
+  uint16_t m = this->hour_ * 60 + this->minute_;
+  this->pref_.save(&m);
+  this->publish_state();
+}
+
+void RedarcRbusSettingTime::loop() {
+  if (!this->pending_ || (int32_t) (millis() - this->pending_until_) < 0)
+    return;
+  this->pending_ = false;
+  ESP_LOGW(TAG, "%s: no node accepted the change", this->get_name().c_str());
+  if (this->has_state())
+    this->publish_state();
+}
+
+void RedarcRbusSettingTime::dump_config() {
+  LOG_DATETIME_TIME("", "REDARC Setting", this);
+  ESP_LOGCONFIG(TAG, "  SPN: %u (hour), %u (minute), index: %u", this->spn_, this->spn_ + 1, this->index_);
+}
 #endif
 
 #ifdef USE_BUTTON
@@ -1475,7 +1896,7 @@ void RedarcRbus::publish_time_remaining_(uint64_t payload, uint32_t now) {
   float soc, minutes;
   if (!field_value_(TIME, payload, minutes))
     return;
-  const bool have_soc = field_value_(SOC, payload, soc);
+  const bool have_soc = field_value_(SOC, payload, soc) && soc <= 100;  // 250 = calibrating
   const bool charging = minutes > 0;
   const bool full = charging && have_soc && soc >= 100;
   const float hours = std::fabs(minutes) / 60.0f;
@@ -1568,10 +1989,13 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
         uint8_t origin = pay[1 + i] >> 2;
         if (origin == 0x3f) continue;
         uint16_t ck = ((uint16_t) hdr[3] << 8) | (uint8_t) (pay[0] + i);
+        this->io_states_[ck] = pay[1 + i] & 0x03;
+        if (origin == 5) this->logic_seen_.insert(ck);
         auto o = this->origins_.find(ck);
         if (o == this->origins_.end() || o->second != origin) { this->origins_[ck] = origin; changed = true; }
       }
       if (changed) this->publish_fixed_();
+      this->publish_circuits_();
 #endif
     }
   }
@@ -1589,6 +2013,14 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
     }
   }
 
+  // Identity, about once a second from every device: byte 6 is its device type.
+  if (pgn == PGN_DEVICE_IDENTITY) {
+    auto it = this->device_type_.find(hdr[3]);
+    if (it == this->device_type_.end() || it->second != pay[6]) {
+      this->device_type_[hdr[3]] = pay[6];
+      ESP_LOGI(TAG, "Device at node 0x%02x is type 0x%02x", hdr[3], pay[6]);
+    }
+  }
   if (pgn == PGN_IO_CHANNEL_GET_LABEL)
     this->handle_label_(hdr[3], pay);
   if (pgn == PGN_ERROR_MESSAGE)
@@ -1600,6 +2032,8 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
     // Logged at info so commands sent by the display (for example while dimming) show up too.
     ESP_LOGI(TAG, "Ack from node 0x%02x: type %u SPN %u index %u status %u", hdr[3], pay[0],
              pay[1] | (pay[2] << 8), pay[3], pay[4]);
+    for (auto *l : this->ack_listeners_)
+      l->on_ack(hdr[3], pay[1] | (pay[2] << 8), pay[3], pay[4]);
   }
 
   auto only = this->pgn_source_.find(pgn);
@@ -1612,10 +2046,27 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
       b.listener->on_raw(raw);
   }
 
+  // The battery monitor sends 250 in place of the state of charge while it calibrates.
+  const bool calibrating = pgn == PGN_BATTERY_CHARGE_STATUS && pay[0] == 0xFA;
+#ifdef USE_BINARY_SENSOR
+  if (pgn == PGN_BATTERY_CHARGE_STATUS && this->battery_calibrating_ != nullptr &&
+      (!this->battery_calibrating_->has_state() || this->battery_calibrating_->state != calibrating))
+    this->battery_calibrating_->publish_state(calibrating);
+#endif
+
   for (auto &b : this->sensors_) {
     float v;
-    if (b.field.pgn == pgn && (b.source < 0 || b.source == hdr[3]) && field_value_(b.field, payload, v) &&
-        b.gate.due(v, now, this->min_publish_ms_))
+    if (b.field.pgn != pgn || (b.source >= 0 && b.source != hdr[3]))
+      continue;
+    if (calibrating && b.field.shift == 0 && b.field.bits == 8) {  // state of charge: unknown
+      if (!std::isnan(b.gate.last) || !b.sensor->has_state()) {
+        b.gate.last = NAN;
+        b.gate.last_ms = now;
+        b.sensor->publish_state(NAN);
+      }
+      continue;
+    }
+    if (field_value_(b.field, payload, v) && b.gate.due(v, now, this->min_publish_ms_))
       b.sensor->publish_state(v);
   }
 #ifdef USE_BINARY_SENSOR

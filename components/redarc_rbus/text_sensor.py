@@ -11,6 +11,7 @@ CONF_CHANNEL_STATUS = "channel_status"
 CONF_CHANNEL = "channel"
 CONF_CHANNEL_NAMES = "channel_names"
 CONF_FIXED_CHANNELS = "fixed_channels"
+CONF_LOGIC_CIRCUITS = "logic_circuits"
 CONF_ACTIVE_FAULTS = "active_faults"
 CONF_LAST_CRASH = "last_crash"
 
@@ -101,6 +102,11 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_FIXED_CHANNELS): text_sensor.text_sensor_schema(
             icon="mdi:lock-outline", entity_category="diagnostic"
         ),
+        # Circuits RedVision holds on itself, and their state, as "node.channel=state/origin",
+        # e.g. "48.12=1/5" (on, held by logic) or "48.12=0/9" (off, held by Storage mode).
+        cv.Optional(CONF_LOGIC_CIRCUITS): text_sensor.text_sensor_schema(
+            icon="mdi:power-plug-outline", entity_category="diagnostic"
+        ),
         **{
             cv.Optional(key): text_sensor.text_sensor_schema(icon=d[1], entity_category="diagnostic")
             for key, d in DIAGNOSTICS.items()
@@ -136,6 +142,9 @@ async def to_code(config):
     if CONF_FIXED_CHANNELS in config:
         sens = await text_sensor.new_text_sensor(config[CONF_FIXED_CHANNELS])
         cg.add(parent.set_fixed_sensor(sens))
+    if CONF_LOGIC_CIRCUITS in config:
+        sens = await text_sensor.new_text_sensor(config[CONF_LOGIC_CIRCUITS])
+        cg.add(parent.set_circuits_sensor(sens))
     if CONF_TIME_REMAINING_TEXT in config:
         sens = await text_sensor.new_text_sensor(config[CONF_TIME_REMAINING_TEXT])
         cg.add(parent.set_time_remaining_text_sensor(sens))

@@ -12,6 +12,7 @@ CONF_IO_ALARMS = "io_alarms"
 CONF_CHANNEL = "channel"
 CONF_FAULT_ACTIVE = "fault_active"
 CONF_PAIRING_REQUIRED = "pairing_required"
+CONF_BATTERY_CALIBRATING = "battery_calibrating"
 
 # 2-bit J1939 booleans (0 = off, 1 = on, 2 = error, 3 = n/a), from the RedVision app's PGN
 # catalogue: (pgn, byte, bit, device_class, icon).
@@ -46,6 +47,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_PAIRING_REQUIRED): binary_sensor.binary_sensor_schema(
             device_class="problem", icon="mdi:key-alert", entity_category="diagnostic"
         ),
+        # On while the battery monitor is calibrating (state of charge unknown until a full charge).
+        cv.Optional(CONF_BATTERY_CALIBRATING): binary_sensor.binary_sensor_schema(icon="mdi:battery-sync"),
         cv.Optional(CONF_DIGITAL_CHANNELS): cv.ensure_list(
             binary_sensor.binary_sensor_schema(icon="mdi:electric-switch").extend(_CHANNEL_SCHEMA)
         ),
@@ -68,6 +71,9 @@ async def to_code(config):
     if CONF_PAIRING_REQUIRED in config:
         sens = await binary_sensor.new_binary_sensor(config[CONF_PAIRING_REQUIRED])
         cg.add(parent.set_pairing_required_sensor(sens))
+    if CONF_BATTERY_CALIBRATING in config:
+        sens = await binary_sensor.new_binary_sensor(config[CONF_BATTERY_CALIBRATING])
+        cg.add(parent.set_battery_calibrating_sensor(sens))
     for key, (pgn, per_frame, slot_bytes) in (
         (CONF_DIGITAL_CHANNELS, DIGITAL_IO_STATUS),
         (CONF_IO_ALARMS, IO_ALARM_STATUS),

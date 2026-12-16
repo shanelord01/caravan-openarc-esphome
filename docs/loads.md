@@ -28,7 +28,7 @@ It's built to avoid it:
 
 ## What "Mixed" means
 
-Mixed is an estimate of any power draw not tied to a specific switch, such as always-on gear, cycling appliances (like a fridge or pump), and anything not wired to a Rogue output.
+Mixed is an estimate of any power draw not tied to a specific switch, such as always-on gear, cycling appliances (like a fridge or pump), and anything not wired to a switched output.
 
 It's the whole load minus what the switches that are on should be drawing. If Mixed looks high, something you can't switch is using power.
 

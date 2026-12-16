@@ -170,6 +170,9 @@ ble_client:
     id: redarc_display
 
 globals:
+  - id: storage_restored      # the storage profile's state at boot has been restored
+    type: bool
+    initial_value: "false"
   - id: minutes_waited
     type: int
     initial_value: "0"
@@ -532,6 +535,9 @@ text_sensor:
       disabled_by_default: true
     fixed_channels:
       name: "Fixed Channels"
+      disabled_by_default: true
+    logic_circuits:
+      name: "Logic Circuits"
       disabled_by_default: true
     # History from the display, newest first, comma separated.
     soc_hourly_log:

@@ -13,8 +13,23 @@ namespace redarc_rbus {
 
 static const char *const TAG = "load_split";
 
-static const uint32_t LEARNED_MAGIC = 0x4C534C31;  // "LSL1"
-static const uint32_t ENERGY_MAGIC = 0x4C534531;   // "LSE1"
+static const uint32_t LEARNED_MAGIC = 0x4C534C32;  // "LSL2"
+static const uint32_t ENERGY_MAGIC = 0x4C534532;   // "LSE2"
+// As saved before IO modules had 12 output slots: 4 Rogues of 10 outputs.
+static const uint32_t LEARNED_MAGIC_V1 = 0x4C534C31;  // "LSL1"
+static const uint32_t ENERGY_MAGIC_V1 = 0x4C534531;   // "LSE1"
+static const uint8_t V1_OUTPUTS = 10, V1_MAX = 40;
+struct LearnedV1 {
+  uint32_t magic;
+  float amps[V1_MAX];
+  uint16_t count[V1_MAX];
+};
+struct EnergyV1 {
+  uint32_t magic;
+  double wh[V1_MAX];
+  double load_wh;
+  double mixed_wh;
+};
 static const uint32_t FLOWS_MAGIC = 0x4C534631;    // "LSF1"
 
 // Readings used either side of a change: from SETTLE_MS after it, while the averaged current
@@ -40,15 +55,36 @@ static bool within(uint32_t t, uint32_t from, uint32_t to) {
 }
 
 void LoadSplit::setup() {
-  this->learned_pref_ = global_preferences->make_preference<Learned>(fnv1_hash("redarc_load_learned"), true);
+  this->learned_pref_ = global_preferences->make_preference<Learned>(fnv1_hash("redarc_load_learned2"), true);
   if (!this->learned_pref_.load(&this->learned_) || this->learned_.magic != LEARNED_MAGIC) {
     this->learned_ = Learned{};
     this->learned_.magic = LEARNED_MAGIC;
+    // Carry over what was learned before, output for output.
+    auto old = global_preferences->make_preference<LearnedV1>(fnv1_hash("redarc_load_learned"), true);
+    LearnedV1 v1{};
+    if (old.load(&v1) && v1.magic == LEARNED_MAGIC_V1) {
+      for (uint8_t i = 0; i < V1_MAX; i++) {
+        const uint8_t idx = (i / V1_OUTPUTS) * SLOT_OUTPUTS + i % V1_OUTPUTS;
+        this->learned_.amps[idx] = v1.amps[i];
+        this->learned_.count[idx] = v1.count[i];
+      }
+      this->learned_pref_.save(&this->learned_);
+      ESP_LOGI(TAG, "Learned loads carried over to the module slots");
+    }
   }
-  this->energy_pref_ = global_preferences->make_preference<Energy>(fnv1_hash("redarc_load_energy"), true);
+  this->energy_pref_ = global_preferences->make_preference<Energy>(fnv1_hash("redarc_load_energy2"), true);
   if (!this->energy_pref_.load(&this->energy_) || this->energy_.magic != ENERGY_MAGIC) {
     this->energy_ = Energy{};
     this->energy_.magic = ENERGY_MAGIC;
+    auto old = global_preferences->make_preference<EnergyV1>(fnv1_hash("redarc_load_energy"), true);
+    EnergyV1 v1{};
+    if (old.load(&v1) && v1.magic == ENERGY_MAGIC_V1) {
+      for (uint8_t i = 0; i < V1_MAX; i++)
+        this->energy_.wh[(i / V1_OUTPUTS) * SLOT_OUTPUTS + i % V1_OUTPUTS] = v1.wh[i];
+      this->energy_.load_wh = v1.load_wh;
+      this->energy_.mixed_wh = v1.mixed_wh;
+      this->energy_pref_.save(&this->energy_);
+    }
   }
   // Kept apart from the load energy, so adding them didn't reset those totals.
   this->flows_pref_ = global_preferences->make_preference<Flows>(fnv1_hash("redarc_energy_flows"), true);
@@ -59,7 +95,7 @@ void LoadSplit::setup() {
 
   if (this->hub_ != nullptr) {
     for (const auto &e : this->hub_->output_energy()) {
-      const uint8_t idx = e.rogue * SLOT_OUTPUTS + e.output;
+      const uint8_t idx = e.module * SLOT_OUTPUTS + e.output;
       if (idx >= MAX_OUTPUTS)
         continue;
       const uint8_t i = this->outputs_.size();
@@ -187,9 +223,9 @@ bool LoadSplit::after_(const Change &c, float &mean) const {
 
 void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, float to) {
   const Output &o = this->outputs_[out];
-  const unsigned rogue = o.idx / SLOT_OUTPUTS + 1, output = o.idx % SLOT_OUTPUTS + 1;
+  const unsigned module = o.idx / SLOT_OUTPUTS + 1, output = o.idx % SLOT_OUTPUTS + 1;
   if (step < -0.3f) {
-    ESP_LOGD(TAG, "Rogue %u Output %u %s: the load went the wrong way (%.1f A), not learned", rogue, output, how,
+    ESP_LOGD(TAG, "Module %u Output %u %s: the load went the wrong way (%.1f A), not learned", module, output, how,
              step);
     return;
   }
@@ -212,11 +248,11 @@ void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, flo
       odd++;
     }
     if (odd < 3) {
-      ESP_LOGD(TAG, "Rogue %u Output %u %s: %.1f A is far from the %.2f A learned, set aside", rogue, output, how,
+      ESP_LOGD(TAG, "Module %u Output %u %s: %.1f A is far from the %.2f A learned, set aside", module, output, how,
                step, a);
       return;
     }
-    ESP_LOGI(TAG, "Rogue %u Output %u: three results near %.2f A, far from %.2f A, learning it again", rogue, output,
+    ESP_LOGI(TAG, "Module %u Output %u: three results near %.2f A, far from %.2f A, learning it again", module, output,
              odd_a, a);
     this->learned_.count[o.idx] = 0;
     step = odd_a;
@@ -227,7 +263,7 @@ void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, flo
   if (m < 60000)
     this->learned_.count[o.idx] = m + 1;
   this->learned_pref_.save(&this->learned_);
-  ESP_LOGI(TAG, "Rogue %u Output %u %s: load %.1f A to %.1f A, now %.2f A (%u times)", rogue, output, how, from, to,
+  ESP_LOGI(TAG, "Module %u Output %u %s: load %.1f A to %.1f A, now %.2f A (%u times)", module, output, how, from, to,
            a, this->learned_.count[o.idx]);
 }
 
@@ -236,7 +272,7 @@ void LoadSplit::edge_(const Change &c) {
   float before, after;
   if (!this->before_(c, before) || !this->after_(c, after)) {
     const Output &o = this->outputs_[c.out];
-    ESP_LOGD(TAG, "Rogue %u Output %u turned %s: no steady readings either side, not learned",
+    ESP_LOGD(TAG, "Module %u Output %u turned %s: no steady readings either side, not learned",
              o.idx / SLOT_OUTPUTS + 1, o.idx % SLOT_OUTPUTS + 1, c.on ? "on" : "off");
     return;
   }

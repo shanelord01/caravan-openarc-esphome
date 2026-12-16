@@ -18,12 +18,12 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Solar Energy Today, Solar Energy Yesterday | Solar energy in Wh. Solar Energy Today works in the Energy dashboard |
 | Battery Lowest Yesterday, Battery Highest Yesterday | Yesterday's lowest and highest charge |
 | Battery Hourly Log, Battery Daily Lowest Log, Battery Daily Highest Log, Solar Daily Log, Solar Hourly Log | The history the RedVision display keeps, under the device's Diagnostic section (see below) |
-| Rogue 1 Tank 1, Rogue 1 Tank 2 and so on | Tank levels in % |
-| Rogue 1 Output 1 to Rogue 4 Output 10, All Lights | The outputs you can switch |
-| Rogue 1 Output 6 Brightness and so on | The brightness of a light that dims, 1 to 100%. Only the lights marked dimmable on the page get one (see below) |
+| Module 1 Tank 1, Module 1 Tank 2 and so on | Tank levels in % |
+| Module 1 Output 1 to Module 4 Output 12, All Lights | The outputs you can switch |
+| Module 1 Output 6 Brightness and so on | The brightness of a light that dims, 1 to 100%. Only the lights marked dimmable on the page get one (see below) |
 | Load Power, Load Energy | The whole load in W, and the energy it has used in Wh |
-| Rogue 1 Output 1 Energy and so on | The energy each output has used in Wh, from what the unit learned it draws (see below) |
-| Mixed Load Power, Mixed Load Energy | The load no switch accounts for: things that are always on, cycle by themselves, or aren't on a Rogue output. A best guess |
+| Module 1 Output 1 Energy and so on | The energy each output has used in Wh, from what the unit learned it draws (see below) |
+| Mixed Load Power, Mixed Load Energy | The load no switch accounts for: things that are always on, cycle by themselves, or aren't on a switched output. A best guess |
 | Battery Charge Energy, Battery Discharge Energy | Energy into and out of the battery in Wh, from Battery Power |
 | Car Input Power, Car Input Energy | Power and energy in from the car (DC-DC charger) |
 | Mains Input Power, Mains Input Energy | Power and energy in from mains. Mains is AC, so volts times amps reads a little over the real power |
@@ -31,10 +31,20 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Firmware | Software updates (Home Assistant shows them in Settings too) |
 | Last Restart | Why the unit last started, such as Power on, Crash, Brownout or what asked for a software restart, and how long it had run before. Under the device's Diagnostic section |
 | Display Connection, Pair Now, Check Now and others | Settings, under the device's Configuration section |
+| Battery Calibrating | On while the battery monitor is relearning the battery, after its type or capacity changes. Battery State of Charge reads unknown until it ends with the next full charge |
+| Battery Type, Battery Capacity, Battery Current Limit, Low SOC Alarm, Low Voltage Alarm | The battery settings on the RedVision display. Changing the type or capacity makes the battery recalibrate. Under Configuration |
+| System Mode, Vehicle Ignition Input, Vehicle Current Limit, AC Current Limit | The charger settings. Storage mode turns every output off, and Touring doesn't turn them back on. Under Configuration |
+| Night Mode, Night Mode Start, Night Mode End | Turns the electrical system fan off between the two times. Under Configuration |
+| Storage Profile, Storage AC Limit, Storage Keep On | While on, the AC limit drops to Storage AC Limit and every output not in Storage Keep On goes off. Off puts both back. It doesn't change the system mode, and can't be changed while the display isn't connected. Set the outputs to keep on in the page's Settings, **Storage profile**. Under Configuration |
+| Logic Circuits | The circuits RedVision keeps on by itself, which only Storage mode turns off, with their state. Disabled by default, under Diagnostic |
 
-Switches and tanks are named by where they are wired: **Rogue 2 Output 6** is output 6 on the second TVMS Rogue. Only the ones your van uses appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Switches**, each switch has a tag like **R2 out 6**, meaning **Rogue 2 Output 6** in Home Assistant.
+Switches and tanks are named by where they are wired: **Module 2 Output 6** is output 6 on the second IO module the unit found, which can be a TVMS Rogue or a TVMS1280. Only the ones your van uses appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Switches**, each switch has a tag like **Rogue 2 out 6**, showing the module's type and where it is wired. The tag's tooltip gives its name in Home Assistant, like **Module 2 Output 6**.
 
-Not every Rogue or light dims, and the unit can't tell which do, so you mark them yourself: on the page, Settings, **Switches**, tap the sun on each light that dims, then **Save**. The unit restarts, and Home Assistant then has a **Brightness** for each of those lights. Setting it turns a light that is off on at that level. Turning the switch on brings the light back at 100%, as the RedVision display does.
+Units updated from version 1.06 or earlier renamed these entities from **Rogue 2 Output 6** to **Module 2 Output 6**, keeping the same numbers. Home Assistant lists them as new entities, so point automations, dashboards and the Energy dashboard at the new ones, then delete the old ones that show as unavailable.
+
+Not every light dims, and TVMS1280 outputs don't dim at all, and the unit can't tell which do, so you mark them yourself: on the page, Settings, **Switches**, tap the sun on each light that dims, then **Save**. The unit restarts, and Home Assistant then has a **Brightness** for each of those lights. Setting it turns a light that is off on at that level. Turning the switch on brings the light back at 100%, as the RedVision display does.
+
+The system doesn't report the vehicle and AC current limits or night mode, so those read unknown until set once from the unit, then show the last value the system accepted. A change made on the RedVision display doesn't reach them.
 
 Other entity names match the unit's own settings, not the names you gave switches on the page.
 
@@ -53,7 +63,7 @@ In Home Assistant, go to Settings, **Dashboards**, **Energy**, and add:
 | Electricity grid, consumed from grid | **Mains Input Energy**, with **Mains Input Power**. Add a second grid for **Car Input Energy** and **Car Input Power** if you want the car shown apart |
 | Solar panels | **Solar Energy Today**, with **Solar Power** |
 | Home battery storage | **Battery Charge Energy** (into the battery) and **Battery Discharge Energy** (out of it), with **Battery State of Charge** |
-| Individual devices | **Load Energy** with **Load Power**, then each **Rogue R Output O Energy** you use and **Mixed Load Energy**, each set as included in **Load Energy** so they show as its parts |
+| Individual devices | **Load Energy** with **Load Power**, then each **Module M Output O Energy** you use and **Mixed Load Energy**, each set as included in **Load Energy** so they show as its parts |
 
 Name each output after its switch, like **Fridge**.
 
@@ -70,9 +80,9 @@ entities:
   - sensor.caravan_battery_state_of_charge
   - sensor.caravan_battery_voltage
   - sensor.caravan_load_current
-  - sensor.caravan_rogue_3_tank_1
+  - sensor.caravan_module_3_tank_1
   - switch.caravan_all_lights
-  - switch.caravan_rogue_3_output_6
+  - switch.caravan_module_3_output_6
 ```
 
 Entity names start with your device's name, so check them in **Settings**, **Entities** if a card shows "Entity not available".

@@ -9,6 +9,10 @@ CODEOWNERS = ["@duarte-hub"]
 CONF_REDARC_RBUS_ID = "redarc_rbus_id"
 
 RedarcRbusSelect = redarc_rbus_ns.class_("RedarcRbusSelect", select.Select, cg.Component)
+RedarcRbusSettingSelect = redarc_rbus_ns.class_(
+    "RedarcRbusSettingSelect", select.Select, cg.Component
+)
+CONF_NIGHT_MODE = "night_mode"
 
 BROADCAST = 0xFF
 
@@ -28,6 +32,13 @@ SETTINGS = {
                  "Smart Alternator", "Automatic LV"],
         icon="mdi:car-cog",
     ),
+    # Charger settings > Auxiliary battery settings, as the display sends it: SPN 17 broadcast,
+    # index 255. Changing it makes the battery monitor recalibrate.
+    "battery_type": dict(
+        spn=17, dest=(0, BROADCAST), index=255, readback=(127232, 0, 8),
+        options=["Gel", "AGM", "Lead acid", "Calcium", "Lithium", "Heated lithium"],
+        icon="mdi:battery-unknown",
+    ),
 }
 
 CONFIG_SCHEMA = cv.Schema(
@@ -39,6 +50,11 @@ CONFIG_SCHEMA = cv.Schema(
             )
             for key, s in SETTINGS.items()
         },
+        # Night mode on/off: the charger runs without its cooling fan between the times (SPN 373: 0 off, 1 on, broadcast, index 255). No read-back: blank
+        # until set here.
+        cv.Optional(CONF_NIGHT_MODE): select.select_schema(
+            RedarcRbusSettingSelect, icon="mdi:weather-night", entity_category="config"
+        ).extend(cv.COMPONENT_SCHEMA),
     }
 )
 
@@ -52,6 +68,14 @@ async def to_code(config):
         await cg.register_component(var, config[key])
         cg.add(var.set_parent(parent))
         cg.add(var.set_spn(s["spn"]))
+        cg.add(var.set_index(s.get("index", 0)))
         cg.add(var.set_destination(*s["dest"]))
         pgn, shift, bits = s["readback"]
         cg.add(parent.add_listener(var, pgn, shift, bits, 0, 0, 0))
+    if CONF_NIGHT_MODE in config:
+        var = await select.new_select(config[CONF_NIGHT_MODE], options=["Off", "On"])
+        await cg.register_component(var, config[CONF_NIGHT_MODE])
+        cg.add(var.set_parent(parent))
+        cg.add(var.set_spn(373))
+        cg.add(var.set_index(255))
+        cg.add(var.set_destination(0, BROADCAST))

@@ -21,7 +21,7 @@
   // Home Assistant slot name for each channel, as the firmware binds them.
   function slotName(key) {
     var p = key.split('.'), r = { 48: 1, 49: 2, 50: 3 }[p[0]], ch = +p[1];
-    return ch <= 10 ? 'Rogue ' + r + ' Tank ' + (ch - 8) : 'Rogue ' + r + ' Output ' + (ch - 11);
+    return ch <= 10 ? 'Module ' + r + ' Tank ' + (ch - 8) : 'Module ' + r + ' Output ' + (ch - 11);
   }
   // Current each output draws when on (A), and which tank a pump empties.
   var AMPS = { '48.15': 0.2, '48.16': 0.4, '48.17': 0.5, '48.18': 0.5, '48.19': 0.3, '49.13': 1.8,
@@ -91,6 +91,7 @@
     add('text_sensor', 'Solar Daily Log', sd.join(','));
     add('text_sensor', 'Solar Hourly Log', sh.join(','));
   })();
+  add('text_sensor', 'Module Types', '48=Rogue;49=Rogue;50=Rogue');
   add('text_sensor', 'Channel Map', NAMES.map(function (n) { return slotName(n[0]) + '=' + n[0]; }).join(';'));
   switchKeys.forEach(function (k) {
     add('switch', slotName(k), saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
@@ -101,18 +102,32 @@
   var DRAW = { 'Ceiling Lights Master': 1.2, 'Bed Light': 0.8, 'Kitchen Light': 1.9, 'Lounge Light': 1.7, 'Toilet Light': 1.5,
     'External Lights': 2.7, 'GPS': 0.08, 'Apple TV': 0.5, 'Fridge': 4.0, 'Starlink': 2.5, 'Inverter': 2.9, 'Water Tank 2': 3.4, 'Water Tank 3': 3.1 };
   add('text_sensor', 'Learned Loads', switchKeys.filter(function (k) { return DRAW[label[k]]; }).map(function (k) {
-    return slotName(k).replace(/^Rogue (\d) Output (\d+)$/, '$1.$2') + '=' + DRAW[label[k]].toFixed(2) + '/' + (3 + k.length % 4) + ';';
+    return slotName(k).replace(/^Module (\d) Output (\d+)$/, '$1.$2') + '=' + DRAW[label[k]].toFixed(2) + '/' + (3 + k.length % 4) + ';';
   }).join(''));
   ['Read Switch Names', 'Pair Now', 'Check Now', 'Check for Update', 'Restart', 'Save Wi-Fi Networks', 'Relearn Loads']
     .forEach(function (n) { add('button', n, ''); });
   var SELECTS = {
     'Page Theme': [['Spring', 'Summer', 'Autumn', 'Winter'], 'Summer'],
     'Page Mode': [['System', 'Light', 'Dark'], 'System'],
-    'Display Connection': [['Stay connected', 'Check periodically', 'Off (phone app)'], 'Stay connected']
+    'Display Connection': [['Stay connected', 'Check periodically', 'Off (phone app)'], 'Stay connected'],
+    'Battery Type': [['Gel', 'AGM', 'Lead acid', 'Calcium', 'Lithium', 'Heated lithium'], 'Lithium'],
+    'System Mode': [['Touring', 'Storage'], 'Touring'],
+    'Night Mode': [['Off', 'On'], 'On'],
+    'Vehicle Ignition Input': [['Automatic', '12V', '24V', 'Ignition', 'Solar', 'Always On', 'Smart Alternator', 'Automatic LV'], 'Automatic']
   };
   Object.keys(SELECTS).forEach(function (n) { add('select', n, saved.sel[n] || SELECTS[n][1]); });
   add('number', 'Pairing Code', 0, { uom: '' });
   add('number', 'Check Every', saved.num['Check Every'] !== undefined ? saved.num['Check Every'] : 5, { uom: 'min' });
+  // Advanced settings, at the values of a typical van.
+  [['Battery Capacity', 400, 'Ah'], ['Battery Current Limit', 100, 'A'], ['Low SOC Alarm', 15, '%'], ['Low Voltage Alarm', 10.5, 'V', 1],
+    ['Vehicle Current Limit', 50, 'A'], ['AC Current Limit', 10, 'A', 1], ['Storage AC Limit', 5, 'A', 1]].forEach(function (n) {
+    add('number', n[0], saved.num[n[0]] !== undefined ? saved.num[n[0]] : n[1], { uom: n[2], dp: n[3] || 0 });
+  });
+  add('switch', 'Storage Profile', saved.sw['Storage Profile'] !== undefined ? saved.sw['Storage Profile'] : false);
+  add('time', 'Night Mode Start', saved.txt['Night Mode Start'] || '20:00:00');
+  add('time', 'Night Mode End', saved.txt['Night Mode End'] || '07:00:00');
+  add('text', 'Storage Keep On', saved.txt['Storage Keep On'] || '');
+  add('binary_sensor', 'Battery Calibrating', false);
   var TEXTS = {
     'Display MAC': 'D4:CA:6E:00:00:01', 'Page Title': 'Demo caravan',
     'Page Layout 1': '48.16~~~~~~d|48.17~~~~~~d|48.18~~~~~~d|48.19~~~~~~d|50.13~~~~o', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
@@ -250,6 +265,17 @@
   function setSwitch(name, v) {
     if (name === 'All Lights') { setAllLights(v); return; }
     if (v && E['number/' + name + ' Brightness']) set('number/' + name + ' Brightness', 100);   // switching on brings it back at 100%
+    if (name === 'Storage Profile') {   // as on the unit: only the kept outputs stay on, the rest come back after
+      var keep = ' ' + (E['text/Storage Keep On'].v || '') + ' ';
+      if (v && !E['switch/Storage Profile'].v) {
+        saved.wasOn = switchKeys.filter(on);
+        saved.wasOn.forEach(function (k) { if (keep.indexOf(' ' + k + ' ') < 0) setSwitch(slotName(k), false); });
+      } else if (!v && E['switch/Storage Profile'].v) {
+        (saved.wasOn || []).forEach(function (k) { if (!on(k)) setSwitch(slotName(k), true); });
+        saved.wasOn = [];
+      }
+      set('switch/' + name, v); saved.sw[name] = v; persist(); return;
+    }
     if (name === 'VPN Enabled') { set('switch/' + name, v); set('binary_sensor/VPN Connected', v); saved.sw[name] = v; persist(); return; }
     set('switch/' + name, v);
     saved.sw[name] = v; persist();
@@ -326,6 +352,7 @@
       var lit = name.replace(/ Brightness$/, '');   // a level turns the light on at that level
       if (lit !== name && E['switch/' + lit] && !E['switch/' + lit].v) { set('switch/' + lit, true); saved.sw[lit] = true; persist(); }
     }
+    else if (dom === 'time' && q.value !== undefined) { set(id, q.value); saved.txt[name] = q.value; persist(); }
     else if (dom === 'text' && q.value !== undefined) {
       if (/password|auth key/i.test(name)) set(id, '');   // never kept, as on the unit
       else { set(id, q.value); saved.txt[name] = q.value; persist(); }
@@ -338,7 +365,7 @@
   window.fetch = function (input, opts) {
     var url = typeof input === 'string' ? input : input.url;
     var u = new URL(url, location.href);
-    if (u.origin === location.origin && /^\/(auth|switch|text|select|number|button|update|sensor|binary_sensor|text_sensor)\//.test(u.pathname))
+    if (u.origin === location.origin && /^\/(auth|switch|text|select|number|button|update|sensor|binary_sensor|text_sensor|time)\//.test(u.pathname))
       return handle(u.pathname, u.search.slice(1), ((opts && opts.method) || 'GET').toUpperCase(), opts && opts.body);
     return realFetch(input, opts);
   };
