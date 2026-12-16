@@ -65,7 +65,7 @@ If something isn't working, see [Troubleshooting](docs/troubleshooting.md) and [
 
 ## Updates
 
-The unit checks for a new version twice a day. When there is one, the home page shows **Update ready**. Open Settings and tap **Install update**. It takes a minute or two, and your settings stay as they are.
+The unit checks for a new version twice a day. When there is one, the home page shows **Update ready**. Open Settings and tap **Install update**. It takes a minute or two, and your settings stay as they are. If an update doesn't finish, the unit keeps its old version, and if a new version can't start properly, it goes back to the one it had.
 
 Versions are numbered like `1.00.00`: the last two digits go up for fixes, the middle two for new features.
 
