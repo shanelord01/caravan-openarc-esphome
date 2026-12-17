@@ -86,6 +86,11 @@
       }
     }
     e.state = d.state; e.value = d.value; e.uom = d.uom || e.uom;
+    if (dom === 'switch' && pressing[name] && isOn(e) === pressing[name].want) settled(name, pressing[name]);
+    else if (dom === 'switch' && pressed[name]) {
+      if (Date.now() > pressed[name].until) delete pressed[name];
+      else if (isOn(e) !== pressed[name].want) { delete pressed[name]; say(swName(name) + ' is ' + (isOn(e) ? 'on' : 'off') + ' again.'); }
+    }
     // The unit sends the summary and release link only in the first full event; later events
     // carry just the new version. When the version moves on, fetch the full details again.
     if (d.current_version !== undefined) { e.cur = d.current_version; e.url = d.release_url; e.sum = d.summary; e.for = d.value; }
@@ -116,8 +121,8 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function fmt(v, d, u) { return v === null ? '--' : v.toFixed(d) + (u || ''); }
   // Values go in the body: a long name or layout would not fit in the address.
-  function post(dom, name, action, q) {
-    var o = { method: 'POST', credentials: 'same-origin' };
+  function post(dom, name, action, q, signal) {
+    var o = { method: 'POST', credentials: 'same-origin', signal: signal };
     if (q) { o.headers = { 'Content-Type': 'application/x-www-form-urlencoded' }; o.body = q.replace(/^\?/, ''); }
     return fetch('/' + dom + '/' + encodeURIComponent(name) + '/' + action, o).then(function (r) {
       if (!r.ok) {
@@ -129,6 +134,56 @@
       }
       return r;
     });
+  }
+  // Switching an output. The tile shows the state asked for at once and pulses until the unit
+  // reports it. The page sends on or off for what the tile shows, never toggle, so a tap on a
+  // page that missed an update can't undo it, and taps on a pulsing tile are ignored. No report
+  // in 4 seconds, or the request lost: ask the unit for that switch and show its answer. If the
+  // switch changes back within 15 seconds (the output refused it, or someone else switched it), say so.
+  var pressing = {};   // config name -> {want, t}
+  var pressed = {};    // config name -> {want, until}: just confirmed, watch for it going back
+  function shownOn(n) { return pressing[n] ? pressing[n].want : isOn(ents['switch/' + n]); }
+  function swName(n) { var l = look(n, chanMap(), labels(), layout()); return l && l.name ? l.name : n; }
+  function press(n, want) {
+    if (pressing[n]) return;
+    pressed = {};   // this press may change others (All Lights): don't report them as changed back
+    freshen();
+    var p = pressing[n] = { want: want };
+    // Ask only once the command has gone, or a slow link could answer with the old state.
+    p.t = setTimeout(function () { p.req.then(function (ask) { if (ask) confirmSw(n, p); }); }, 4000);
+    // No answer in 8 seconds: stop waiting and ask the unit instead.
+    var ac = window.AbortController ? new AbortController() : null, to = ac ? setTimeout(function () { ac.abort(); }, 8000) : 0;
+    p.req = post('switch', n, want ? 'turn_on' : 'turn_off', '', ac ? ac.signal : undefined).then(function () { clearTimeout(to); return true; }, function (err) {
+      clearTimeout(to);
+      if (pressing[n] !== p) return false;
+      clearTimeout(p.t);
+      if (/^HTTP /.test(err && err.message)) { delete pressing[n]; schedule(); }   // post() has said why
+      else confirmSw(n, p);   // lost on the way: it may have switched, so ask
+      return false;
+    });
+    schedule();
+  }
+  function settled(n, p) {
+    clearTimeout(p.t); delete pressing[n];
+    pressed[n] = { want: p.want, until: Date.now() + 15000 };
+  }
+  function confirmSw(n, p) {
+    var ac = window.AbortController ? new AbortController() : null, to = ac ? setTimeout(function () { ac.abort(); }, 5000) : 0;
+    fetch('/switch/' + encodeURIComponent(n), { cache: 'no-store', credentials: 'same-origin', signal: ac ? ac.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) {
+        clearTimeout(to);
+        if (pressing[n] !== p) return;
+        var e = ents['switch/' + n];
+        if (e && typeof j.value === 'boolean') { e.state = j.state; e.value = j.value; }
+        if (e && isOn(e) === p.want) settled(n, p);
+        else { delete pressing[n]; say(swName(n) + ' did not switch. Try again.'); }
+        schedule();
+      })
+      .catch(function () {
+        clearTimeout(to);
+        if (pressing[n] === p) { delete pressing[n]; say('No answer from the unit. Check the connection.'); schedule(); }
+      });
   }
   function bytes(t) { return unescape(encodeURIComponent(t)).length; }   // UTF-8 length, as the unit counts
   function say(m) {
@@ -572,9 +627,9 @@
     else if (soc !== null) c.push([cur !== null && cur > 0.3 ? 'bolt' : 'battery', Math.round(soc) + '%' + (cur !== null && cur > 0.3 ? ' charging' : ''), soc <= 25 ? 'warn' : '']);
     [['Mains', /mains connected|ac input active/i, 'plug'], ['Car', /car charging|dc input active/i, 'car'], ['Solar', /solar charging|solar input active/i, 'sun']]
       .forEach(function (s) { if (isOn(find(s[1], 'binary_sensor'))) c.push([s[2], s[0], 'on']); });
-    var lights = sw.filter(function (x) { return x.shown && !/^all /i.test(x.cfg) && group(x.name) === 'Lights' && isOn(ents['switch/' + x.cfg]); }).length;
+    var lights = sw.filter(function (x) { return x.shown && !/^all /i.test(x.cfg) && group(x.name) === 'Lights' && shownOn(x.cfg); }).length;
     if (lights) c.push(['light', lights + (lights === 1 ? ' light on' : ' lights on'), 'on']);
-    sw.forEach(function (x) { if (x.shown && /pump/i.test(x.name) && isOn(ents['switch/' + x.cfg])) c.push(['pump', x.name + ' on', 'on']); });
+    sw.forEach(function (x) { if (x.shown && /pump/i.test(x.name) && shownOn(x.cfg)) c.push(['pump', x.name + ' on', 'on']); });
     tankList().forEach(function (t) { if (t.warn) c.push([t.grey ? 'grey' : 'water', t.name + (t.grey ? ' nearly full' : ' low'), 'warn']); });
     if (isOn(find(/^display busy$/i, 'binary_sensor')) && !linkOk()) c.push(['bt', 'Phone app connected', '']);
     if (isOn(find(/fault active/i, 'binary_sensor'))) c.push(['lock', 'Fault: see Settings', 'warn']);
@@ -788,23 +843,23 @@
     ['Lights', 'Water', 'Power and devices'].forEach(function (g) {
       var list = groups[g];
       if (!list.length) return;
-      var count = list.filter(function (x) { return !/^all /i.test(x.cfg) && isOn(ents['switch/' + x.cfg]); }).length;
+      var count = list.filter(function (x) { return !/^all /i.test(x.cfg) && shownOn(x.cfg); }).length;
       h += '<h2>' + g + (count ? '<span>' + count + ' on</span>' : '') + '</h2><div class="grid">';
       list.forEach(function (x) {
-        var on = isOn(ents['switch/' + x.cfg]), all = /^all /i.test(x.cfg), lock = CONFIRM_OFF.test(x.name);
+        var pr = pressing[x.cfg], on = shownOn(x.cfg), all = /^all /i.test(x.cfg), lock = CONFIRM_OFF.test(x.name);
         var lv = x.dim ? bright(x.cfg) : null;
         // A dimmable light: the icon switches it, the rest of the tile opens its dimmer.
-        h += '<button class="glass tile sw' + (on ? ' on' : '') + (all ? ' all' : '') + (lv !== null ? ' dim' : '') + '" data-act="' + (lv !== null ? 'dimopen' : 'sw') + '" data-n="' + esc(x.cfg) + '"' +
+        h += '<button class="glass tile sw' + (on ? ' on' : '') + (pr ? ' busy' : '') + (all ? ' all' : '') + (lv !== null ? ' dim' : '') + '" data-act="' + (lv !== null ? 'dimopen' : 'sw') + '" data-n="' + esc(x.cfg) + '"' +
 '>' +
           (lv !== null ? '<span class="bub" role="button" aria-label="Turn ' + (on ? 'off' : 'on') + '" data-act="sw" data-n="' + esc(x.cfg) + '">' : '<span class="bub">') +
           ic(x.icon, 22) + '</span><span class="nm">' + esc(x.name) + '</span>' +
-          '<small>' + (on ? 'On' + (lv !== null ? ', ' + lv + '%' : '') : 'Off') + (lock ? ' ' + ic('lock', 11) : '') + '</small></button>';
+          '<small>' + (pr ? (on ? 'Turning on' : 'Turning off') : on ? 'On' + (lv !== null ? ', ' + lv + '%' : '') : 'Off') + (lock ? ' ' + ic('lock', 11) : '') + '</small></button>';
       });
       h += '</div>';
     });
     var dx = dimFor && sw.filter(function (y) { return y.cfg === dimFor; })[0], dl = dx ? bright(dx.cfg) : null;
     if (dx && dl !== null && !ask) {
-      var don = isOn(ents['switch/' + dx.cfg]);
+      var don = shownOn(dx.cfg);
       h += '<div class="scrim" data-act="dimclose"></div><div class="glass sheet dimmer"><p>' + esc(dx.name) + '</p>' +
         '<div class="vsl' + (don ? ' on' : '') + '" data-n="' + esc(dx.cfg) + '" style="--lv:' + dl + '%" role="slider" aria-label="Brightness" aria-valuemin="1" aria-valuemax="100" aria-valuenow="' + dl + '">' +
         '<b>' + (don ? dl + '%' : 'Off') + '</b></div>' +
@@ -1893,14 +1948,15 @@
     else if (a === 'sw' && level() < 2) say('View only. Sign in to switch things.');
     else if (a === 'sw') {
       if (!linkOk()) say('Not connected to the display yet. Tap Connect now.');
-      else if (CONFIRM_OFF.test(n + ' ' + (b.textContent || '')) && isOn(ents['switch/' + n])) ask = n;
-      else post('switch', n, 'toggle');
+      else if (pressing[n]) return;   // still switching
+      else if (CONFIRM_OFF.test(n + ' ' + (b.textContent || '')) && shownOn(n)) ask = n;
+      else press(n, !shownOn(n));
     }
     else if (a === 'dimopen') dimFor = n;
     else if (a === 'dimclose') dimFor = null;
     else if (a === 'dimset') { if (level() < 2) say('View only. Sign in to switch things.'); else if (dimFor) dimSend(dimFor, +n); }
     else if (a === 'cancel') ask = null;
-    else if (a === 'confirm') { post('switch', ask, 'turn_off'); ask = null; }
+    else if (a === 'confirm') { press(ask, false); ask = null; }
     else if (a === 'loadsopen') {
       loadsOpen = !loadsOpen;
       try { localStorage.cvLoads = loadsOpen ? '1' : '0'; } catch (e) {}
@@ -2109,7 +2165,7 @@
     'body:before{content:"";position:fixed;width:80vmax;height:80vmax;left:-20vmax;top:-30vmax;border-radius:50%;pointer-events:none;z-index:0;' +
     'background:radial-gradient(circle,var(--lt) 0,transparent 60%);opacity:.55;animation:drift 38s ease-in-out infinite alternate}' +
     '@keyframes drift{0%{transform:translate(0,0)}50%{transform:translate(45vw,35vh)}100%{transform:translate(15vw,70vh)}}' +
-    '@media(prefers-reduced-motion:reduce){body:before{animation:none}}' +
+    '@media(prefers-reduced-motion:reduce){body:before,.tile.busy .bub{animation:none}}' +
     '#app{position:relative;z-index:1;max-width:620px;margin:0 auto;padding:0 16px 32px}' +
     'button,select,input{font:inherit;color:inherit}button{cursor:pointer}' +
     '.glass{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--sh),inset 0 1px 0 var(--hi);-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5)}' +
@@ -2132,7 +2188,7 @@
     '.tile{border-radius:22px;padding:14px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;min-height:112px;transition:transform .15s,background .3s}' +
     '.tile .nm{font-size:14px;font-weight:600;line-height:1.2}.tile small{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:4px;margin-top:auto}' +
     '.bub{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--field);border:1px solid var(--edge);color:var(--mut);flex:none;transition:all .3s}' +
-    '.tile.on{background:var(--onbg)}.tile.dim .bub{cursor:pointer}.dimmer p{text-align:center;font-weight:600}.vsl{width:120px;height:min(320px,45vh);margin:14px auto;border-radius:30px;border:1px solid var(--edge);touch-action:none;cursor:ns-resize;display:flex;align-items:flex-end;justify-content:center;padding-bottom:16px;box-sizing:border-box;background:var(--field) linear-gradient(0deg,color-mix(in srgb,var(--mut) 40%,transparent) var(--lv),transparent var(--lv))}.vsl.on{background-image:linear-gradient(0deg,var(--acc) var(--lv),transparent var(--lv))}.vsl b{font-size:22px;pointer-events:none}.vsl.on b{color:#fff}.dimmer .pre .b{flex:1}.tile.on .bub{background:var(--acc);border-color:transparent;color:#fff;box-shadow:0 0 18px var(--acc)}.tile.on small{color:var(--acc)}' +
+    '.tile.busy .bub{animation:pulse 1s infinite}.tile.on{background:var(--onbg)}.tile.dim .bub{cursor:pointer}.dimmer p{text-align:center;font-weight:600}.vsl{width:120px;height:min(320px,45vh);margin:14px auto;border-radius:30px;border:1px solid var(--edge);touch-action:none;cursor:ns-resize;display:flex;align-items:flex-end;justify-content:center;padding-bottom:16px;box-sizing:border-box;background:var(--field) linear-gradient(0deg,color-mix(in srgb,var(--mut) 40%,transparent) var(--lv),transparent var(--lv))}.vsl.on{background-image:linear-gradient(0deg,var(--acc) var(--lv),transparent var(--lv))}.vsl b{font-size:22px;pointer-events:none}.vsl.on b{color:#fff}.dimmer .pre .b{flex:1}.tile.on .bub{background:var(--acc);border-color:transparent;color:#fff;box-shadow:0 0 18px var(--acc)}.tile.on small{color:var(--acc)}' +
     '.tile:active{transform:scale(.96)}.sw.all{grid-column:1/-1;flex-direction:row;align-items:center;min-height:70px;gap:14px}.sw.all small{margin:0 0 0 auto}' +
     '.tanks{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}' +
     '.tk{border-radius:22px;padding:14px 8px;text-align:center}' +
@@ -2239,17 +2295,38 @@
     document.body.innerHTML = '<div id="app"></div>';
     root = document.getElementById('app');
     render();
-    var es = new EventSource('/events');
-    es.addEventListener('state', function (m) { try { onState(JSON.parse(m.data)); } catch (e) {} });
-    es.addEventListener('log', function (m) { logLine(m.data); });
-    es.addEventListener('ping', function () { if (!live) { live = true; schedule(); } });
-    es.addEventListener('open', function () { live = true; schedule(); });
+    connect();
+    // The unit pings every 10 seconds. A phone that slept, or a link that dropped, can leave the
+    // stream open with nothing arriving and no error, so the page would show old states until a
+    // reload. After 30 quiet seconds, or on coming back to the page after that, open a new one.
+    setInterval(function () { if (stale()) connect(); }, 5000);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') freshen(); });
+    loadAuth();
+  }
+  var es = null, heard = 0, fails = 0, STALE_MS = 30000, QUIET_MS = 15000;
+  // Open with nothing heard for 30 seconds, or refused by the unit (the browser won't retry that):
+  // try again after 5 seconds, then 10, 20 and 30 while it keeps refusing.
+  function stale() {
+    var quiet = Date.now() - heard;
+    return !es || quiet > STALE_MS || es.readyState === 2 && quiet > Math.min(STALE_MS, 5000 * Math.pow(2, fails));
+  }
+  // Back on the page, or about to switch something: a ping missed means the stream may be dead,
+  // so open a new one now rather than waiting out the 30 seconds.
+  function freshen() { if (!es || es.readyState === 2 || Date.now() - heard > QUIET_MS) connect(); }
+  function connect() {
+    if (es) { if (es.readyState === 2) fails++; es.close(); }
+    heard = Date.now();
+    var s = es = new EventSource('/events');
+    function hear() { if (s === es) heard = Date.now(); }
+    s.addEventListener('state', function (m) { hear(); try { onState(JSON.parse(m.data)); } catch (e) {} });
+    s.addEventListener('log', function (m) { hear(); logLine(m.data); });
+    s.addEventListener('ping', function () { hear(); if (!live) { live = true; schedule(); } });
+    s.addEventListener('open', function () { hear(); fails = 0; live = true; schedule(); });
     // Signed out (password changed elsewhere, or signed out here): show the sign-in page.
-    es.addEventListener('error', function () {
+    s.addEventListener('error', function () {
       fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); })
         .then(function (j) { if (j.set && !j.signed_in) location.replace('/'); }).catch(function () {});
     });
-    loadAuth();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
