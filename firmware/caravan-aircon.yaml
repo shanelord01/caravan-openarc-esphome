@@ -15,6 +15,11 @@ remote_transmitter:
   pin: GPIO47
   carrier_duty_percent: 50%
   non_blocking: true   # a frame takes about 250 ms: don't hold up the RV-C bus for it
+  # A frame is 267 pulses (about 134 RMT symbols), more than the 48 the S3 holds by default. With
+  # DMA and room for the whole frame, it goes out in one piece: no refills that Wi-Fi or Bluetooth
+  # could delay and leave a gap the aircon rejects.
+  use_dma: true
+  rmt_symbols: 192
 
 climate:
   - platform: webasto_ac
