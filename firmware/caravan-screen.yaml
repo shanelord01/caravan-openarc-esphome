@@ -594,13 +594,65 @@ display:
             size_t semi = names.find(';', q);
             std::string part = names.substr(q, semi == std::string::npos ? std::string::npos : semi - q);
             while (!part.empty() && part[0] == ' ') part.erase(0, 1);
-            if (part.compare(0, key.size() + 1, key + "=") == 0) return part.substr(key.size() + 1);
+            if (part.compare(0, key.size() + 1, key + "=") == 0) {
+              // A name RedVision gives every unnamed input ("Analog Input 1") reads as the slot, as on the page.
+              std::string rv = part.substr(key.size() + 1), g;
+              while (!rv.empty() && rv.back() == ' ') rv.pop_back();
+              for (char c : rv) g += (char) tolower((unsigned char) c);
+              auto digits_after = [&](size_t n) {
+                return g.size() > n && g.find_first_not_of("0123456789", n) == std::string::npos;
+              };
+              if (g.rfind("generic analog input ", 0) == 0 && digits_after(21)) return slot;
+              for (const char *pre : {"dimmable ", "digital ", "analog ", "generic ", "remote "})
+                if (g.rfind(pre, 0) == 0) { g.erase(0, strlen(pre)); break; }
+              size_t w = g.rfind("output", 0) == 0 ? 6 : g.rfind("input", 0) == 0 ? 5 : 0;
+              bool generic = w > 0 && (g.size() == w ||
+                  (g[w] == ' ' && g.size() > w + 1 && g.find_first_not_of("0123456789", w + 1) == std::string::npos));
+              return generic ? slot : rv;
+            }
             if (semi == std::string::npos) break;
             q = semi + 1;
           }
           return slot;
         };
-        int y = 20, shown = 0;
+        // The page's Customise choices ("key~name~icon~shown~o~position~d", joined by "|"): a
+        // tank's name, whether it shows, and its place in the list.
+        std::string lay = id(page_layout_1).state + "|" + id(page_layout_2).state + "|" +
+                          id(page_layout_3).state + "|" + id(page_layout_4).state;
+        auto lay_of = [&](const std::string &slot, std::string &name, bool &hide, int &pos) {
+          std::string key, nm;
+          bool found = false;
+          size_t p = map.find(slot + "=");
+          if (p == std::string::npos) return;
+          size_t s = p + slot.size() + 1, e = map.find(';', s);
+          key = map.substr(s, e == std::string::npos ? std::string::npos : e - s);
+          size_t q = 0;
+          while (q <= lay.size()) {
+            size_t bar_at = lay.find('|', q);
+            std::string ent = lay.substr(q, bar_at == std::string::npos ? std::string::npos : bar_at - q);
+            std::vector<std::string> f;
+            size_t a = 0;
+            while (true) {
+              size_t t = ent.find('~', a);
+              f.push_back(ent.substr(a, t == std::string::npos ? std::string::npos : t - a));
+              if (t == std::string::npos) break;
+              a = t + 1;
+            }
+            if (f.size() >= 4 && f[0] == key) {   // the last entry for a key wins, as on the page
+              found = true;
+              nm = f[1];
+              hide = f[3] == "0" || (f[3].empty() && f.size() > 4 && f[4] == "o");
+              pos = -1;
+              if (f.size() > 5 && !f[5].empty() && f[5].size() < 10 && f[5].find_first_not_of("0123456789") == std::string::npos)
+                pos = atoi(f[5].c_str());
+            }
+            if (bar_at == std::string::npos) break;
+            q = bar_at + 1;
+          }
+          if (found && !nm.empty()) name = nm;
+        };
+        struct Tank { std::string label, cfg; float v; bool grey; int pos; };
+        std::vector<Tank> list;
         for (auto *s : App.get_sensors()) {
           if (s->is_internal()) continue;
           char nb[ENTITY_NAME_BUF_SIZE];
@@ -608,13 +660,58 @@ display:
           std::string n = nr.empty() ? std::string() : std::string(nr.c_str(), nr.size());
           if (n.rfind("Module ", 0) != 0 || n.find(" Tank ") == std::string::npos) continue;
           if (map.find(n + "=") == std::string::npos) continue;   // slot not bound to a tank
+          Tank t{name_of(n), n, s->state, false, -1};
+          bool hide = false;
+          lay_of(n, t.label, hide, t.pos);
+          if (hide) continue;
+          std::string low = t.label + " " + n;
+          for (auto &c : low) c = (char) tolower((unsigned char) c);
+          t.grey = low.find("grey") != std::string::npos || low.find("gray") != std::string::npos ||
+                   low.find("black") != std::string::npos;
+          // The page drops a trailing " tank" from the name ("Fresh Water Tank" -> "Fresh Water").
+          if (t.label.size() > 5 && strcasecmp(t.label.c_str() + t.label.size() - 5, " tank") == 0)
+            t.label.resize(t.label.size() - 5);
+          list.push_back(t);
+        }
+        // The page's order: the owner's order from Customise first, otherwise by name
+        // (Water Tank 1, 2, 3) with grey water last.
+        auto natural = [](const std::string &a, const std::string &b) -> int {
+          size_t i = 0, j = 0;
+          while (i < a.size() && j < b.size()) {
+            if (isdigit((unsigned char) a[i]) && isdigit((unsigned char) b[j])) {
+              size_t i2 = i, j2 = j;
+              while (i2 < a.size() && isdigit((unsigned char) a[i2])) i2++;
+              while (j2 < b.size() && isdigit((unsigned char) b[j2])) j2++;
+              long x = atol(a.substr(i, i2 - i).c_str()), y = atol(b.substr(j, j2 - j).c_str());
+              if (x != y) return x < y ? -1 : 1;
+              i = i2; j = j2;
+            } else {
+              int x = tolower((unsigned char) a[i]), y = tolower((unsigned char) b[j]);
+              if (x != y) return x < y ? -1 : 1;
+              i++; j++;
+            }
+          }
+          return (a.size() - i) == (b.size() - j) ? 0 : (a.size() - i) < (b.size() - j) ? -1 : 1;
+        };
+        std::stable_sort(list.begin(), list.end(), [&](const Tank &a, const Tank &b) {
+          if (a.pos >= 0 || b.pos >= 0) {
+            if (a.pos < 0) return false;
+            if (b.pos < 0) return true;
+            return a.pos < b.pos;
+          }
+          if (a.grey != b.grey) return !a.grey;
+          int c = natural(a.label, b.label);
+          if (c != 0) return c < 0;
+          return natural(a.cfg, b.cfg) < 0;
+        });
+        int y = 20, shown = 0;
+        for (auto &t : list) {
           if (shown == 4) break;
-          float v = s->state;
-          std::string label = name_of(n);
+          std::string label = t.label;
           if (label.size() > 16) label.resize(16);
           it.print(4, y, id(f_mid), FG, TextAlign::TOP_LEFT, label.c_str());
-          it.print(124, y, id(f_mid), FG, TextAlign::TOP_RIGHT, fmt(v, 0, "%").c_str());
-          bar(4, y + 16, 120, 6, std::isnan(v) ? NAN : v / 100.0f, BLU);
+          it.print(124, y, id(f_mid), FG, TextAlign::TOP_RIGHT, fmt(t.v, 0, "%").c_str());
+          bar(4, y + 16, 120, 6, std::isnan(t.v) ? NAN : t.v / 100.0f, BLU);
           y += 26;
           shown++;
         }

@@ -213,10 +213,10 @@ text:
       - lambda: id(redarc_hub).set_remote_mac(x);
   # The page's own settings, kept on the unit so every phone shows the same page.
   - {platform: template, name: "Page Title", mode: text, optimistic: true, restore_value: true, initial_value: "Caravan", max_length: 32, entity_category: config}
-  - {platform: template, name: "Page Layout 1", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
-  - {platform: template, name: "Page Layout 2", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
-  - {platform: template, name: "Page Layout 3", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
-  - {platform: template, name: "Page Layout 4", mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Page Layout 1", id: page_layout_1, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Page Layout 2", id: page_layout_2, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Page Layout 3", id: page_layout_3, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Page Layout 4", id: page_layout_4, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
   # Wi-Fi networks, edited on the page. A blank password keeps the saved one for that name.
   - {platform: template, name: "Wi-Fi 1 Name", id: wifi_name_1, mode: text, optimistic: true, max_length: 32, entity_category: config}
   - {platform: template, name: "Wi-Fi 1 Password", id: wifi_pw_1, mode: password, optimistic: true, max_length: 63, entity_category: config}
