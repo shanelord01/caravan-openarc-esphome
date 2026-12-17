@@ -292,6 +292,10 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   std::string on_keys() const;
   // Switches off every output that is on and not in `keep`, back to back.
   void all_off_except(const std::string &keys);
+  // Whether the RedVision name of an output slot (both from 0) says it cycles by itself after
+  // power reaches it: a fridge or freezer, whose compressor starts on its own and stops between
+  // cycles.
+  bool slot_cycles(uint8_t module, uint8_t output) const;
 
  protected:
   struct SlotLayout {

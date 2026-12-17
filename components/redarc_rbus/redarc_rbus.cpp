@@ -1096,6 +1096,32 @@ uint8_t RedarcRbus::out_channel_(uint8_t module, uint8_t output) const {
     return 0;
   return this->layout_.out_ch[module][output];
 }
+bool RedarcRbus::slot_cycles(uint8_t module, uint8_t output) const {
+#ifdef USE_TEXT_SENSOR
+  const uint8_t ch = this->out_channel_(module, output);
+  if (ch == 0 || this->labels_sensor_ == nullptr || !this->labels_sensor_->has_state())
+    return false;
+  // "node.channel=Label; ...", as the Switch Names sensor holds them.
+  const std::string &all = this->labels_sensor_->state;
+  const std::string key = std::to_string(this->layout_.node[module]) + "." + std::to_string(ch) + "=";
+  size_t at = 0;
+  while ((at = all.find(key, at)) != std::string::npos) {
+    if (at == 0 || (at >= 2 && all.compare(at - 2, 2, "; ") == 0))
+      break;
+    at += key.size();
+  }
+  if (at == std::string::npos)
+    return false;
+  const size_t from = at + key.size(), end = all.find(';', from);
+  std::string name = all.substr(from, end == std::string::npos ? std::string::npos : end - from);
+  for (auto &c : name)
+    c = (char) tolower((unsigned char) c);
+  return name.find("fridge") != std::string::npos || name.find("freezer") != std::string::npos;
+#else
+  return false;
+#endif
+}
+
 uint8_t RedarcRbus::tank_channel_(uint8_t module, uint8_t tank) const {
   if (!this->layout_valid_ || module >= this->layout_.count || tank >= SLOT_TANKS)
     return 0;

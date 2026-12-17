@@ -627,6 +627,11 @@
     });
     return out;
   }
+  // The baseline load the unit has measured, from "base=amps;" in "Learned Loads": 0 until known.
+  function learnedBase() {
+    var m = /(?:^|;)\s*base=([\d.]+)\s*(?:;|$)/.exec(txt(/^learned loads$/i));
+    return m ? +m[1] : 0;
+  }
   function slotOf(cfg) { var m = /^module (\d) output (\d+)$/i.exec(cfg); return m ? m[1] + '.' + m[2] : ''; }
   // "48" -> "Rogue": the type of each IO module, from "Module Types".
   function moduleTypes() { return parsePairs(txt(/^module types$/i), ';'); }
@@ -649,8 +654,9 @@
     for (var k in map) if (k.indexOf('Module ' + m[1] + ' ') === 0) return moduleTypes()[map[k].split('.')[0]] || '';
     return '';
   }
-  // The load split now: the switches that are on with their learned draw, biggest first, and the
-  // mixed rest. Null until a switch's draw is learned, or with the split hidden in Settings.
+  // The load split now: the switches that are on share the load above the baseline, each up to its
+  // learned draw, biggest first, and the mixed rest, never less than the baseline unless the whole
+  // load is. Null until a switch's draw is learned, or with the split hidden in Settings.
   function loadSplit(always) {
     var load = num(/^load current$/i), L = learnedLoads(), show = find(/^show load split$/i, 'switch');
     if (load === null || !Object.keys(L).length || (!always && show && !isOn(show))) return null;
@@ -661,7 +667,8 @@
       parts.push({ n: x.name, i: x.icon, a: l.a, k: k });
       sum += l.a;
     });
-    var f = sum > load && sum > 0 ? load / sum : 1;   // more than the whole load: each gets its share
+    var above = Math.max(0, load - learnedBase());
+    var f = sum > above && sum > 0 ? above / sum : 1;   // more than the load above the baseline: each gets its share
     parts.forEach(function (p) { p.a *= f; });
     parts.sort(function (a, b) { return b.a - a.a; });
     // Clearly different colours, the theme's accent first, leaving out the one that looks like it.
@@ -1110,7 +1117,7 @@
       h += '<div class="lrow">' + ic(x.icon, 20) + '<span>' + esc(x.name) + '</span>' +
         (l ? '<b>' + l.a.toFixed(1) + ' A</b><em>' + l.n + (l.n > 1 ? ' times' : ' time') + '</em>' : '<em class="w">Not learned yet</em>') + '</div>';
     });
-    return h + '</section><p class="mut hnote">Mixed is an estimate of power not tied to a switch, like always-on gear, a fridge cycling, or anything not on a switched output. ' +
+    return h + '</section><p class="mut hnote">Mixed is an estimate of power not tied to a switch, like always-on gear, fans, or anything not on a switched output. It never drops below the baseline, the load no switch accounts for. ' +
       'Stay connected learns faster.</p></main>';
   }
   // Settings, Your van: turn the air conditioner control on or off. Zone RV vans with an S3R only.

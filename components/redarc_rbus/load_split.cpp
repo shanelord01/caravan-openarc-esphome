@@ -31,6 +31,7 @@ struct EnergyV1 {
   double mixed_wh;
 };
 static const uint32_t FLOWS_MAGIC = 0x4C534631;    // "LSF1"
+static const uint32_t BASE_MAGIC = 0x4C534231;     // "LSB1"
 
 // Readings used either side of a change: from SETTLE_MS after it, while the averaged current
 // settles, up to AFTER_MS, and the BEFORE_MS before it. Each window also stops short of any other
@@ -40,6 +41,10 @@ static const uint32_t GAP_MS = 500;
 static const uint32_t SETTLE_MS = 3000;
 static const uint32_t AFTER_MS = 10000;
 static const uint32_t WINDOW_MS = 2000;
+// A fridge's switch-on is also read later, as its compressor often starts 10 to 40 s after power
+// reaches it: the last LATE_WINDOW_MS of readings before the next change, or before LATE_MS.
+static const uint32_t LATE_MS = 50000;
+static const uint32_t LATE_WINDOW_MS = 5000;
 // An output turned off this soon after it turned on, with nothing else changing, is one pulse.
 static const uint32_t PULSE_MS = AFTER_MS + 500;
 static const uint32_t TICK_MS = 10000;
@@ -86,6 +91,10 @@ void LoadSplit::setup() {
       this->energy_pref_.save(&this->energy_);
     }
   }
+  this->base_pref_ = global_preferences->make_preference<Base>(fnv1_hash("redarc_load_base"), true);
+  Base b{};
+  if (this->base_pref_.load(&b) && b.magic == BASE_MAGIC && std::isfinite(b.amps) && b.amps >= 0)
+    this->base_ = b.amps;
   // Kept apart from the load energy, so adding them didn't reset those totals.
   this->flows_pref_ = global_preferences->make_preference<Flows>(fnv1_hash("redarc_energy_flows"), true);
   if (!this->flows_pref_.load(&this->flows_) || this->flows_.magic != FLOWS_MAGIC) {
@@ -102,7 +111,7 @@ void LoadSplit::setup() {
       // An output not in use is hidden by the hub, and so is its energy.
       if (e.energy != nullptr && e.sw->is_internal())
         e.energy->set_internal(true);
-      this->outputs_.push_back({e.sw, e.energy, idx, false, false});
+      this->outputs_.push_back({e.sw, e.energy, idx, false, false, false});
       e.sw->add_on_state_callback([this, i](bool on) { this->changed_(i, on); });
     }
   }
@@ -140,11 +149,16 @@ void LoadSplit::changed_(uint8_t out, bool on) {
   if (on == o.on)
     return;
   o.on = on;
-  const Change c{out, on, millis()};
+  if (this->hub_ != nullptr)  // the names may have come in since the last tick
+    o.cycles = this->hub_->slot_cycles(o.idx / SLOT_OUTPUTS, o.idx % SLOT_OUTPUTS);
+  Change c{out, on, millis(), false, 0};
   this->hist_[this->hist_head_] = c;
   this->hist_head_ = (this->hist_head_ + 1) % HIST;
   if (this->hist_len_ < HIST)
     this->hist_len_++;
+  // The readings before it are read now: by the time the late readings are in, the oldest of them
+  // may have dropped out of the ring.
+  c.has_before = this->before_(c, c.before);
   if (this->pending_.size() < HIST)
     this->pending_.push_back(c);
 }
@@ -171,6 +185,30 @@ bool LoadSplit::mean_(uint32_t from, uint32_t to, uint8_t min_n, float &mean) co
   if (n < min_n || last - first < (to - from) / 2)
     return false;
   mean = sum / n;
+  return true;
+}
+
+// The median of the readings in [from, to], if there are at least min_n of them covering at least
+// half of it: one odd reading doesn't move it.
+bool LoadSplit::median_(uint32_t from, uint32_t to, uint8_t min_n, float &median) const {
+  if ((int32_t) (to - from) < (int32_t) WINDOW_MS / 2)
+    return false;
+  float v[RING];
+  uint8_t n = 0;
+  uint32_t first = 0, last = 0;
+  for (uint8_t k = 0; k < this->ring_len_; k++) {
+    const Sample &s = this->ring_[(this->ring_head_ + RING - this->ring_len_ + k) % RING];
+    if (within(s.ms, from, to)) {
+      if (n == 0)
+        first = s.ms;
+      last = s.ms;
+      v[n++] = s.amps;
+    }
+  }
+  if (n < min_n || n == 0 || last - first < (to - from) / 2)
+    return false;
+  std::nth_element(v, v + n / 2, v + n);
+  median = v[n / 2];
   return true;
 }
 
@@ -221,6 +259,22 @@ bool LoadSplit::after_(const Change &c, float &mean) const {
   return (int32_t) (to - from) >= (int32_t) WINDOW_MS && this->mean_(from, to, 2, mean);
 }
 
+// The late readings after a switch-on: the last LATE_WINDOW_MS before the next change of any
+// output, or before LATE_MS.
+bool LoadSplit::late_(const Change &c, float &mean) const {
+  uint32_t prev = 0, next = 0;
+  bool hp, hn;
+  this->neighbours_(c, prev, hp, next, hn);
+  const uint32_t start = c.ms + SETTLE_MS;
+  uint32_t to = c.ms + LATE_MS;
+  if (hn && (int32_t) (to - (next - GAP_MS)) > 0)
+    to = next - GAP_MS;
+  if ((int32_t) (to - start) < (int32_t) WINDOW_MS)
+    return false;
+  const uint32_t from = (int32_t) (to - start) > (int32_t) LATE_WINDOW_MS ? to - LATE_WINDOW_MS : start;
+  return this->mean_(from, to, 2, mean);
+}
+
 void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, float to) {
   const Output &o = this->outputs_[out];
   const unsigned module = o.idx / SLOT_OUTPUTS + 1, output = o.idx % SLOT_OUTPUTS + 1;
@@ -236,6 +290,14 @@ void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, flo
   // stopping by itself at the same moment (a fridge compressor, a pump), so it is set aside. Three
   // in a row means the output itself has changed, and the learning starts again from them.
   auto far = [](float x, float y) { return std::fabs(x - y) > std::max(0.5f, y * 0.5f); };
+  // A fridge is learned at what it draws with its compressor running. A result far below that is
+  // the compressor resting when it was switched: it is set aside, and doesn't count towards a new
+  // figure. Learn again starts it over.
+  if (n > 0 && step < a && far(step, a) && this->cycles_(out)) {
+    ESP_LOGD(TAG, "Module %u Output %u %s: %.1f A, well under the %.2f A it draws running, set aside", module, output,
+             how, step, a);
+    return;
+  }
   if (n >= 4 && far(step, a)) {
     uint8_t &odd = this->odd_[o.idx];
     float &odd_a = this->odd_amps_[o.idx];
@@ -269,8 +331,14 @@ void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, flo
 
 // One change on its own: the readings after it against those before.
 void LoadSplit::edge_(const Change &c) {
-  float before, after;
-  if (!this->before_(c, before) || !this->after_(c, after)) {
+  float after = 0, late = 0;
+  const bool ha = this->after_(c, after);
+  // A fridge's compressor starts by itself after power reaches it: a higher late reading is it.
+  const bool hl = c.on && this->cycles_(c.out) && this->late_(c, late);
+  if (hl && (!ha || late > after))
+    after = late;
+  const float before = c.before;
+  if (!c.has_before || !(ha || hl)) {
     const Output &o = this->outputs_[c.out];
     ESP_LOGD(TAG, "Module %u Output %u turned %s: no steady readings either side, not learned",
              o.idx / SLOT_OUTPUTS + 1, o.idx % SLOT_OUTPUTS + 1, c.on ? "on" : "off");
@@ -282,8 +350,9 @@ void LoadSplit::edge_(const Change &c) {
 // An output on, then off, with nothing else changing between: the load while it was on, against the
 // load before it went on and after it went off (either, if only one is steady).
 bool LoadSplit::pulse_(const Change &on, const Change &off) {
-  float during, before = 0, after = 0;
-  const bool hb = this->before_(on, before), ha = this->after_(off, after);
+  float during, after = 0;
+  const float before = on.before;
+  const bool hb = on.has_before, ha = this->after_(off, after);
   if (!(hb || ha) || !this->mean_(on.ms + SETTLE_MS, off.ms - GAP_MS, 2, during))
     return false;
   const float base = hb && ha ? (before + after) / 2 : (hb ? before : after);
@@ -307,7 +376,9 @@ void LoadSplit::loop() {
         off = &this->pending_[1];
     }
     const uint32_t last = off != nullptr ? off->ms : c.ms;
-    if (now - last < AFTER_MS + 500)
+    // A fridge's switch-on on its own waits for its late readings too.
+    const uint32_t wait = off == nullptr && c.on && this->cycles_(c.out) ? LATE_MS : AFTER_MS;
+    if (now - last < wait + 500)
       break;  // wait for the readings after it
     if (off != nullptr) {
       const Change o = *off;
@@ -323,6 +394,40 @@ void LoadSplit::loop() {
     this->tick_(now);
 }
 
+// The baseline is the median of the readings since the last change settled, up to the last
+// BEFORE_MS, less what the outputs that are on draw. It is kept while an output that is on hasn't
+// been learned, or is a fridge (what it draws changes by itself), while a change is still to be
+// learned from, and for the first minutes after start-up until every output in use has reported its
+// state.
+void LoadSplit::update_base_(uint32_t now) {
+  static const uint32_t REPORT_MS = 5 * 60 * 1000;
+  if (!this->pending_.empty())
+    return;
+  float on_amps = 0;
+  for (const auto &o : this->outputs_) {
+    if (!o.known && !o.sw->is_internal() && now < REPORT_MS)
+      return;
+    if (!o.on)
+      continue;
+    if (o.cycles || this->learned_.count[o.idx] == 0)
+      return;
+    on_amps += this->learned_.amps[o.idx];
+  }
+  uint32_t from = now - BEFORE_MS;
+  if (this->hist_len_ > 0) {
+    const uint32_t last = this->hist_[(this->hist_head_ + HIST - 1) % HIST].ms;
+    if ((int32_t) (last + SETTLE_MS - from) > 0)
+      from = last + SETTLE_MS;
+  }
+  float m;
+  if ((int32_t) (now - from) < (int32_t) WINDOW_MS || !this->median_(from, now, 2, m))
+    return;
+  m = std::max(0.0f, m - on_amps);
+  if (std::isnan(this->base_) || std::fabs(m - this->base_) >= 0.05f)
+    ESP_LOGD(TAG, "Baseline load %.1f A", m);
+  this->base_ = m;
+}
+
 void LoadSplit::tick_(uint32_t now) {
   const float hours = (now - this->last_tick_) / 3600000.0f;
   this->last_tick_ = now;
@@ -333,12 +438,19 @@ void LoadSplit::tick_(uint32_t now) {
       this->voltage_->state < 17.0f)
     volts = this->voltage_->state;
 
+  if (this->hub_ != nullptr)
+    for (auto &o : this->outputs_)
+      o.cycles = this->hub_->slot_cycles(o.idx / SLOT_OUTPUTS, o.idx % SLOT_OUTPUTS);
+  if (now - this->load_ms_ < TICK_MS)
+    this->update_base_(now);
   float on_amps = 0;
   for (const auto &o : this->outputs_)
     if (o.on && this->learned_.count[o.idx] > 0)
       on_amps += this->learned_.amps[o.idx];
-  // When the outputs that are on add up to more than the whole load, each gets its share of it.
-  const float k = on_amps > this->load_ && on_amps > 0 ? this->load_ / on_amps : 1.0f;
+  // The outputs that are on share the load above the baseline, each up to what it draws: when they
+  // add up to more, each gets its share of it.
+  const float above = std::max(0.0f, this->load_ - (std::isnan(this->base_) ? 0.0f : this->base_));
+  const float k = on_amps > above && on_amps > 0 ? above / on_amps : 1.0f;
   for (const auto &o : this->outputs_)
     if (o.on && this->learned_.count[o.idx] > 0)
       this->energy_.wh[o.idx] += this->learned_.amps[o.idx] * k * volts * hours;
@@ -413,6 +525,10 @@ void LoadSplit::save_energy_() {
   this->energy_pref_.save(&this->energy_);
   this->flows_.magic = FLOWS_MAGIC;
   this->flows_pref_.save(&this->flows_);
+  if (!std::isnan(this->base_)) {
+    const Base b{BASE_MAGIC, this->base_};
+    this->base_pref_.save(&b);
+  }
 }
 
 void LoadSplit::on_shutdown() {
@@ -423,6 +539,10 @@ void LoadSplit::on_shutdown() {
 std::string LoadSplit::learned_text() const {
   std::string s;
   char buf[24];
+  if (!std::isnan(this->base_)) {
+    snprintf(buf, sizeof(buf), "base=%.2f;", this->base_);
+    s += buf;
+  }
   for (uint8_t idx = 0; idx < MAX_OUTPUTS; idx++) {
     if (this->learned_.count[idx] == 0)
       continue;
