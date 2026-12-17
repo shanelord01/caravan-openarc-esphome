@@ -1,7 +1,8 @@
 # Van templates
 
 A template fills in the page for one brand or model of caravan: names, icons, which outputs start
-hidden, and the outputs the "All Lights" switch turns on and off. The unit finds the switches and
+hidden or are options, which lights dim, the tank order, and the outputs the "All Lights" switch
+turns on and off. The unit finds the switches and
 tanks itself. A template only changes how they look on the page.
 
 The page reads this folder on GitHub live, so a template added here shows on every unit within a
@@ -41,7 +42,9 @@ templates/
   "match": ["48.15", "50.17"],
   "outputs": {
     "48.15": { "name": "Ceiling Lights", "icon": "ceiling" },
-    "50.13": { "hidden": true, "option": true }
+    "50.13": { "hidden": true, "option": true },
+    "48.16": { "dim": true },
+    "50.9": { "order": 1 }
   },
   "groups": {
     "All Lights": ["48.16", "48.17", "48.18", "48.19"]
@@ -64,7 +67,10 @@ channels 4 to 14 and tank inputs 21 to 26. The page's "Save as a file" button wr
   them all. Leave out options that only some vans have.
 - `outputs`: only what differs from what RedVision already says. `name` (up to 24 characters)
   replaces the RedVision name, `icon` is one of the page's icon names, `hidden` starts it hidden,
-  and `option` marks it as fitted to some vans only.
+  `option` marks it as fitted to some vans only, `dim` marks a light that dims, and `order` (1 to
+  99) sets a tank's place on the home page. A template with no `dim` keeps the van's own dimming,
+  and one with no `order` keeps its own tank order. Applying a template that changes which lights
+  dim restarts the unit.
 - `groups`: only "All Lights" for now. The page warns before applying a template whose All Lights
   includes something that doesn't look like a light.
 

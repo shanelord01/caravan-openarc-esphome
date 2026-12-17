@@ -48,7 +48,7 @@ The unit finds them by reading RedVision. It counts an output as a switch when R
 
 ## All Lights does nothing
 
-All Lights switches the lights your template lists. Choose a template in Settings, **Your van**, **Switches and template**, or choose **No template**, which picks the inside lights by their names. If a template doesn't work as it should, tap **Put it back** on the note it shows, or choose the one you had before.
+All Lights switches the lights in its group, which your template fills in. To change the group, go to Settings, **Your van**, **Switches and template**, tap the group icon on each light you want in it, and tap **Save**. All Lights is hidden while the group is empty. You can also choose a template again, or **No template**, which picks the inside lights by their names. If a template doesn't work as it should, tap **Put it back** on the note it shows, or choose the one you had before.
 
 ## Forgot the admin password
 

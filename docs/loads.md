@@ -30,9 +30,9 @@ It's built to avoid it:
 
 ## What "Mixed" means
 
-Mixed is an estimate of any power draw not tied to a specific switch, such as always-on gear, fans and anything else not wired to a switched output.
+Mixed is everything not on a switch, like fans and always-on gear.
 
-The unit measures the load no switch accounts for: the baseline. It does this whenever every switch that's on has been learned and isn't a fridge, taking off what those switches draw, so it follows fans that come and go. While the fridge is on, it keeps the last figure. The switches that are on share the load above the baseline, each up to what it draws, and the rest is Mixed. So Mixed never drops below the baseline, unless the whole load does.
+The unit keeps a baseline: what the van draws apart from its switches. It updates it whenever every switch that's on has been learned and isn't a fridge, so it follows fans that come and go. While the fridge is on, it keeps the last figure. Learned switches that are on share the load above the baseline, and the rest is Mixed. Turning a switch on doesn't take from the baseline.
 
 If Mixed looks high, something you can't switch is using power.
 

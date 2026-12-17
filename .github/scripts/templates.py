@@ -74,9 +74,11 @@ def check(path, t, pick):
             errs.append(f"{k}: name must be up to 24 characters, without ~ or |")
         if "icon" in o and o["icon"] not in pick:
             errs.append(f"{k}: icon {o['icon']!r} is not one of the page's icons")
-        for b in ("hidden", "option"):
+        for b in ("hidden", "option", "dim"):
             if b in o and not isinstance(o[b], bool):
                 errs.append(f"{k}: {b} must be true or false")
+        if "order" in o and (not isinstance(o["order"], int) or isinstance(o["order"], bool) or not 1 <= o["order"] <= 99):
+            errs.append(f"{k}: order must be a whole number from 1 to 99")
     g = t.get("groups", {})
     al = g.get("All Lights", []) if isinstance(g, dict) else None
     if not isinstance(al, list) or not all(isinstance(k, str) and KEY.match(k) for k in al):

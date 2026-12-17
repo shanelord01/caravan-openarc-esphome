@@ -378,11 +378,21 @@
     var odd = g.filter(function (n) { return !/light|lamp|led|strip|spot|flood|awning|ceiling|reading/i.test(n); });
     if (confirm('Use the ' + t.name + ' template?\n\nIt replaces names and icons changed on this page. You can put it back afterwards.\n\n' + unsavedNote() +
       (g.length ? 'All Lights will switch: ' + g.join(', ') + '.' : 'All Lights will switch nothing.') +
-      (odd.length ? '\n\nCheck this: ' + odd.join(', ') + (odd.length > 1 ? ' do not look like lights.' : ' does not look like a light.') : ''))) applyTemplate(t);
+      (odd.length ? '\n\nCheck this: ' + odd.join(', ') + (odd.length > 1 ? ' do not look like lights.' : ' does not look like a light.') : '') +
+      dimNote(t))) applyTemplate(t);
   }
-  // Everything a template changes, so it can be put back: the four page layout texts, All Lights
-  // and the template name. Kept on this device until the owner says it works, or puts it back.
-  var TPL_TEXTS = [/^page layout 1$/i, /^page layout 2$/i, /^page layout 3$/i, /^page layout 4$/i, /^all lights group$/i, /^van template$/i];
+  function dimNote(t) {
+    var dt = find(/^dimmable lights$/i, 'text');
+    if (!tplDims(t) || !dt) return '';
+    var dk = tplDimKeys(t), lab = labels();
+    if (String(dt.state || '') === dk) return '';
+    var n = dk ? dk.split(' ').map(function (k) { return lab[k] || k; }) : [];
+    return '\n\n' + (n.length ? 'Lights that dim: ' + n.join(', ') + '.' : 'No lights will dim.') + ' The unit restarts to apply this.';
+  }
+  // Everything a template changes, so it can be put back: the four page layout texts, All Lights,
+  // the template name and the dimmable lights. Kept on this device until the owner says it works, or puts it back.
+  // Dimmable lights goes last: a change to it restarts the unit.
+  var TPL_TEXTS = [/^page layout 1$/i, /^page layout 2$/i, /^page layout 3$/i, /^page layout 4$/i, /^all lights group$/i, /^van template$/i, /^dimmable lights$/i];
   var tplUndo = null;
   try { tplUndo = JSON.parse(localStorage.cvTplUndo || 'null'); } catch (e) {}
   function setUndo(u) {
@@ -411,7 +421,8 @@
   // whether it works, until the owner keeps it or puts it back.
   function changeTemplate(label, vals, done) {
     if (!find(/^page layout 1$/i, 'text') || !find(/^van template$/i, 'text')) { say('This firmware has no place to keep page settings. Update it first.'); return Promise.resolve(); }
-    var prev = undoLive() ? tplUndo.prev : tplSnap(), unit = unitId();
+    var snap = tplSnap(), prev = undoLive() ? tplUndo.prev.slice() : snap, unit = unitId();
+    for (var i = prev.length; i < snap.length; i++) prev[i] = snap[i];   // a record from an older page has fewer texts
     return tplWrite(vals).then(function () { cust = null; setUndo({ prev: prev, name: label, unit: unit, wrote: vals }); say(done); },
       function () {
         return tplWrite(prev).then(function () { cust = null; setUndo(null); say('That did not save, so the page was put back how it was.'); },
@@ -420,7 +431,8 @@
   }
   function undoTemplate() {
     if (!undoLive()) { setUndo(null); return; }
-    tplWrite(tplUndo.prev).then(function () { cust = null; setUndo(null); say('Put back how it was.'); },
+    var dt = find(/^dimmable lights$/i, 'text'), dv = tplUndo.prev[6], rs = !!dt && typeof dv === 'string' && String(dt.state || '') !== dv;
+    tplWrite(tplUndo.prev).then(function () { cust = null; setUndo(null); say('Put back how it was.' + (rs ? ' The unit restarts to apply the dimming.' : '')); },
       function () { say('Could not put it back. Check the connection and try again.'); });
   }
   function undoNote() {
@@ -431,18 +443,45 @@
       '<div class="row">' + (tplUndo.failed ? '' : '<button class="b" data-act="tplkeep">Yes, keep it</button>') +
       '<button class="b" data-act="tplundo">Put it back</button></div></div>';
   }
+  // A template sets tank order and dimming only if it has them: without, the van keeps its own.
+  function tplDims(t) {
+    var o = t.outputs || {};
+    return Object.keys(chanMap()).length > 0 && Object.keys(o).some(function (k) { return isObj(o[k]) && o[k].dim === true; });
+  }
+  function tplOrders(t) { var o = t.outputs || {}; return Object.keys(o).some(function (k) { return isObj(o[k]) && o[k].order !== undefined; }); }
+  function okOrder(v) { return typeof v === 'number' && v >= 1 && v <= 99 && Math.floor(v) === v ? v : ''; }
+  function cfgOf(k) { var m = chanMap(); for (var c in m) if (m[c] === k) return c; return ''; }
+  // The dimmable lights a template sets, that this unit can dim: "48.16 48.17".
+  function tplDimKeys(t) {
+    var o = t.outputs || {};
+    return keyList(Object.keys(o).filter(function (k) { return /^\d+\.\d+$/.test(k) && isObj(o[k]) && o[k].dim === true && canDim(cfgOf(k)); }).sort());
+  }
+  // One layout entry: key~name~icon~shown~option, then ~order and ~d when set.
+  function layPart(k, nm, ic0, sh, opt, pos, dm) {
+    return k + '~' + nm + '~' + ic0 + '~' + sh + '~' + (opt ? 'o' : '') + (pos || dm ? '~' + (pos || '') : '') + (dm ? '~d' : '');
+  }
   function applyTemplate(t) {
-    var parts = [], outs = t.outputs || {};
+    var parts = [], outs = t.outputs || {}, cur = layout(), dims = tplDims(t), ords = tplOrders(t), dk = dims ? tplDimKeys(t) : null, seen = {};
+    var dset = {};
+    (dk || '').split(' ').forEach(function (k) { if (k) dset[k] = true; });
     Object.keys(outs).forEach(function (k) {
       if (!/^\d+\.\d+$/.test(k)) return;
+      seen[k] = true;
       var o = isObj(outs[k]) ? outs[k] : {}, ic0 = PICK.indexOf(o.icon) >= 0 ? o.icon : '';
       var sh = o.hidden === true ? (o.option ? '' : 0) : o.hidden === false ? 1 : '';
-      parts.push(k + '~' + clean(o.name, 24) + '~' + ic0 + '~' + sh + '~' + (o.option ? 'o' : ''));
+      var pos = ords ? okOrder(o.order) : cur[k] && cur[k].p || '', dm = dims ? !!dset[k] : !!(cur[k] && cur[k].d);
+      parts.push(layPart(k, clean(o.name, 24), ic0, sh, o.option, pos, dm));
+    });
+    Object.keys(cur).forEach(function (k) {   // the van's own order and dimming, for outputs the template leaves out
+      var pos = ords ? '' : cur[k].p || '', dm = dims ? !!dset[k] : !!cur[k].d;
+      if (!seen[k] && (pos || dm)) parts.push(layPart(k, '', '', '', false, pos, dm));
     });
     var g = keyList((t.groups || {})['All Lights'] || []);
     var slots = packLayout(parts);
     if (!slots) { say('That template is too big to fit.'); return Promise.resolve(); }
-    return changeTemplate(t.name, slots.concat([g, tplLabel(t)]), 'Using the ' + t.name + ' template.');
+    var dt = find(/^dimmable lights$/i, 'text'), restart = dk !== null && !!dt && String(dt.state || '') !== dk;
+    return changeTemplate(t.name, slots.concat([g, tplLabel(t), dt ? dk : null]),
+      'Using the ' + t.name + ' template.' + (restart ? ' The unit restarts to apply the dimming.' : ''));
   }
   // No template: names from RedVision, and All Lights takes the inside lights it can recognise.
   function noTemplate() {
@@ -451,24 +490,29 @@
       var n = lab[k] || '';
       if (/light|lamp/i.test(n) && !/master|external|outside|spot|flood|awning|strip|tunnel|step/i.test(n)) g.push(k);
     });
-    return changeTemplate('None', ['', '', '', '', keyList(g), 'None'], 'Using the names from RedVision.');
+    var cur = layout(), parts = [];
+    Object.keys(cur).forEach(function (k) { if (cur[k].p || cur[k].d) parts.push(layPart(k, '', '', '', false, cur[k].p || '', cur[k].d)); });
+    var slots = packLayout(parts) || ['', '', '', ''];
+    return changeTemplate('None', slots.concat([keyList(g), 'None', null]), 'Using the names from RedVision.');
   }
   function exportTemplate() {
     var lay = layout(), lab = labels(), have = vanKeys(), outs = {}, names = {};
     Object.keys(have).sort().forEach(function (k) {
-      var l = lay[k], o = {};
+      var l = lay[k] || {}, o = {}, opt = l.o || optionalNow[k];
       if (lab[k]) names[k] = lab[k];
-      if (!l) return;
       if (l.n) o.name = l.n;
       if (l.i) o.icon = l.i;
-      if (l.s === false || l.o && l.s !== true) o.hidden = true; else if (l.s === true) o.hidden = false;
-      if (l.o) o.option = true;
+      // An option starts hidden on other vans, whether or not this van shows it.
+      if (opt || l.s === false) o.hidden = true; else if (l.s === true) o.hidden = false;
+      if (opt) o.option = true;
+      if (l.p) o.order = l.p;
+      if (l.d) o.dim = true;
       if (Object.keys(o).length) outs[k] = o;
     });
     var title = (find(/^page title$/i, 'text') || {}).state || 'My caravan';
     var t = { format: 1, id: String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-caravan',
       name: title, brand: 'Brand of the van', status: 'community', version: 1, about: 'Brand, model and year of the van this came from.',
-      match: Object.keys(have).filter(function (k) { return !(lay[k] && lay[k].o); }).sort(),
+      match: Object.keys(have).filter(function (k) { return !(lay[k] && lay[k].o) && !optionalNow[k]; }).sort(),
       outputs: outs, groups: { 'All Lights': groupKeys() }, redvision: names };
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(t, null, 2) + '\n'], { type: 'application/json' }));
@@ -1172,8 +1216,8 @@
       h += '<div class="lrow">' + ic(x.icon, 20) + '<span>' + esc(x.name) + '</span>' +
         (l ? '<b>' + l.a.toFixed(1) + ' A</b><em>' + l.n + (l.n > 1 ? ' times' : ' time') + '</em>' : '<em class="w">Not learned yet</em>') + '</div>';
     });
-    return h + '</section><p class="mut hnote">Mixed is an estimate of power not tied to a switch, like always-on gear, fans, or anything not on a switched output. It never drops below the baseline, the load no switch accounts for. ' +
-      'Stay connected learns faster.</p></main>';
+    return h + '</section><p class="mut hnote">Mixed is everything not on a switch, like fans and always-on gear. ' +
+      'It learns faster with the display set to Stay connected.</p></main>';
   }
   // Settings, Your van: turn the air conditioner control on or off. Zone RV vans with an S3R only.
   function acCard() {
@@ -1605,24 +1649,28 @@
     var sw = allSwitches(), map = chanMap(), lab = labels(), lay = layout();
     if (!cust && Object.keys(map).length) {
       cust = {};
-      sw.forEach(function (x) { if (x.key) cust[x.key] = { n: x.name, i: x.icon, s: x.shown, auto: x.auto, ai: guess(x.auto), cfg: x.cfg, fixed: x.fixed, optional: x.optional, d: x.dim }; });
+      var gk = groupKeys();
+      sw.forEach(function (x) { if (x.key) cust[x.key] = { n: x.name, i: x.icon, s: x.shown, auto: x.auto, ai: guess(x.auto), cfg: x.cfg, fixed: x.fixed,
+        uo: !!optionalNow[x.key], o: !!(lay[x.key] && lay[x.key].o), d: x.dim, g: gk.indexOf(x.key) >= 0 }; });
       for (var k in ents) {
         var e = ents[k];
         if (e.domain === 'sensor' && map[e.name] && e.uom === '%') {
           var lk = look(e.name, map, lab, lay);
-          cust[lk.key] = { n: lk.name, i: '', s: lk.shown, auto: lk.auto, ai: '', cfg: e.name, tank: true };
+          cust[lk.key] = { n: lk.name, i: '', s: lk.shown, auto: lk.auto, ai: '', cfg: e.name, tank: true, uo: !!optionalNow[lk.key], o: !!(lay[lk.key] && lay[lk.key].o) };
         }
       }
       custTanks = tankList().map(function (t) { return t.key; }).filter(function (k) { return cust[k]; });
       Object.keys(cust).forEach(function (k) { if (cust[k].tank && custTanks.indexOf(k) < 0) custTanks.push(k); });   // hidden tanks go last
       custMoved = false;
-      custBase = custParts().join('|');
+      custBase = custSig();
     }
     var h = '<header>' + back('settings/van') + '<div class="hd"><h1>Switches</h1></div>' +
       '<button class="b sm acc" data-act="custsave">Save</button></header><main>' + tplSection() +
       '<h2>Your switches</h2><p class="mut">Names default to what is set in RedVision, and you can rename them, change their icons, or hide unused ones here.</p>' +
+      (find(/^all lights group$/i, 'text') ? '<p class="mut">' + ic('group', 14) + ' puts a light in All Lights, which switches them together.</p>' : '') +
       (find(/^dimmable lights$/i, 'text') ? '<p class="mut">For dimmable lights, toggle the dim setting ' + ic('dim', 14) + ' on - tapping the icon on the home page will switch the light on/off, while tapping the tile opens the brightness slider. Leave this setting off for non-dimmable lights.</p>' : '');
     var keys = cust ? Object.keys(cust).filter(function (k) { return !cust[k].tank; }).concat(custTanks) : [];
+    var hasGroup = !!find(/^all lights group$/i, 'text');
     if (!keys.length) h += '<p class="mut">Waiting for the switch list from the unit...</p><div>';
     keys.forEach(function (k, ki) {
       var c = cust[k], ti = custTanks.indexOf(k);
@@ -1633,12 +1681,16 @@
           '<button class="bub pk" data-act="pick" data-n="' + esc(k) + '" aria-label="Choose icon">' + ic(c.i, 20) + '</button>') +
         '<input data-key="' + esc(k) + '" maxlength="24" value="' + esc(c.n) + '" placeholder="' + esc(c.auto) + '">' +
         (slotTag(c.cfg) ? '<span class="fx" title="' + esc(c.cfg) + '">' + esc(slotTag(c.cfg)) + '</span>' : '') +
-        (c.optional && !c.fixed ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' : '') +
+        (c.fixed ? '' : c.uo ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' :
+          '<button class="fx tg' + (c.o ? ' sel' : '') + '" data-act="opttog" data-n="' + esc(k) + '" aria-pressed="' + !!c.o + '" title="' +
+          (c.o ? 'Marked as an option only some vans have: a template starts it hidden. Tap to clear' : 'Tap if only some vans of this model have it') + '">Option</button>') +
         (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
         (c.tank ? '<span class="mv"><button data-act="tmove" data-n="' + esc(k) + '" data-d="-1" aria-label="Move up"' + (ti === 0 ? ' disabled' : '') + '>' + ic('up', 18) + '</button>' +
           '<button data-act="tmove" data-n="' + esc(k) + '" data-d="1" aria-label="Move down"' + (ti === custTanks.length - 1 ? ' disabled' : '') + '>' + ic('down', 18) + '</button></span>' : '') +
         (!c.tank && canDim(c.cfg) ? '<button class="orb sm' + (c.d ? ' sel' : '') + '" data-act="dimtog" data-n="' + esc(k) + '" aria-pressed="' + !!c.d + '" title="' +
           (c.d ? 'Dimmable: its tile opens a brightness slider. Tap to turn off' : 'Tap if this light dims') + '" aria-label="Dimmable">' + ic('dim', 18) + '</button>' : '') +
+        (!c.tank && hasGroup ? '<button class="orb sm' + (c.g ? ' sel' : '') + '" data-act="grptog" data-n="' + esc(k) + '" aria-pressed="' + !!c.g + '" title="' +
+          (c.g ? 'In All Lights. Tap to leave it out' : 'Tap to add it to All Lights') + '" aria-label="In All Lights">' + ic('group', 18) + '</button>' : '') +
         '<button class="orb sm" data-act="vis" data-n="' + esc(k) + '" aria-label="' + (c.s ? 'Hide' : 'Show') + '">' + ic(c.s ? 'eye' : 'eyeoff', 18) + '</button></div>';
     });
     h += '</div><div class="row"><button class="b" data-act="custreset">Reset all</button>' +
@@ -1658,31 +1710,44 @@
   }
   // Unsaved changes on Customise switches, which a template file would leave out.
   function unsavedNote() { return custDirty() ? 'Your unsaved changes to the switches below will be lost.\n\n' : ''; }
-  function custDirty() { return !!cust && custParts().join('|') !== custBase; }
+  function custDirty() { return !!cust && custSig() !== custBase; }
+  function custSig() { return custParts().join('|') + '#' + grpList(); }
+  // The lights All Lights switches, as chosen here: "48.16 48.17 ...".
+  // Group keys for outputs not on this page (a module that hadn't reported) stay in.
+  function grpKeysCust() {
+    var c = cust || {}, ks = groupKeys().filter(function (k) { return !c[k]; });
+    Object.keys(c).forEach(function (k) { if (c[k].g && !c[k].tank) ks.push(k); });
+    return ks.sort();
+  }
+  function grpList() { return keyList(grpKeysCust()); }
   // Outputs can be marked dimmable, once the firmware keeps the list of dimmable lights. The
   // TVMS1280's outputs are relays, which don't dim.
   function canDim(cfg) { return /^module \d+ output \d+$/i.test(cfg || '') && slotType(cfg) !== 'Prime' && !!find(/^dimmable lights$/i, 'text'); }
   function dimKeys() { return keyList(Object.keys(cust || {}).filter(function (k) { return cust[k].d && !cust[k].tank; }).sort()); }
   function saveCust() {
     var t = find(/^dimmable lights$/i, 'text'), dk = dimKeys(), restart = !!t && String(t.state || '') !== dk;
-    writeCust(custParts(), restart ? function () { return setText(/^dimmable lights$/i, dk); } : null);
+    var gl = grpList(), grp = !!find(/^all lights group$/i, 'text') && groupKeys().sort().join(' ') !== gl;
+    if (gl.split(' ').filter(Boolean).length < grpKeysCust().length) { say('All Lights has too many lights to save. Take some out.'); return; }
+    writeCust(custParts(), restart || grp ? function () {
+      return (grp ? setText(/^all lights group$/i, gl) : Promise.resolve()).then(function () { return restart && setText(/^dimmable lights$/i, dk); });
+    } : null, restart);
   }
   function custParts() {
     var parts = [], lay = layout();
     Object.keys(cust).forEach(function (k) {
       var c = cust[k], n = String(c.n || '').replace(/[~|]/g, '').trim();
       var nm = n && n !== c.auto ? n : '', icn = c.tank || c.i === c.ai ? '' : c.i;
-      var opt = !!(lay[k] && lay[k].o);      // marked as an option by a template
-      var dflt = !(c.fixed || c.optional);   // always-on circuits and van options start hidden
+      var opt = !!c.o;                       // marked as an option here or by a template
+      var dflt = !(c.fixed || c.uo || c.o);  // always-on circuits and van options start hidden
       var pos = !c.tank || custMoved === 'clear' ? '' : custMoved ? custTanks.indexOf(k) + 1 : lay[k] && lay[k].p || '';
       var dm = !c.tank && !!c.d;
       if (nm || icn || c.s !== dflt || opt || pos || dm) parts.push(k + '~' + nm + '~' + icn + '~' + (c.s === dflt ? '' : c.s ? 1 : 0) + '~' + (opt ? 'o' : '') + (pos || dm ? '~' + (pos || '') : '') + (dm ? '~d' : ''));
     });
     return parts;
   }
-  function writeCust(parts, then) {
+  function writeCust(parts, then, restart) {
     writeLayout(parts).then(function () { return then && then(); }).then(function () {
-      cust = null; setUndo(null); say(then ? 'Saved. The unit restarts to apply the dimming change.' : 'Saved.');
+      cust = null; setUndo(null); say(restart ? 'Saved. The unit restarts to apply the dimming change.' : 'Saved.');
       location.hash = 'settings/van'; view = viewFromHash(); },
       function (e) {
         say(e && e.message === 'full' ? 'Too many changes to save. Reset a few names and try again.' :
@@ -2077,6 +2142,8 @@
     else if (a === 'icon') { if (cust && pickFor) cust[pickFor].i = n; pickFor = null; }
     else if (a === 'vis') { if (cust && cust[n]) cust[n].s = !cust[n].s; }
     else if (a === 'dimtog') { if (cust && cust[n]) cust[n].d = !cust[n].d; }
+    else if (a === 'grptog') { if (cust && cust[n]) cust[n].g = !cust[n].g; }
+    else if (a === 'opttog') { if (cust && cust[n]) cust[n].o = !cust[n].o; }
     else if (a === 'hpick') { var hc = b.getAttribute('data-c'), hi2 = +b.getAttribute('data-i'); hsel[hc] = hsel[hc] === hi2 ? undefined : hi2; render(); }
     else if (a === 'tmove') {
       var ti = custTanks.indexOf(n), tj = ti + (+b.getAttribute('data-d'));
@@ -2094,7 +2161,7 @@
     else if (a === 'tplbrand') tplOpenB[n] = !tplOpenB[n];
     else if (a === 'tplall') { if (n === 'cust') custTplAll = true; else wizTplAll = true; }
     else if (a === 'tplsave') { if (custDirty()) say('Save your changes first, then save as a file.'); else exportTemplate(); }
-    else if (a === 'custreset') { if (cust) Object.keys(cust).forEach(function (k) { var c = cust[k]; c.n = c.auto; c.i = c.ai || c.i; c.s = !(c.fixed || c.optional); });
+    else if (a === 'custreset') { if (cust) Object.keys(cust).forEach(function (k) { var c = cust[k]; c.n = c.auto; c.i = c.ai || c.i; c.s = !(c.fixed || c.uo || c.o); });
       if (cust) { custTanks.sort(function (x, y) { var p = cust[x], q = cust[y];
         return tankCmp({ name: p.auto, grey: /grey|gray|black/i.test(p.auto + ' ' + p.cfg), cfg: p.cfg }, { name: q.auto, grey: /grey|gray|black/i.test(q.auto + ' ' + q.cfg), cfg: q.cfg }); }); custMoved = 'clear'; }
       say('Reset. Tap Save to keep it.'); }
@@ -2258,6 +2325,7 @@
     '.flow{display:block;height:3px;border-radius:2px;background:var(--edge);margin-top:8px;overflow:hidden}.flow i{display:block;height:100%;width:40%;border-radius:2px;background:var(--acc);animation:flow 1.8s linear infinite}' +
     '@keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(250%)}}@media(prefers-reduced-motion:reduce){.flow i{animation:none;width:100%}}' +
     '.fx{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--field);border:1px solid var(--edge);color:var(--mut);flex:none}' +
+    '.fx.tg{font:inherit;font-size:11px;cursor:pointer;opacity:.6}.fx.tg.sel{opacity:1;background:var(--acc);border-color:transparent;color:#fff}' +
     '.nav{margin-top:16px}.b:disabled{opacity:.45}' +
     '.foot{text-align:center;color:var(--mut);font-size:12px;margin-top:26px}' +
     // Tablets and computers. Short screens (a phone on its side) keep the phone layout.
