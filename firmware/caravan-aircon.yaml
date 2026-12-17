@@ -1,0 +1,47 @@
+# Air conditioner control for Zone RV vans: the Webasto Cool Top Trail on the ceiling, sent by
+# the AtomS3R's infrared LED (GPIO47). Only the S3R has the LED.
+#
+# The aircon can't report back. The entity shows what was last sent, and the handheld remote or
+# the ceiling button can change the aircon without the unit knowing. The next change sent from
+# here replaces their settings with the entity's. Nothing is sent at start-up.
+#
+# Every change, Off included, needs the sign-in that switches the lights, and is refused unless
+# "Air Conditioner Control" is turned on in Settings, Your van, the van template in use is Zone RV,
+# the unit is connected to the display, and mains power is connected or the inverter (Zone RV
+# output 50.21, Module 3 Output 10) is on.
+
+remote_transmitter:
+  id: ir_tx
+  pin: GPIO47
+  carrier_duty_percent: 50%
+  non_blocking: true   # a frame takes about 250 ms: don't hold up the RV-C bus for it
+
+climate:
+  - platform: webasto_ac
+    id: aircon
+    name: "Air Conditioner"
+    transmitter_id: ir_tx
+    mains_connected_id: ac_active
+    inverter_id: module3_output10
+    link_status_id: link_status
+    time_id: tailscale_time
+    status_id: aircon_status
+    van_template_id: van_template
+    enabled_id: aircon_enabled
+
+switch:
+  - platform: template
+    id: aircon_enabled
+    name: "Air Conditioner Control"
+    icon: mdi:air-conditioner
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+
+text_sensor:
+  - platform: template
+    id: aircon_status
+    name: "Aircon Last Sent"
+    icon: mdi:remote
+    entity_category: diagnostic
+    update_interval: never

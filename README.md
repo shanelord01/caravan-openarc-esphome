@@ -29,6 +29,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Dimming:** mark the lights that dim in Settings, **Switches**. Their icon switches them on and off, and the rest of the tile opens a brightness slider. Home Assistant gets a brightness for each one.
 - **RedVision settings:** battery type and size, charge and current limits, alarms, Touring or Storage mode and night mode, under Settings, **Advanced settings**. The page warns before a change that makes the battery recalibrate or turns outputs off.
 - **Storage profile:** for a parked van, lowers the AC current limit and turns off every output you haven't ticked to stay on. Turning it off puts them back.
+- **Air conditioner (Zone RV, AtomS3R):** the Webasto aircon in Zone RV vans, from the page, the unit's screen and Home Assistant. The AtomS3R sends to it by infrared, which reaches only with the unit right under the aircon. It's off until turned on in Settings, **Your van**. See [air conditioner](docs/aircon.md).
 - **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.
 - **Looks:** spring, summer, autumn and winter colours, in light or dark mode.
 - **Access:** an admin password for settings, with backup codes, an optional access password for family and friends, and kiosk mode for a tablet in the van.

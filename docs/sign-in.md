@@ -5,7 +5,7 @@ The page has three kinds of access. You set them up in Settings, **Sign-in and a
 | Who | What they can do |
 |---|---|
 | Admin | Everything: Wi-Fi, connection, pairing, switches, remote access, updates, passwords and kiosks |
-| Family and friends | See the page, switch things, dim lights, and change the colours and light or dark |
+| Family and friends | See the page, switch things, dim lights, use the air conditioner, and change the colours and light or dark |
 | Kiosk | A tablet that stays on in the van as a control panel: the same as family and friends, and always signed in |
 
 <p align="center"><img src="images/signin.png" width="260" alt="The sign-in page"></p>

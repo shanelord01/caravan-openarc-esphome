@@ -32,11 +32,13 @@ binary_sensor:
   - platform: tailscale
     connected:
       name: "VPN Connected"
+      id: vpn_connected
 
 text_sensor:
   - platform: tailscale
     ip_address:
       name: "VPN IP"
+      id: vpn_ip
     setup_status:
       name: "VPN Setup Hint"
     auth_key_status:

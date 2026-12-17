@@ -1,0 +1,700 @@
+# The AtomS3R's screen (0.85 inch, 128x128). Only the AtomS3R build includes this file.
+#
+# The screen shows battery, charging, tanks, connections and the page's address with a QR code.
+# A new unit with no saved network shows a QR code that joins its setup hotspot, on every page,
+# until it joins Wi-Fi. A unit away from its saved networks shows that QR on the address page.
+# The button under the screen (pressing the screen presses it):
+#   tap              next page (if the screen is dark, the first tap only wakes it)
+#   hold 1 to 3 s    back to the battery page; on the aircon page, turns the aircon on or off
+#   hold past 4 s    a countdown warns that the passwords are about to be cleared
+#   hold 10 to 60 s  clears the passwords, as on every board (caravan-common.yaml)
+# The aircon page shows while the aircon is set to Show on the page (Settings, Your van) and the
+# van template is Zone RV (caravan-aircon.yaml).
+# Brightness, screen timeout, night mode, rotation and which pages show are set on the page,
+# Settings, Screen. The page shows that section only when the unit has these settings.
+#
+# Two screen chips are fitted: ST7735 on units made from 14 May 2026, GC9107 before. Both
+# drivers are built in. At boot the unit reads the screen's ID (screen_detect.h) and starts only
+# the matching driver. Settings, Screen, Screen chip can force one if the ID read ever fails.
+
+esphome:
+  includes:
+    - screen_detect.h
+  on_boot:
+    # Before the SPI bus (1000) takes the pins: read the screen's ID.
+    - priority: 1100
+      then:
+        - lambda: caravan_screen::detect();
+    # After the settings are restored (800), before the displays start (600): start only one.
+    - priority: 700
+      then:
+        - lambda: |-
+            const auto &r = caravan_screen::result();
+            auto want = id(scr_chip).current_option();
+            int chip = want == "ST7735" ? caravan_screen::CHIP_ST7735
+                     : want == "GC9107" ? caravan_screen::CHIP_GC9107 : r.chip;
+            if (chip == caravan_screen::CHIP_UNKNOWN) chip = caravan_screen::CHIP_ST7735;   // as M5GFX does
+            id(scr_active_chip) = chip;
+            if (chip == caravan_screen::CHIP_GC9107) { id(screen_st7735).disable_loop(); id(scr_disp) = id(screen_gc9107); }
+            else { id(screen_gc9107).disable_loop(); id(scr_disp) = id(screen_st7735); }
+            char b[64];
+            snprintf(b, sizeof(b), "%s (ID %06X%s)", r.chip == caravan_screen::CHIP_ST7735 ? "ST7735"
+                     : r.chip == caravan_screen::CHIP_GC9107 ? "GC9107" : "Not recognised",
+                     (unsigned) (r.id & 0xFFFFFF), r.slow ? ", slow" : "");
+            id(scr_chip_found).publish_state(b);
+            ESP_LOGI("screen", "Screen ID %08X: found %s, using %s", (unsigned) r.id, b,
+                     chip == caravan_screen::CHIP_GC9107 ? "GC9107" : "ST7735");
+    - priority: -100
+      then:
+        - lambda: id(scr_boot_done) = true;
+        - script.execute: apply_timezone
+
+spi:
+  id: screen_spi
+  clk_pin: GPIO15
+  mosi_pin: GPIO21
+
+# The backlight driver (LP5562) and, later, the motion sensor share this bus.
+i2c:
+  id: sys_i2c
+  # Both are strapping pins. M5Stack wires the bus to them with pull-ups, so they are safe here.
+  scl: {number: GPIO0, ignore_strapping_warning: true}
+  sda: {number: GPIO45, ignore_strapping_warning: true}
+  frequency: 400kHz
+
+lp5562:
+  id: backlight_chip
+  i2c_id: sys_i2c
+
+output:
+  - platform: lp5562
+    id: backlight_out
+    channel: white
+
+light:
+  - platform: monochromatic
+    id: backlight
+    output: backlight_out
+    internal: true
+    restore_mode: ALWAYS_OFF
+    default_transition_length: 250ms
+
+# One QR code for the page address and the setup hotspot: each takes about 4 KB of internal RAM.
+qr_code:
+  - id: page_qr
+    value: "http://${name}.local/"
+
+font:
+  - id: f_small
+    file: "gfonts://Roboto"
+    size: 11
+    glyphs: " !\"#%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]_abcdefghijklmnopqrstuvwxyz°·"
+  - id: f_mid
+    file: "gfonts://Roboto"
+    size: 13
+    glyphs: " !\"#%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]_abcdefghijklmnopqrstuvwxyz°·"
+  - id: f_head
+    file: "gfonts://Roboto@700"
+    size: 11
+    glyphs: " -ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  - id: f_big
+    file: "gfonts://Roboto@700"
+    size: 38
+    glyphs: " -.%0123456789"
+  - id: f_count
+    file: "gfonts://Roboto@700"
+    size: 26
+    glyphs: "0123456789"
+
+globals:
+  - {id: scr_page, type: int, initial_value: "0"}              # 0 battery, 1 charging, 2 tanks, 3 connections, 4 address, 5 aircon (shown after tanks)
+  - {id: scr_activity_ms, type: uint32_t, initial_value: "0"}  # last button press or release
+  - {id: scr_down_ms, type: uint32_t, initial_value: "0"}      # when the button went down (0 = up)
+  - {id: scr_was_dark, type: bool, initial_value: "false"}     # the screen was dark when the button went down
+  - {id: scr_level, type: float, initial_value: "-1"}          # backlight level last set (0 = off)
+  - {id: scr_dark_since, type: uint32_t, initial_value: "0"}   # solar near zero since (0 = not dark)
+  - {id: scr_qr_url, type: std::string, initial_value: '""'}
+  - {id: scr_disp, type: "display::Display *", initial_value: "nullptr"}   # the driver in use
+  - {id: scr_active_chip, type: int, initial_value: "0"}
+  - {id: scr_boot_done, type: bool, initial_value: "false"}
+
+binary_sensor:
+  - id: !extend unit_button
+    on_press:
+      - lambda: |-
+          id(scr_down_ms) = millis();
+          if (id(scr_down_ms) == 0) id(scr_down_ms) = 1;
+          id(scr_was_dark) = id(scr_level) <= 0.0f;
+          id(scr_activity_ms) = millis();
+      - script.execute: screen_backlight
+      - lambda: if (id(scr_disp)) id(scr_disp)->update();
+    on_release:
+      - lambda: |-
+          uint32_t held = millis() - id(scr_down_ms);
+          id(scr_down_ms) = 0;
+          id(scr_activity_ms) = millis();
+          if (held < 700) {
+            if (id(scr_was_dark)) return;   // the first tap only wakes the screen
+            // Next page that is switched on. Battery is always on.
+            bool on[6] = {true, id(scr_show_charging).state, id(scr_show_tanks).state,
+                          id(scr_show_connections).state, id(scr_show_address).state,
+                          id(aircon_enabled).state && id(van_template).state.rfind("Zone RV", 0) == 0};
+            // The order the pages come in: the aircon (5) after the tanks.
+            static const int ORDER[6] = {0, 1, 2, 5, 3, 4};
+            int k = 0;
+            while (k < 6 && ORDER[k] != id(scr_page)) k++;
+            for (int i = 0; i < 6; i++) {
+              k = (k + 1) % 6;
+              if (on[ORDER[k]]) break;
+            }
+            id(scr_page) = ORDER[k % 6];
+          } else if (held >= 1000 && held <= 3000) {
+            // On the aircon page: turn it off, or on in the mode it last ran in. Like the page's
+            // power button, only with a live link to the display and mains or the inverter on.
+            // Not while the setup QR covers every page: the aircon page isn't showing then.
+            auto *wc = wifi::global_wifi_component;
+            bool setup_qr = !wc->has_sta() && wc->is_ap_active() && !wc->is_connected();
+            bool ac_page = id(scr_page) == 5 && !setup_qr && id(aircon_enabled).state &&
+                           id(van_template).state.rfind("Zone RV", 0) == 0;
+            if (!ac_page) id(scr_page) = 0;
+            else if (!id(scr_was_dark) && id(link_status).state == "Streaming" &&
+                     ((id(ac_active).has_state() && id(ac_active).state) || id(module3_output10).state))
+              id(aircon).toggle();
+          }
+      - script.execute: screen_backlight
+      - lambda: if (id(scr_disp)) id(scr_disp)->update();
+
+number:
+  - platform: template
+    name: "Screen Brightness"
+    id: scr_brightness
+    icon: "mdi:brightness-6"
+    unit_of_measurement: "%"
+    min_value: 10
+    max_value: 100
+    step: 10
+    mode: slider
+    optimistic: true
+    restore_value: true
+    initial_value: 70
+    entity_category: config
+    on_value:
+      - script.execute: screen_backlight
+  - platform: template
+    name: "Screen Night Starts"
+    id: scr_night_start
+    icon: "mdi:weather-night"
+    unit_of_measurement: h
+    min_value: 0
+    max_value: 23
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 21
+    entity_category: config
+  - platform: template
+    name: "Screen Night Ends"
+    id: scr_night_end
+    icon: "mdi:weather-sunset-up"
+    unit_of_measurement: h
+    min_value: 0
+    max_value: 23
+    step: 1
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 7
+    entity_category: config
+
+select:
+  - platform: template
+    name: "Screen Off After"
+    id: scr_timeout
+    icon: "mdi:timer-outline"
+    optimistic: true
+    restore_value: true
+    options: ["Never", "30 s", "1 min", "2 min", "5 min", "10 min"]
+    initial_option: "2 min"
+    entity_category: config
+  - platform: template
+    name: "Screen Night Mode"
+    id: scr_night_mode
+    icon: "mdi:weather-night"
+    optimistic: true
+    restore_value: true
+    options: ["Off", "Dim", "Screen off"]
+    initial_option: "Screen off"
+    entity_category: config
+  - platform: template
+    name: "Screen Night Is"
+    id: scr_night_is
+    icon: "mdi:theme-light-dark"
+    optimistic: true
+    restore_value: true
+    options: ["When dark", "Set hours"]
+    initial_option: "When dark"
+    entity_category: config
+  - platform: template
+    name: "Screen Chip"
+    id: scr_chip
+    icon: "mdi:chip"
+    optimistic: true
+    restore_value: true
+    options: ["Auto", "ST7735", "GC9107"]
+    initial_option: "Auto"
+    entity_category: config
+    on_value:
+      # A change takes a restart, as only one driver starts at boot.
+      - if:
+          condition:
+            lambda: |-
+              if (!id(scr_boot_done)) return false;
+              int want = x == "ST7735" ? caravan_screen::CHIP_ST7735 : x == "GC9107" ? caravan_screen::CHIP_GC9107
+                       : (caravan_screen::result().chip ? caravan_screen::result().chip : caravan_screen::CHIP_ST7735);
+              return want != id(scr_active_chip);
+          then:
+            - delay: 1s
+            - lambda: App.safe_reboot();
+  - platform: template
+    name: "Screen Home Page After"
+    id: scr_home_after
+    icon: "mdi:home-clock"
+    optimistic: true
+    restore_value: true
+    options: ["Off", "30 s", "1 min", "5 min"]
+    initial_option: "1 min"
+    entity_category: config
+  - platform: template
+    name: "Screen Rotation"
+    id: scr_rotation
+    icon: "mdi:screen-rotation"
+    optimistic: true
+    restore_value: true
+    options: ["0°", "90°", "180°", "270°"]
+    initial_option: "180°"   # upright with the USB cable out of the bottom
+    entity_category: config
+    on_value:
+      - lambda: |-
+          static const display::DisplayRotation rot[4] = {
+              display::DISPLAY_ROTATION_0_DEGREES, display::DISPLAY_ROTATION_90_DEGREES,
+              display::DISPLAY_ROTATION_180_DEGREES, display::DISPLAY_ROTATION_270_DEGREES};
+          // At boot the driver isn't chosen yet, so both get it. After that, only the one in use:
+          // the other never started and has no SPI device to send to.
+          if (id(scr_boot_done) && id(scr_disp)) id(scr_disp)->set_rotation(rot[i < 4 ? i : 0]);
+          else { id(screen_st7735).set_rotation(rot[i < 4 ? i : 0]); id(screen_gc9107).set_rotation(rot[i < 4 ? i : 0]); }
+      - lambda: if (id(scr_disp)) id(scr_disp)->update();
+
+switch:
+  - {platform: template, name: "Screen Charging Page", id: scr_show_charging, icon: "mdi:solar-power", optimistic: true, restore_mode: RESTORE_DEFAULT_ON, entity_category: config}
+  - {platform: template, name: "Screen Tanks Page", id: scr_show_tanks, icon: "mdi:water", optimistic: true, restore_mode: RESTORE_DEFAULT_ON, entity_category: config}
+  - {platform: template, name: "Screen Connections Page", id: scr_show_connections, icon: "mdi:lan-connect", optimistic: true, restore_mode: RESTORE_DEFAULT_ON, entity_category: config}
+  - {platform: template, name: "Screen Address Page", id: scr_show_address, icon: "mdi:qrcode", optimistic: true, restore_mode: RESTORE_DEFAULT_ON, entity_category: config}
+
+button:
+  - platform: template
+    name: "Screen Show Address"
+    icon: "mdi:qrcode"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          id(scr_page) = 4;
+          id(scr_activity_ms) = millis();
+      - script.execute: screen_backlight
+      - lambda: if (id(scr_disp)) id(scr_disp)->update();
+
+text:
+  # The unit's timezone, for "Set hours" night mode. The page sets it from the browser's timezone
+  # (the first time on its own, later only when asked). Format, offsets in seconds, positive west
+  # of UTC as in POSIX: "Australia/Sydney|-36000|-39600|10.1.0.7200|4.1.0.10800" (DST starts the
+  # first Sunday of October at 02:00 standard time, ends the first Sunday of April at 03:00
+  # daylight time). With no DST: "Australia/Brisbane|-36000". Empty: UTC.
+  - platform: template
+    name: "Timezone"
+    id: unit_timezone
+    icon: "mdi:map-clock"
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    max_length: 100
+    entity_category: config
+    on_value:
+      - script.execute: apply_timezone
+
+script:
+  # Applies "Timezone" to the clock. A value that doesn't parse leaves the clock on UTC.
+  - id: apply_timezone
+    then:
+      - lambda: |-
+          time::ParsedTimezone tz{};
+          const std::string v = id(unit_timezone).state;
+          size_t bar = v.find('|');
+          if (bar != std::string::npos) {
+            int std_off = 0, dst_off = 0, sm = 0, sw = 0, sd = 0, st = 0, em = 0, ew = 0, ed = 0, et = 0;
+            int n = sscanf(v.c_str() + bar + 1, "%d|%d|%d.%d.%d.%d|%d.%d.%d.%d",
+                           &std_off, &dst_off, &sm, &sw, &sd, &st, &em, &ew, &ed, &et);
+            bool rules_ok = n == 10 && sm >= 1 && sm <= 12 && em >= 1 && em <= 12 && sw >= 1 && sw <= 5 &&
+                            ew >= 1 && ew <= 5 && sd >= 0 && sd <= 6 && ed >= 0 && ed <= 6 &&
+                            dst_off >= -14 * 3600 && dst_off <= 12 * 3600 &&
+                            st >= -48 * 3600 && st <= 48 * 3600 && et >= -48 * 3600 && et <= 48 * 3600;
+            if (n >= 1 && std_off >= -14 * 3600 && std_off <= 12 * 3600) {
+              tz.std_offset_seconds = std_off;
+              tz.dst_offset_seconds = std_off;
+              if (rules_ok) {
+                tz.dst_offset_seconds = dst_off;
+                tz.dst_start = {st, 0, time::DSTRuleType::MONTH_WEEK_DAY, (uint8_t) sm, (uint8_t) sw, (uint8_t) sd};
+                tz.dst_end = {et, 0, time::DSTRuleType::MONTH_WEEK_DAY, (uint8_t) em, (uint8_t) ew, (uint8_t) ed};
+              }
+            }
+          }
+          time::set_global_tz(tz);
+          ESP_LOGI("screen", "Timezone: %s", v.empty() ? "UTC (not set)" : v.c_str());
+  # Sets the backlight from the settings, night mode and the last button press.
+  - id: screen_backlight
+    mode: queued
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          auto ms_of = [](StringRef o) -> uint32_t {
+            if (o == "30 s") return 30000;
+            if (o == "1 min") return 60000;
+            if (o == "2 min") return 120000;
+            if (o == "5 min") return 300000;
+            if (o == "10 min") return 600000;
+            return 0;   // Never / Off
+          };
+          uint32_t timeout = ms_of(id(scr_timeout).current_option());
+          // Night: from the solar panel ("When dark") or the clock ("Set hours"). With no clock
+          // yet, set hours fall back to the solar panel.
+          bool night = false;
+          if (id(scr_night_mode).current_option() != "Off") {
+            bool by_clock = false;
+            if (id(scr_night_is).current_option() == "Set hours") {
+              auto t = id(tailscale_time).now();
+              if (t.is_valid()) {
+                by_clock = true;
+                int s = (int) id(scr_night_start).state, e = (int) id(scr_night_end).state, h = t.hour;
+                night = s == e ? false : (s < e ? (h >= s && h < e) : (h >= s || h < e));
+              }
+            }
+            if (!by_clock) night = id(scr_dark_since) != 0 && now - id(scr_dark_since) > 15 * 60 * 1000UL;
+          }
+          // At night, a press wakes the screen for the normal timeout (30 s if that is Never).
+          uint32_t awake_for = timeout ? timeout : (night ? 30000 : 0);
+          bool pressed_lately = id(scr_down_ms) != 0 || now - id(scr_activity_ms) < awake_for;
+          float full = id(scr_brightness).state / 100.0f;
+          float level;
+          // A new unit with no saved network and its hotspot on: keep the screen lit for the QR code.
+          auto *wc = wifi::global_wifi_component;
+          bool setup = !wc->has_sta() && wc->is_ap_active() && !wc->is_connected();
+          if (id(scr_down_ms) != 0 || pressed_lately || setup) level = full;
+          else if (night) level = id(scr_night_mode).current_option() == "Dim" ? 0.1f : 0.0f;
+          else level = awake_for == 0 ? full : 0.0f;
+          // Compare with the light itself too: a level set before the light started is lost when
+          // it starts (restore_mode ALWAYS_OFF), so the remembered level alone isn't enough.
+          if (level == id(scr_level) && id(backlight).remote_values.is_on() == (level > 0)) return;
+          id(scr_level) = level;
+          auto call = level > 0 ? id(backlight).turn_on() : id(backlight).turn_off();
+          if (level > 0) call.set_brightness(level);
+          call.perform();
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          // "When dark": solar voltage near zero. Starts the 15 minute wait; ends at first light.
+          float sv = id(solar_voltage_s).state;
+          if (!std::isnan(sv)) {
+            if (sv < 2.0f) { if (id(scr_dark_since) == 0) id(scr_dark_since) = now ? now : 1; }
+            else if (sv > 5.0f) id(scr_dark_since) = 0;
+          }
+          // Back to the battery page after a while untouched.
+          auto o = id(scr_home_after).current_option();
+          uint32_t home = o == "30 s" ? 30000 : o == "1 min" ? 60000 : o == "5 min" ? 300000 : 0;
+          if (home && id(scr_page) != 0 && id(scr_down_ms) == 0 && now - id(scr_activity_ms) > home)
+            id(scr_page) = 0;
+      - script.execute: screen_backlight
+
+text_sensor:
+  - platform: template
+    name: "Screen Chip Found"
+    id: scr_chip_found
+    icon: "mdi:chip"
+    entity_category: diagnostic
+
+# Both drivers share the pins and the drawing code. Only the one that matches starts (on_boot).
+display:
+  - platform: mipi_spi
+    id: screen_gc9107
+    model: M5STACK-ATOMS3R-GC9107
+    spi_id: screen_spi
+    update_interval: 1s
+    cs_pin: {number: GPIO14, allow_other_uses: true}
+    dc_pin: {number: GPIO42, allow_other_uses: true}
+    reset_pin: {number: GPIO48, allow_other_uses: true}
+    lambda: !lambda &screen_draw |-
+      const Color BG(0, 0, 0), FG(242, 242, 242), DIM(138, 138, 138), LINE(51, 51, 51),
+          TRACK(34, 34, 34), GRN(61, 220, 132), AMB(255, 176, 32), RED(255, 80, 80), BLU(74, 168, 255);
+      it.fill(BG);
+      if (id(scr_level) <= 0.0f && id(scr_down_ms) == 0) return;   // dark: nothing to draw
+
+      auto fmt = [](float v, int dp, const char *unit) -> std::string {
+        if (std::isnan(v)) return std::string("--");
+        char b[24];
+        snprintf(b, sizeof(b), "%.*f%s", dp, v, unit);
+        return std::string(b);
+      };
+      auto bar = [&](int x, int y, int w, int h, float frac, Color c) {
+        it.filled_rectangle(x, y, w, h, TRACK);
+        if (!std::isnan(frac)) {
+          if (frac < 0) frac = 0;
+          if (frac > 1) frac = 1;
+          int fw = (int) (w * frac + 0.5f);
+          if (fw > 0) it.filled_rectangle(x, y, fw, h, c);
+        }
+      };
+      bool on[6] = {true, id(scr_show_charging).state, id(scr_show_tanks).state,
+                    id(scr_show_connections).state, id(scr_show_address).state,
+                    id(aircon_enabled).state && id(van_template).state.rfind("Zone RV", 0) == 0};
+      int page = id(scr_page);
+      if (page < 0 || page > 5 || !on[page]) page = id(scr_page) = 0;
+      auto header = [&](const char *title, bool dots) {
+        it.print(4, 2, id(f_head), DIM, TextAlign::TOP_LEFT, title);
+        if (dots) {
+          int n = 0, idx = 0;
+          static const int ORDER[6] = {0, 1, 2, 5, 3, 4};   // as the button steps through them
+          for (int i = 0; i < 6; i++) if (on[ORDER[i]]) { if (ORDER[i] == page) idx = n; n++; }
+          for (int i = 0; i < n; i++)
+            it.filled_circle(124 - (n - 1 - i) * 6, 7, 2, i == idx ? FG : Color(68, 68, 68));
+        }
+        it.horizontal_line(0, 15, 128, LINE);
+      };
+
+      // Held past 4 s: warn before the passwords are cleared (caravan-common.yaml, 10 to 60 s).
+      if (id(scr_down_ms) != 0 && millis() - id(scr_down_ms) > 4000) {
+        uint32_t held = millis() - id(scr_down_ms);
+        header("BUTTON HELD", false);
+        if (held < 10000) {
+          int left = (int) ((10000 - held + 999) / 1000);
+          float frac = held / 10000.0f;
+          for (int a = 0; a < 60; a++) {
+            float ang = (a / 60.0f) * 2 * 3.14159f - 3.14159f / 2;
+            int x = 64 + (int) (28 * cosf(ang)), y = 54 + (int) (28 * sinf(ang));
+            it.filled_circle(x, y, 3, a / 60.0f < frac ? RED : Color(51, 51, 51));
+          }
+          it.printf(64, 54, id(f_count), RED, TextAlign::CENTER, "%d", left);
+          it.print(64, 98, id(f_mid), FG, TextAlign::TOP_CENTER, "Keep holding to");
+          it.print(64, 112, id(f_mid), FG, TextAlign::TOP_CENTER, "clear passwords");
+        } else if (held <= 60000) {
+          it.print(64, 40, id(f_mid), RED, TextAlign::TOP_CENTER, "Let go now to");
+          it.print(64, 56, id(f_mid), RED, TextAlign::TOP_CENTER, "clear passwords");
+          it.print(64, 90, id(f_small), DIM, TextAlign::TOP_CENTER, "Held over a minute:");
+          it.print(64, 104, id(f_small), DIM, TextAlign::TOP_CENTER, "nothing happens");
+        } else {
+          it.print(64, 56, id(f_mid), FG, TextAlign::TOP_CENTER, "Held too long");
+          it.print(64, 74, id(f_small), DIM, TextAlign::TOP_CENTER, "let go, nothing changes");
+        }
+        return;
+      }
+
+      // A QR code that joins the setup hotspot, with its name under it. The captive portal then
+      // opens on the phone.
+      auto *wc = wifi::global_wifi_component;
+      auto hotspot_qr = [&]() {
+        auto ap = wc->get_ap();
+        std::string ssid(ap.get_ssid().c_str()), pw(ap.get_password().c_str());
+        auto esc = [](const std::string &v) {
+          std::string o;
+          for (char c : v) { if (c == '\\' || c == ';' || c == ',' || c == ':' || c == '"') o += '\\'; o += c; }
+          return o;
+        };
+        std::string q = pw.empty() ? "WIFI:T:nopass;S:" + esc(ssid) + ";;" : "WIFI:T:WPA;S:" + esc(ssid) + ";P:" + esc(pw) + ";;";
+        if (q != id(scr_qr_url)) { id(scr_qr_url) = q; id(page_qr).set_value(q); }
+        it.filled_rectangle(24, 18, 80, 80, FG);    // light border: phones need a quiet zone
+        it.qr_code(27, 21, id(page_qr), BG, 3);
+        it.print(64, 101, id(f_mid), FG, TextAlign::TOP_CENTER, ssid.c_str());
+        it.print(64, 115, id(f_small), DIM, TextAlign::TOP_CENTER, "Scan with your phone");
+      };
+      // A new unit with no saved network: the hotspot QR on every page until it joins Wi-Fi.
+      // A unit that has a network keeps its pages, and the hotspot QR moves to the address page.
+      if (!wc->has_sta() && wc->is_ap_active() && !wc->is_connected()) {
+        header("SET UP WI-FI", false);
+        hotspot_qr();
+        return;
+      }
+
+      if (page == 0) {
+        header("BATTERY", true);
+        float soc = id(bat_soc).state, cur = id(bat_current).state;
+        Color sc = std::isnan(soc) ? DIM : soc >= 50 ? GRN : soc >= 25 ? AMB : RED;
+        it.print(64, 20, id(f_big), sc, TextAlign::TOP_CENTER, fmt(soc, 0, "%").c_str());
+        bar(10, 64, 108, 8, std::isnan(soc) ? NAN : soc / 100.0f, sc);
+        it.print(10, 78, id(f_mid), FG, TextAlign::TOP_LEFT, fmt(id(battery_voltage).state, 2, " V").c_str());
+        std::string cs = std::isnan(cur) ? "--" : (cur > 0 ? "+" : "") + fmt(cur, 1, " A");
+        it.print(118, 78, id(f_mid), std::isnan(cur) ? DIM : cur >= 0 ? GRN : AMB, TextAlign::TOP_RIGHT, cs.c_str());
+        std::string stage = id(charging_stage_s).state;
+        it.print(10, 95, id(f_small), DIM, TextAlign::TOP_LEFT, stage.empty() ? "--" : stage.c_str());
+        it.print(118, 95, id(f_small), DIM, TextAlign::TOP_RIGHT, fmt(id(bat_temp).state, 1, " °C").c_str());
+        std::string link = id(link_status).state;
+        link = link.substr(0, link.find(':'));   // "Not paired: press Pair Now, ..." -> "Not paired"
+        if (link != "Streaming")
+          it.print(64, 113, id(f_small), DIM, TextAlign::TOP_CENTER, ("Display: " + (link.empty() ? std::string("--") : link)).c_str());
+        else
+          it.print(64, 113, id(f_small), DIM, TextAlign::TOP_CENTER, ("Load " + fmt(id(load_current_s).state, 1, " A")).c_str());
+      } else if (page == 1) {
+        header("CHARGING", true);
+        struct Row { const char *name; bool active; std::string a, b; Color c; };
+        Row rows[3] = {
+            {"Solar", id(solar_active).state, fmt(id(solar_power_s).state, 0, " W"), fmt(id(solar_current_s).state, 1, " A"), AMB},
+            {"Car", id(dc_active).state, fmt(id(car_input_voltage).state, 1, " V"), fmt(id(car_input_current).state, 1, " A"), GRN},
+            {"Mains", id(ac_active).state, fmt(id(mains_input_voltage).state, 0, " V"), fmt(id(mains_input_current).state, 1, " A"), BLU}};
+        int y = 22;
+        for (auto &r : rows) {
+          it.filled_circle(10, y + 7, 4, r.active ? r.c : Color(51, 51, 51));
+          Color t = r.active ? FG : DIM;
+          it.print(20, y, id(f_mid), t, TextAlign::TOP_LEFT, r.name);
+          it.print(86, y + 1, id(f_small), t, TextAlign::TOP_RIGHT, r.active ? r.a.c_str() : "off");
+          it.print(124, y + 1, id(f_small), t, TextAlign::TOP_RIGHT, r.b.c_str());
+          y += 21;
+        }
+        it.horizontal_line(4, y - 2, 120, LINE);
+        it.print(4, y + 2, id(f_small), DIM, TextAlign::TOP_LEFT, "Charger out");
+        it.print(124, y + 2, id(f_small), GRN, TextAlign::TOP_RIGHT, fmt(id(charger_out_a).state, 1, " A").c_str());
+        it.print(4, y + 18, id(f_small), DIM, TextAlign::TOP_LEFT, "Solar today");
+        float kwh = id(solar_today_s).state;
+        it.print(124, y + 18, id(f_small), AMB, TextAlign::TOP_RIGHT, fmt(kwh, 2, " kWh").c_str());
+      } else if (page == 2) {
+        header("TANKS", true);
+        // Bound tank slots, named as in RedVision (Switch Names: "48.9=Fresh Water; ...").
+        std::string map = id(redarc_hub).channel_map(), names = id(channel_names).state;
+        auto name_of = [&](const std::string &slot) -> std::string {
+          size_t p = map.find(slot + "=");
+          if (p == std::string::npos) return slot;
+          size_t s = p + slot.size() + 1, e = map.find(';', s);
+          std::string key = map.substr(s, e == std::string::npos ? std::string::npos : e - s);
+          size_t q = 0;
+          while (q < names.size()) {
+            size_t semi = names.find(';', q);
+            std::string part = names.substr(q, semi == std::string::npos ? std::string::npos : semi - q);
+            while (!part.empty() && part[0] == ' ') part.erase(0, 1);
+            if (part.compare(0, key.size() + 1, key + "=") == 0) return part.substr(key.size() + 1);
+            if (semi == std::string::npos) break;
+            q = semi + 1;
+          }
+          return slot;
+        };
+        int y = 20, shown = 0;
+        for (auto *s : App.get_sensors()) {
+          if (s->is_internal()) continue;
+          char nb[ENTITY_NAME_BUF_SIZE];
+          StringRef nr = s->get_name_to(nb);
+          std::string n = nr.empty() ? std::string() : std::string(nr.c_str(), nr.size());
+          if (n.rfind("Module ", 0) != 0 || n.find(" Tank ") == std::string::npos) continue;
+          if (map.find(n + "=") == std::string::npos) continue;   // slot not bound to a tank
+          if (shown == 4) break;
+          float v = s->state;
+          std::string label = name_of(n);
+          if (label.size() > 16) label.resize(16);
+          it.print(4, y, id(f_mid), FG, TextAlign::TOP_LEFT, label.c_str());
+          it.print(124, y, id(f_mid), FG, TextAlign::TOP_RIGHT, fmt(v, 0, "%").c_str());
+          bar(4, y + 16, 120, 6, std::isnan(v) ? NAN : v / 100.0f, BLU);
+          y += 26;
+          shown++;
+        }
+        if (shown == 0) {
+          it.print(64, 54, id(f_mid), DIM, TextAlign::TOP_CENTER, "No tanks found");
+          it.print(64, 72, id(f_small), DIM, TextAlign::TOP_CENTER, "until RedVision is read");
+        }
+      } else if (page == 3) {
+        header("CONNECTIONS", true);
+        auto row = [&](int y, const char *name, const std::string &val, Color dot) {
+          it.filled_circle(8, y + 7, 4, dot);
+          it.print(18, y, id(f_mid), FG, TextAlign::TOP_LEFT, name);
+          it.print(18, y + 14, id(f_small), DIM, TextAlign::TOP_LEFT, val.c_str());
+        };
+        std::string link = id(link_status).state;
+        link = link.substr(0, link.find(':'));
+        bool busy = id(display_busy).state;
+        row(18, "Display", busy ? "Busy (phone app?)" : (link.empty() ? "--" : link),
+            link == "Streaming" ? GRN : busy ? AMB : DIM);
+        auto *w = wifi::global_wifi_component;
+        bool wok = w->is_connected();
+        std::string wv = "Not connected";
+        if (wok) {
+          char ssid[wifi::SSID_BUFFER_SIZE];
+          char b[48];
+          snprintf(b, sizeof(b), "%s  %d", w->wifi_ssid_to(ssid), (int) w->wifi_rssi());
+          wv = b;
+        }
+        row(45, "Wi-Fi", wv, wok ? GRN : RED);
+        bool vpn = id(vpn_connected).state;
+        row(72, "VPN", vpn ? id(vpn_ip).state : std::string("Off"), vpn ? GRN : DIM);
+        bool ha = api::global_api_server != nullptr && api::global_api_server->is_connected();
+        row(99, "Home Assistant", ha ? "Connected" : "Not connected", ha ? GRN : DIM);
+      } else if (page == 5) {
+        header("AIRCON", true);
+        auto *ac = id(aircon);
+        auto m = ac->mode;
+        const char *mn = m == climate::CLIMATE_MODE_COOL ? "Cool" : m == climate::CLIMATE_MODE_HEAT ? "Heat"
+                       : m == climate::CLIMATE_MODE_HEAT_COOL ? "Auto" : m == climate::CLIMATE_MODE_DRY ? "Dry"
+                       : m == climate::CLIMATE_MODE_FAN_ONLY ? "Fan" : "Off";
+        bool run = m != climate::CLIMATE_MODE_OFF;
+        if (run) {
+          it.print(64, 20, id(f_mid), GRN, TextAlign::TOP_CENTER, mn);
+          if (m != climate::CLIMATE_MODE_FAN_ONLY) {
+            it.printf(58, 36, id(f_big), FG, TextAlign::TOP_CENTER, "%d", (int) lroundf(ac->target_temperature));
+            it.print(84, 42, id(f_mid), DIM, TextAlign::TOP_LEFT, "°C");
+          }
+          auto f = ac->fan_mode.value_or(climate::CLIMATE_FAN_AUTO);
+          const char *fn = f == climate::CLIMATE_FAN_LOW ? "Low" : f == climate::CLIMATE_FAN_MEDIUM ? "Medium"
+                         : f == climate::CLIMATE_FAN_HIGH ? "High" : "Auto";
+          it.printf(64, 82, id(f_small), DIM, TextAlign::TOP_CENTER, "Fan %s", fn);
+        } else {
+          it.print(64, 46, id(f_mid), DIM, TextAlign::TOP_CENTER, "Off");
+        }
+        // What a long press would do, or why it can't.
+        bool link = id(link_status).state == "Streaming";
+        bool power = (id(ac_active).has_state() && id(ac_active).state) || id(module3_output10).state;
+        it.print(64, 108, id(f_small), link && power ? DIM : AMB, TextAlign::TOP_CENTER,
+                 !link ? "Display not connected" : !power ? "No mains or inverter"
+                 : run ? "Hold to turn off" : "Hold to turn on");
+      } else {
+        header("OPEN THE PAGE", true);
+        auto *w = wifi::global_wifi_component;
+        std::string ip;
+        if (w->is_connected()) {
+          for (auto &a : w->get_ip_addresses()) {
+            if (!a.is_set()) continue;
+            char b[network::IP_ADDRESS_BUFFER_SIZE];
+            std::string s = a.str_to(b);
+            if (s.find(':') == std::string::npos) { ip = s; break; }
+          }
+        }
+        if (ip.empty() && wc->is_ap_active()) {
+          hotspot_qr();
+        } else if (ip.empty()) {
+          it.print(64, 48, id(f_mid), FG, TextAlign::TOP_CENTER, "Not on Wi-Fi");
+          it.print(64, 66, id(f_small), DIM, TextAlign::TOP_CENTER, "Restart the unit to open");
+          it.print(64, 80, id(f_small), DIM, TextAlign::TOP_CENTER, "the setup hotspot");
+        } else {
+          std::string url = "http://" + ip + "/";
+          if (url != id(scr_qr_url)) { id(scr_qr_url) = url; id(page_qr).set_value(url); }
+          it.filled_rectangle(24, 18, 80, 80, FG);    // light border: phones need a quiet zone
+          it.qr_code(27, 21, id(page_qr), BG, 3);
+          it.print(64, 101, id(f_mid), FG, TextAlign::TOP_CENTER, ip.c_str());
+          std::string v = id(vpn_ip).state;
+          it.print(64, 115, id(f_small), DIM, TextAlign::TOP_CENTER,
+                   (id(vpn_connected).state && !v.empty() ? "VPN " + v : std::string("${name}.local")).c_str());
+        }
+      }
+  - platform: mipi_spi
+    id: screen_st7735
+    model: M5STACK-ATOMS3R-ST7735
+    spi_id: screen_spi
+    update_interval: 1s
+    cs_pin: {number: GPIO14, allow_other_uses: true}
+    dc_pin: {number: GPIO42, allow_other_uses: true}
+    reset_pin: {number: GPIO48, allow_other_uses: true}
+    lambda: *screen_draw

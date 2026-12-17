@@ -307,8 +307,8 @@ bool CaravanAuth::host_ok_(AsyncWebServerRequest *req) const {
 }
 
 // What a request needs. Reading is VIEW. Changing something is ADMIN, except switching an output
-// (a switch with no entity category), setting a light's brightness (a number with none),
-// "Check Now", and the page's theme and light or dark.
+// (a switch with no entity category), setting a light's brightness (a number with none), the air
+// conditioner (a climate with none), "Check Now", and the page's theme and light or dark.
 Level CaravanAuth::needed_(AsyncWebServerRequest *req) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef u = req->url_to(url_buf);
@@ -335,6 +335,14 @@ Level CaravanAuth::needed_(AsyncWebServerRequest *req) const {
     for (auto *n : App.get_numbers())
       if (!n->is_internal() && n->name_equals(name))
         return n->get_entity_category() == ENTITY_CATEGORY_NONE ? LEVEL_CONTROL : LEVEL_ADMIN;
+    return LEVEL_ADMIN;
+  }
+#endif
+#ifdef USE_CLIMATE
+  if (dom == "climate") {  // the air conditioner, like switching a light
+    for (auto *c : App.get_climates())
+      if (!c->is_internal() && c->name_equals(name))
+        return c->get_entity_category() == ENTITY_CATEGORY_NONE ? LEVEL_CONTROL : LEVEL_ADMIN;
     return LEVEL_ADMIN;
   }
 #endif

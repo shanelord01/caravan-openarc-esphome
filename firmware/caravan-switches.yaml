@@ -59,7 +59,7 @@ text:
     disabled_by_default: true
     set_action:
       - lambda: id(redarc_hub).set_dimmable(x);
-  - {platform: template, name: "Van Template",mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 64, entity_category: config, disabled_by_default: true}
+  - {platform: template, name: "Van Template", id: van_template, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 64, entity_category: config, disabled_by_default: true}
 
 text_sensor:
   # What each switch draws, as the load split learned it: "module.output=amps/times;". For the page.
@@ -137,7 +137,7 @@ switch:
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 3 Output 7", slot: {module: 3, output: 7}, restore_mode: DISABLED, energy: {name: "Module 3 Output 7 Energy"}, brightness: {name: "Module 3 Output 7 Brightness"}}
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 3 Output 8", slot: {module: 3, output: 8}, restore_mode: DISABLED, energy: {name: "Module 3 Output 8 Energy"}, brightness: {name: "Module 3 Output 8 Brightness"}}
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 3 Output 9", slot: {module: 3, output: 9}, restore_mode: DISABLED, energy: {name: "Module 3 Output 9 Energy"}, brightness: {name: "Module 3 Output 9 Brightness"}}
-  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 3 Output 10", slot: {module: 3, output: 10}, restore_mode: DISABLED, energy: {name: "Module 3 Output 10 Energy"}, brightness: {name: "Module 3 Output 10 Brightness"}}
+  - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 3 Output 10", id: module3_output10, slot: {module: 3, output: 10}, restore_mode: DISABLED, energy: {name: "Module 3 Output 10 Energy"}, brightness: {name: "Module 3 Output 10 Brightness"}}
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 3 Output 11", slot: {module: 3, output: 11}, restore_mode: DISABLED, energy: {name: "Module 3 Output 11 Energy"}, brightness: {name: "Module 3 Output 11 Brightness"}}
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 3 Output 12", slot: {module: 3, output: 12}, restore_mode: DISABLED, energy: {name: "Module 3 Output 12 Energy"}, brightness: {name: "Module 3 Output 12 Brightness"}}
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 4 Output 1", slot: {module: 4, output: 1}, restore_mode: DISABLED, energy: {name: "Module 4 Output 1 Energy"}, brightness: {name: "Module 4 Output 1 Brightness"}}

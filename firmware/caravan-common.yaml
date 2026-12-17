@@ -140,7 +140,7 @@ caravan_auth:
 
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth, crash_report]
+    components: [redarc_rbus, tailscale, caravan_auth, crash_report, webasto_ac]
     refresh: 0s
 
 esp32_ble:
@@ -170,6 +170,11 @@ ble_client:
     id: redarc_display
 
 globals:
+  # Names reads the periodic check has tried since boot: capped, so a van that never answers
+  # doesn't lose its telemetry to a read at every check.
+  - id: name_reads
+    type: uint8_t
+    initial_value: "0"
   - id: storage_restored      # the storage profile's state at boot has been restored
     type: bool
     initial_value: "false"
@@ -281,12 +286,16 @@ script:
             # The first check after a start-up also reads the switch names (about 30 s).
             - if:
                 condition:
-                  lambda: return id(link_status).state == "Streaming" && id(channel_names).state.empty();
+                  lambda: |-
+                    // Also after a read that got nothing back ("none received").
+                    return id(link_status).state == "Streaming" && id(name_reads) < 3 &&
+                           id(channel_names).state.find('=') == std::string::npos;
                 then:
+                  - lambda: id(name_reads)++;
                   - button.press: read_names
                   - wait_until:
                       condition:
-                        lambda: return !id(channel_names).state.empty();
+                        lambda: return id(channel_names).state.find('=') != std::string::npos;
                       timeout: 45s
             - if:
                 condition:
@@ -394,18 +403,22 @@ sensor:
       name: "Bluetooth Signal"
     state_of_charge:
       name: "Battery State of Charge"
+      id: bat_soc
     voltage:
       name: "Battery Voltage"
       id: battery_voltage
     current:
       name: "Battery Current"
+      id: bat_current
     battery_power:
       name: "Battery Power"
       id: battery_power
     temperature:
       name: "Battery Temperature"
+      id: bat_temp
     load_current:
       name: "Load Current"
+      id: load_current_s
     # Splits the load between the switches, learning each one's draw when it turns on or off,
     # and adds up energy for the Home Assistant Energy dashboard: the load, each switch (their
     # sensors are in caravan-switches.yaml), the battery in and out, and the car and mains
@@ -440,12 +453,16 @@ sensor:
         name: "Mains Input Energy"
     solar_power:
       name: "Solar Power"
+      id: solar_power_s
     solar_voltage:
       name: "Solar Voltage"
+      id: solar_voltage_s
     solar_current:
       name: "Solar Current"
+      id: solar_current_s
     solar_energy_today:
       name: "Solar Energy Today"
+      id: solar_today_s
     solar_energy_yesterday:
       name: "Solar Energy Yesterday"
       state_class: measurement   # one value a day, kept in Home Assistant's long-term statistics
@@ -469,6 +486,7 @@ sensor:
       id: mains_input_current
     charger_output_current:
       name: "Charger Output Current"
+      id: charger_out_a
 
 binary_sensor:
   # Hold the button on the unit for 10 seconds, then let go: clears the page password and backup codes.
@@ -498,10 +516,13 @@ binary_sensor:
       name: "Fault Active"
     ac_input_active:
       name: "Mains Connected"
+      id: ac_active
     dc_input_active:
       name: "Car Charging"
+      id: dc_active
     solar_input_active:
       name: "Solar Charging"
+      id: solar_active
 
 text_sensor:
   # Why the unit last restarted, from the crash report's restart log. Set once at start-up.
@@ -529,6 +550,7 @@ text_sensor:
       name: "Active Faults"
     charging_stage:
       name: "Charging Stage"
+      id: charging_stage_s
     channel_names:
       name: "Switch Names"
       id: channel_names
