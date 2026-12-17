@@ -378,8 +378,8 @@ static bool reading(const sensor::Sensor *s, float &v) {
 void LoadSplit::add_flows_(float hours) {
   float w;
   if (reading(this->battery_power_, w)) {
-    this->flows_.wh[CHARGE] += std::max(0.0f, w) * hours;
-    this->flows_.wh[DISCHARGE] += std::max(0.0f, -w) * hours;
+    this->flows_.wh[CHARGE] += (double) std::max(0.0f, w) * hours;
+    this->flows_.wh[DISCHARGE] += (double) std::max(0.0f, -w) * hours;
   }
   for (uint8_t i = 0; i < INPUTS; i++) {
     float v, a;

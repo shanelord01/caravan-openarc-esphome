@@ -257,7 +257,7 @@ void CrashReport::setup() {
           e.min_kb = n.min_kb;
         }
       }
-      memset(&n, 0, sizeof(n));
+      n = FlashNote{};   // cleared in flash, so the note counts only once
       this->note_pref_.save(&n);
     }
   }

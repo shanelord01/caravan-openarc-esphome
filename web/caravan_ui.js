@@ -1175,7 +1175,7 @@
   }
 
   /* ------------------------------------------------------------- settings */
-  function back(to) { return '<button class="orb" data-act="view" data-n="' + to + '" aria-label="Back">' + ic('back', 22) + '</button>'; }
+  function back(to) { return '<button class="orb" data-act="view" data-n="' + esc(to) + '" aria-label="Back">' + ic('back', 22) + '</button>'; }
   // Firmware updates: the unit checks this project's releases every 12 hours.
   function updInfo() {
     var u = find(/^firmware$/i, 'update'), st = u ? String(u.state || '').toUpperCase() : '';
