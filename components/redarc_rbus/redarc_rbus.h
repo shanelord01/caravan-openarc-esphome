@@ -502,6 +502,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool reached_stream_{false};   // current connection got as far as streaming
   bool esp_bonded_{false};       // cached esp_has_bond_()
   bool gate_open_{true};
+  bool lean_said_{false};   // told the page this start is only for an update
   uint8_t fail_streak_{0};       // consecutive connections that never reached streaming
   uint32_t backoff_until_{0};
   uint32_t last_gate_ms_{0};

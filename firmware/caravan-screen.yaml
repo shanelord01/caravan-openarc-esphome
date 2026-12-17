@@ -499,6 +499,21 @@ display:
         return;
       }
 
+      // A start made only to install an update from GitHub (lean_update): say which stage.
+      auto *lu = lean_update::global_lean_update;
+      if (lu != nullptr && lu->is_lean()) {
+        header("UPDATING", false);
+        if (lu->is_installing()) {
+          it.print(64, 44, id(f_mid), FG, TextAlign::TOP_CENTER, "Installing");
+          it.print(64, 60, id(f_mid), FG, TextAlign::TOP_CENTER, "the update");
+        } else {
+          it.print(64, 44, id(f_mid), FG, TextAlign::TOP_CENTER, network::is_connected() ? "Checking" : "Waiting for");
+          it.print(64, 60, id(f_mid), FG, TextAlign::TOP_CENTER, network::is_connected() ? "for the update" : "Wi-Fi");
+        }
+        it.print(64, 96, id(f_small), AMB, TextAlign::TOP_CENTER, "Don't unplug");
+        return;
+      }
+
       // A QR code that joins the setup hotspot, with its name under it. The captive portal then
       // opens on the phone.
       auto *wc = wifi::global_wifi_component;

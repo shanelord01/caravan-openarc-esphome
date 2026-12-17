@@ -103,6 +103,12 @@ ota:
   # GitHub (signed by https, checked against the manifest's md5), or over USB.
   # Updates from GitHub: Settings, Firmware on the page, or the update entity in Home Assistant.
   - platform: http_request
+    id: github_ota
+
+# Updates from GitHub install from a fresh start with Bluetooth off, for the most free memory.
+lean_update:
+  ota_id: github_ota
+  update_id: firmware_update
 
 http_request:
   verify_ssl: true
@@ -140,11 +146,12 @@ caravan_auth:
 
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth, crash_report, webasto_ac]
+    components: [redarc_rbus, tailscale, caravan_auth, crash_report, webasto_ac, lean_update]
     refresh: 0s
 
 esp32_ble:
   io_capability: keyboard_only
+  enable_on_boot: false   # lean_update turns it on, except on a start made to install an update
 
 esp32_ble_tracker:
   scan_parameters:

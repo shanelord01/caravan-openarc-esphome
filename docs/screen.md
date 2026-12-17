@@ -32,6 +32,10 @@ An admin sets the screen in Settings, **Screen**: brightness, how soon it turns 
 
 Night mode dims the screen or turns it off at night. **When dark** goes by the solar panel, about 15 minutes after its voltage drops near zero, until first light. **Set hours** goes by the clock, between the hours you choose. Until the unit has the time from the internet, Set hours go by the solar panel too.
 
+## Updates
+
+While the unit installs an update from GitHub, the screen shows **UPDATING**: first "Waiting for Wi-Fi", then "Checking for the update", then "Installing the update". If the screen has gone dark, tap it to wake it. Don't unplug the unit until it restarts on the battery page, which takes a minute or two. If it can't install the update within 5 minutes, it restarts on the version it had.
+
 ## Timezone
 
 Set hours need the unit's timezone. When an admin opens Settings, **Screen** and the unit has no timezone yet, the page sets it to that phone's or computer's. With **Set hours** chosen, Settings, **Screen** shows the unit's timezone, and a button to use your device's when they differ, for example after you travel to another state.

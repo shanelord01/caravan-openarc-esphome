@@ -6,6 +6,9 @@
 
 #include "esphome/core/application.h"
 #include "esphome/core/defines.h"
+#ifdef USE_LEAN_UPDATE
+#include "esphome/components/lean_update/lean_update.h"
+#endif
 #ifdef USE_CRASH_REPORT
 #include "esphome/components/crash_report/crash_report.h"
 #endif
@@ -1845,6 +1848,17 @@ void RedarcRbus::publish_power_(sensor::Sensor *s, PublishGate &gate, uint64_t p
 }
 
 void RedarcRbus::update_gate_(uint32_t now) {
+#ifdef USE_LEAN_UPDATE
+  // A start made only to install an update keeps Bluetooth off: say so, not "Not paired".
+  auto *lu = lean_update::global_lean_update;
+  if (lu != nullptr && lu->is_lean()) {
+    if (!this->lean_said_) {
+      this->lean_said_ = true;
+      this->set_link_status_("Updating: Bluetooth is off until the update is installed");
+    }
+    return;
+  }
+#endif
   if (this->parent() == nullptr || this->link_up_ || now - this->last_gate_ms_ < 500)
     return;
   this->last_gate_ms_ = now;
