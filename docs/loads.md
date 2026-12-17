@@ -16,9 +16,9 @@ When you turn a switch on, the load goes up. When you turn it off, the load come
 
 For example, if the load is 5.0 A and you turn the kitchen light on, and it settles at 6.9 A, the kitchen light draws about 1.9 A.
 
-A fridge is different: its compressor often starts 10 to 40 seconds after it gets power, and stops between cycles. For a switch named Fridge or Freezer in RedVision, the unit also checks the load up to 50 seconds after you turn it on and uses the higher figure, so it learns what the fridge draws with the compressor running. A result well under that, when the compressor was resting, is set aside.
+A fridge is different: its compressor often starts 10 to 40 seconds after it gets power, and stops between cycles. For a switch named Fridge or Freezer in RedVision, the unit also checks the load up to 50 seconds after you turn it on and uses the higher figure. A fridge's draw can also climb for several minutes once the compressor is running, so it keeps the highest figure it has measured, not an average. Turning the fridge off after it has been running measures it best. A result well under its figure, when the compressor was resting, is set aside. One well over it counts only once a second result agrees, in case something else started at the same moment.
 
-It does this every time a switch turns on or off, whether you switch it from the page, Home Assistant or the RedVision display, and averages the results. So the figures get steadier the more you use the van. The Loads page shows how many times it has measured each switch.
+It does this every time a switch turns on or off, whether you switch it from the page, Home Assistant or the RedVision display, and averages the results for everything but a fridge. So the figures get steadier the more you use the van. The Loads page shows how many times it has measured each switch.
 
 ## Can it mix things up?
 
@@ -32,7 +32,9 @@ It's built to avoid it:
 
 Mixed is everything not on a switch, like fans and always-on gear.
 
-The unit keeps a baseline: what the van draws apart from its switches. It updates it whenever every switch that's on has been learned and isn't a fridge, so it follows fans that come and go. While the fridge is on, it keeps the last figure. Learned switches that are on share the load above the baseline, and the rest is Mixed. Turning a switch on doesn't take from the baseline.
+The unit keeps a baseline: what the van draws apart from its switches. It updates it whenever every switch that's on has been learned and isn't a fridge, so it follows fans that come and go. While the fridge is on, it keeps the last figure. Learned switches that are on share the load above the baseline. Switches that draw the same whenever they're on, like lights, take what they draw first. The fridge takes what's left, up to the most it draws, so it follows its compressor. The rest is Mixed. Turning a switch on doesn't take from the baseline.
+
+Something you can't switch that starts while the fridge is running, like a roof fan, is counted as fridge until the fridge reaches the most it draws.
 
 If Mixed looks high, something you can't switch is using power.
 
@@ -52,11 +54,11 @@ You can also just use the van normally. It learns as you go.
 
 The figures are good for things that draw a steady amount, like lights, a GPS or a router. They're rougher for things that change by themselves:
 
-- **A fridge** draws a lot while its compressor runs and very little between cycles. Its figure is what it draws with the compressor running, and between cycles it's shown drawing only what's above the baseline. The Loads page marks it **varies**. If you change the fridge, use **Learn again**.
+- **A fridge** draws a lot while its compressor runs and very little between cycles. Its figure is the most it draws running, and it's shown drawing what's left above the baseline, up to that. The Loads page marks it **varies**. If you change the fridge, use **Learn again**.
 - **Water pumps** only run while a tap is open.
 - **An inverter** draws more as you plug more into it.
 
-When the switches that are on add up to more than the load above the baseline (say the fridge compressor has stopped), each one's share is scaled down, so the split never adds up to more than the van is using.
+If switches like lights add up to more than the load above the baseline on their own, they're scaled down together, and the fridge gets what's left, down to nothing. The split never adds up to more than the van is using.
 
 Watts are worked out from the amps and the battery voltage.
 

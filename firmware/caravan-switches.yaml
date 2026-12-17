@@ -62,7 +62,8 @@ text:
   - {platform: template, name: "Van Template", id: van_template, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 64, entity_category: config, disabled_by_default: true}
 
 text_sensor:
-  # What each switch draws, as the load split learned it: "module.output=amps/times;". For the page.
+  # What each switch draws, as the load split learned it: "module.output=amps/times;", with "f"
+  # after the times for a fridge. For the page.
   - platform: template
     name: "Learned Loads"
     entity_category: diagnostic

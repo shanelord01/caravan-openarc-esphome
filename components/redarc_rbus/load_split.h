@@ -21,14 +21,18 @@ namespace redarc_rbus {
 // output and saved. A change is skipped when other outputs changed too close to it, or when the
 // readings around it are missing.
 //
-// A fridge or freezer (by its RedVision name) is learned at what it draws with its compressor
+// A fridge or freezer (by its RedVision name) is learned at the most it draws with its compressor
 // running: a switch-on is also read up to 50 s later, as the compressor starts by itself, and the
-// higher of the two counts. A result far under its figure is the compressor resting, and set aside.
+// higher of the two counts. Its figure only goes up, as its draw climbs for minutes once the
+// compressor runs. A result far over it counts once a second agrees, as their mean. A result far
+// under it is the compressor resting, and set aside.
 //
 // The baseline is the load no output accounts for: gear that is always on, and fans and the like not
 // wired to an IO module output. It is measured again whenever every output that is on has been
-// learned and isn't a fridge, as the load less what they draw, and kept otherwise. The outputs that are on share the load above the baseline, each up to what it
-// draws, and the mixed load is the rest, never less than the baseline unless the whole load is.
+// learned and isn't a fridge, as the load less what they draw, and kept otherwise. The outputs that
+// are on share the load above the baseline: the others take what they draw first, scaled down
+// together if they add up to more, and a fridge takes what is left, up to the most it draws. The
+// mixed load is the rest, never less than the baseline unless the whole load is.
 //
 // Energy for each output, the mixed load and the whole load is added up every 10 seconds, for
 // the Home Assistant Energy dashboard, and saved every 10 minutes so a restart loses little. So is
@@ -66,7 +70,7 @@ class LoadSplit : public Component, public RawListener {
   void on_raw(uint32_t raw) override;
 
   // What each output draws, for the page: "base=amps;" with the baseline once it is known, then
-  // "module.output=amps/times;" for each output learned.
+  // "module.output=amps/times;" for each output learned, with "f" after the times for a fridge.
   std::string learned_text() const;
   // Forget what was learned (the energy totals stay).
   void forget();

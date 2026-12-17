@@ -290,7 +290,8 @@ void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, flo
   // stopping by itself at the same moment (a fridge compressor, a pump), so it is set aside. Three
   // in a row means the output itself has changed, and the learning starts again from them.
   auto far = [](float x, float y) { return std::fabs(x - y) > std::max(0.5f, y * 0.5f); };
-  // A fridge is learned at what it draws with its compressor running. A result far below that is
+  // A fridge is learned at the most it draws with its compressor running, as its draw climbs for
+  // minutes after the compressor starts: it keeps the highest result. A result far below that is
   // the compressor resting when it was switched: it is set aside, and doesn't count towards a new
   // figure. Learn again starts it over.
   if (n > 0 && step < a && far(step, a) && this->cycles_(out)) {
@@ -298,7 +299,21 @@ void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, flo
              how, step, a);
     return;
   }
-  if (n >= 4 && far(step, a)) {
+  // A result far above a fridge's figure is most likely something else starting at the same moment:
+  // it only raises the figure once a second result agrees with it.
+  if (n > 0 && step > a && far(step, a) && this->cycles_(out)) {
+    uint8_t &odd = this->odd_[o.idx];
+    float &odd_a = this->odd_amps_[o.idx];
+    if (odd == 0 || far(step, odd_a)) {
+      odd = 1;
+      odd_a = step;
+      ESP_LOGD(TAG, "Module %u Output %u %s: %.1f A is far over the %.2f A it draws running, set aside until another agrees",
+               module, output, how, step, a);
+      return;
+    }
+    step = (odd_a + step) / 2;
+  }
+  if (n >= 4 && far(step, a) && !this->cycles_(out)) {
     uint8_t &odd = this->odd_[o.idx];
     float &odd_a = this->odd_amps_[o.idx];
     // Odd results count towards a new figure only while they agree with each other.
@@ -321,7 +336,12 @@ void LoadSplit::learn_(uint8_t out, float step, const char *how, float from, flo
   }
   this->odd_[o.idx] = 0;
   const uint16_t m = this->learned_.count[o.idx];
-  a = m == 0 ? step : a + (step - a) * (m < 4 ? 1.0f / (m + 1) : 0.25f);
+  if (m == 0)
+    a = step;
+  else if (this->cycles_(out))
+    a = std::max(a, step);
+  else
+    a += (step - a) * (m < 4 ? 1.0f / (m + 1) : 0.25f);
   if (m < 60000)
     this->learned_.count[o.idx] = m + 1;
   this->learned_pref_.save(&this->learned_);
@@ -443,18 +463,22 @@ void LoadSplit::tick_(uint32_t now) {
       o.cycles = this->hub_->slot_cycles(o.idx / SLOT_OUTPUTS, o.idx % SLOT_OUTPUTS);
   if (now - this->load_ms_ < TICK_MS)
     this->update_base_(now);
-  float on_amps = 0;
+  // The outputs that are on share the load above the baseline. Those that draw the same whenever
+  // they're on take what they draw first, scaled down together if they add up to more. A fridge
+  // takes what is left, up to the most it draws running, so it follows its compressor. The rest is
+  // mixed.
+  float fixed = 0, cyc = 0;
   for (const auto &o : this->outputs_)
     if (o.on && this->learned_.count[o.idx] > 0)
-      on_amps += this->learned_.amps[o.idx];
-  // The outputs that are on share the load above the baseline, each up to what it draws: when they
-  // add up to more, each gets its share of it.
+      (o.cycles ? cyc : fixed) += this->learned_.amps[o.idx];
   const float above = std::max(0.0f, this->load_ - (std::isnan(this->base_) ? 0.0f : this->base_));
-  const float k = on_amps > above && on_amps > 0 ? above / on_amps : 1.0f;
+  const float kf = fixed > above && fixed > 0 ? above / fixed : 1.0f;
+  const float rest = std::max(0.0f, above - fixed * kf);
+  const float kc = cyc > 0 ? std::min(1.0f, rest / cyc) : 0.0f;
   for (const auto &o : this->outputs_)
     if (o.on && this->learned_.count[o.idx] > 0)
-      this->energy_.wh[o.idx] += this->learned_.amps[o.idx] * k * volts * hours;
-  const float mixed = std::max(0.0f, this->load_ - on_amps * k);
+      this->energy_.wh[o.idx] += this->learned_.amps[o.idx] * (o.cycles ? kc : kf) * volts * hours;
+  const float mixed = std::max(0.0f, this->load_ - fixed * kf - cyc * kc);
   this->energy_.mixed_wh += mixed * volts * hours;
   this->energy_.load_wh += this->load_ * volts * hours;
   this->add_flows_(hours);
@@ -546,8 +570,9 @@ std::string LoadSplit::learned_text() const {
   for (uint8_t idx = 0; idx < MAX_OUTPUTS; idx++) {
     if (this->learned_.count[idx] == 0)
       continue;
-    snprintf(buf, sizeof(buf), "%u.%u=%.2f/%u;", idx / SLOT_OUTPUTS + 1, idx % SLOT_OUTPUTS + 1,
-             this->learned_.amps[idx], this->learned_.count[idx]);
+    const bool cyc = this->hub_ != nullptr && this->hub_->slot_cycles(idx / SLOT_OUTPUTS, idx % SLOT_OUTPUTS);
+    snprintf(buf, sizeof(buf), "%u.%u=%.2f/%u%s;", idx / SLOT_OUTPUTS + 1, idx % SLOT_OUTPUTS + 1,
+             this->learned_.amps[idx], this->learned_.count[idx], cyc ? "f" : "");
     s += buf;
   }
   return s;

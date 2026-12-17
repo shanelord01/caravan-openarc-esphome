@@ -717,12 +717,13 @@
     });
     return '<div class="lsplit"><span class="lbar">' + bar + '</span>' + rows + '</div>';
   }
-  // What the unit has learned each switch draws, from "Learned Loads": "module.output" -> {a, n}.
+  // What the unit has learned each switch draws, from "Learned Loads": "module.output" -> {a, n, f},
+  // f for a fridge.
   function learnedLoads() {
     var out = {};
     txt(/^learned loads$/i).split(';').forEach(function (p) {
-      var m = /^(\d+\.\d+)=([\d.]+)\/(\d+)$/.exec(p.trim());
-      if (m) out[m[1]] = { a: +m[2], n: +m[3] };
+      var m = /^(\d+\.\d+)=([\d.]+)\/(\d+)(f?)$/.exec(p.trim());
+      if (m) out[m[1]] = { a: +m[2], n: +m[3], f: !!m[4] };
     });
     return out;
   }
@@ -753,28 +754,31 @@
     for (var k in map) if (k.indexOf('Module ' + m[1] + ' ') === 0) return moduleTypes()[map[k].split('.')[0]] || '';
     return '';
   }
-  // The load split now: the switches that are on share the load above the baseline, each up to its
-  // learned draw, biggest first, and the mixed rest, never less than the baseline unless the whole
-  // load is. Null until a switch's draw is learned, or with the split hidden in Settings.
+  // The load split now, as the unit works it out: the switches that are on share the load above the
+  // baseline. Those that draw the same whenever they're on take what they draw first, scaled down
+  // together if they add up to more, and a fridge takes what is left, up to the most it draws. The
+  // mixed rest is never less than the baseline unless the whole load is. Biggest first. Null until a
+  // switch's draw is learned, or with the split hidden in Settings.
   function loadSplit(always) {
     var load = num(/^load current$/i), L = learnedLoads(), show = find(/^show load split$/i, 'switch');
     if (load === null || !Object.keys(L).length || (!always && show && !isOn(show))) return null;
-    var parts = [], sum = 0;
+    var parts = [], fixed = 0, cyc = 0;
     allSwitches().forEach(function (x) {
       var k = slotOf(x.cfg), l = L[k];
       if (!l || !isOn(ents['switch/' + x.cfg])) return;
-      parts.push({ n: x.name, i: x.icon, a: l.a, k: k });
-      sum += l.a;
+      parts.push({ n: x.name, i: x.icon, a: l.a, k: k, f: l.f });
+      if (l.f) cyc += l.a; else fixed += l.a;
     });
     var above = Math.max(0, load - learnedBase());
-    var f = sum > above && sum > 0 ? above / sum : 1;   // more than the load above the baseline: each gets its share
-    parts.forEach(function (p) { p.a *= f; });
+    var kf = fixed > above && fixed > 0 ? above / fixed : 1;
+    var kc = cyc > 0 ? Math.min(1, Math.max(0, above - fixed * kf) / cyc) : 0;
+    parts.forEach(function (p) { p.a *= p.f ? kc : kf; });
     parts.sort(function (a, b) { return b.a - a.a; });
     // Clearly different colours, the theme's accent first, leaving out the one that looks like it.
     var near = { spring: '#4f9a3a', summer: '#e0861e', autumn: '#e0861e', winter: '#3d7fc0' }[document.documentElement.getAttribute('data-theme')];
     var COL = ['var(--acc)'].concat(['#3d7fc0', '#8a5cc2', '#4f9a3a', '#cf4b5b', '#229a96', '#e0861e'].filter(function (c) { return c !== near; }));
     parts.forEach(function (p, i) { p.s = 'background:' + COL[i % COL.length]; p.c = COL[i % COL.length]; });
-    return { total: load, parts: parts, mix: { n: 'Mixed', a: Math.max(0, load - sum * f), s: 'background:var(--mut);opacity:.35', c: 'var(--mut)' }, learned: L };
+    return { total: load, parts: parts, mix: { n: 'Mixed', a: Math.max(0, load - fixed * kf - cyc * kc), s: 'background:var(--mut);opacity:.35', c: 'var(--mut)' }, learned: L };
   }
   function kv(v, l) { return '<div><b>' + v + '</b><span>' + l + '</span></div>'; }
 
@@ -1206,7 +1210,7 @@
     ls.parts.concat([ls.mix]).forEach(function (p) { if (p.a > 0) bar += '<i style="flex:' + p.a.toFixed(2) + ';' + p.s + '"></i>'; });
     h += '<section class="glass card"><h3>' + ic('bolt', 20) + 'Using now</h3><p class="hro"><b class="big">' + ls.total.toFixed(1) + ' A</b>' +
       Math.round(ls.total * V) + ' W</p><span class="lbar">' + bar + '</span>';
-    ls.parts.forEach(function (p) { h += row(p.i, p.n, /fridge|freezer|pump|compressor/i.test(p.n) ? 'varies' : '', p.a, false, p.c); });
+    ls.parts.forEach(function (p) { h += row(p.i, p.n, p.f || /fridge|freezer|pump|compressor/i.test(p.n) ? 'varies' : '', p.a, false, p.c); });
     h += row('list', 'Mixed', 'always on, and the rest', ls.mix.a, true, ls.mix.c) + '</section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'What each switch draws</h3>' +
       '<p class="mut">Learned each time a switch turns on or off.</p>';
