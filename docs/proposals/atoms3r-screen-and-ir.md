@@ -1,6 +1,6 @@
 # AtomS3R: screen, infrared aircon and level sensor
 
-Status: proposal only. Nothing here is built, and no firmware has changed.
+Status: the screen and the infrared aircon are built (version 1.08.00): see [the screen](../screen.md) and [air conditioner](../aircon.md). In the van, the S3R's infrared LED reached the aircon only from right under it, less far than the handheld remote. The level sensor is not built.
 
 This looks at what the AtomS3R's extra hardware could add to the caravan firmware: the 0.85 inch screen, the button under it, the infrared LED and the motion sensor. Each idea below gives its feasibility, effort, risks and what needs testing on real hardware. A recommended first step is at the end.
 
@@ -231,7 +231,7 @@ What the entity would offer:
 
 **State is a guess.** IR is one way. The entity shows what it last sent, not what the aircon is doing. If someone uses the handheld remote or the ceiling touch button, the entity is wrong until the next command, and that next command overwrites their change with the entity's full state. The aircon card should say "Sent 2 min ago", as in the mockup, and not pretend to know. An IR receiver (below) closes most of this gap for handheld remote presses, but nothing sees the touch button.
 
-**A battery guard this firmware can add.** Unlike a plain IR blaster, this unit knows whether mains power is connected and the battery's state of charge. The CTT 28 needs mains-quality AC ("requires a mains-quality AC power source", manual 6.4). Turning it on from the phone while the van runs off an inverter could flatten the battery. The firmware refuses anything but Off unless `Mains Connected` is on or the inverter output (50.21) is on, read over a live link to the display. The page greys out the controls when it would refuse. Nothing else can offer that.
+**A battery guard this firmware can add.** Unlike a plain IR blaster, this unit knows whether mains power is connected and the battery's state of charge. The CTT 28 needs mains-quality AC ("requires a mains-quality AC power source", manual 6.4). Turning it on from the phone while the van runs off an inverter could flatten the battery. The firmware refuses every command, Off included, unless `Mains Connected` is on or the inverter output (50.21) is on, read over a live link to the display. The page greys out the controls when it would refuse. Nothing else can offer that.
 
 **The aircon beeps** at every frame it receives. Night-time automations will be heard.
 
@@ -269,7 +269,7 @@ The S3R can't receive IR. Options, cheapest first:
   - The CTT 28 may differ from the tested unit in some field. Low risk, since the remote and manual match, but it is untested.
   - The state guessing described above.
   - Line of sight.
-  - Remote control of a 240 V appliance from the internet through Tailscale. The aircon controls should need the admin level of `caravan_auth`, or at least a signed-in user, never kiosk mode unless chosen.
+  - Remote control of a 240 V appliance from the internet through Tailscale. Built: the aircon needs the same level as switching the lights, so family and friends and a kiosk can use it, and it is off until an admin sets it to Show.
 - **Shane to test:** the remote reach test above. Then, on the bench S3R carried into the van (not the van unit), check that on, off, mode, set point and fan each get a beep and the right result. If a receiver is fitted, check that a handheld remote press shows up on the page.
 
 ## 4. Motion sensor: level indicator and movement alert

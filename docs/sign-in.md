@@ -54,7 +54,7 @@ To make a new set, tap **New codes** next to **Backup codes** on the **Admin** c
 ## Lost the admin password and the codes
 
 1. Find the button on the unit: the front face of an AtomS3 Lite, the button on the front of an AtomS3R, or the BOOT button on a Freenove board.
-2. Hold it for 10 seconds, then let go. No light shows that it worked: open the page to check.
+2. Hold it for 10 seconds, then let go. No light shows that it worked: open the page to check. On an AtomS3R, the screen counts down and says when to let go.
 3. Both passwords, the backup codes, kiosks and every sign-in are cleared. Open the page and set a new admin password.
 
 Anyone in the van can do this, so keep the unit somewhere out of reach of visitors.

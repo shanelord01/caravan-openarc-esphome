@@ -8,6 +8,21 @@
 - **Phone not on the caravan Wi-Fi.** Away from the van you need [remote access](remote-access.md).
 - **Not on Wi-Fi.** If it can't find a network it knows, it starts the **Openarc Setup** hotspot. Join it, sign in with the admin password if it asks, and choose the Wi-Fi again. See [install](install.md#set-up-wi-fi-with-the-hotspot).
 
+## It won't join a new network
+
+The hotspot only opens when none of the saved networks can be reached. If one still can, the unit stays on it. This happens when the van is parked in range of a network it already knows, such as your home Wi-Fi. Holding the unit's button clears the page's passwords, not the Wi-Fi.
+
+If the unit is still on a network you can reach, open the page and add the new network in Settings, **Network and remote access**, **Wi-Fi networks**.
+
+Otherwise, set it over USB:
+
+1. Plug the unit into a computer with a USB data cable.
+2. In Chrome or Edge on that computer, go to `https://web.esphome.io`. Safari and Firefox can't reach USB devices.
+3. Click **Connect** and pick the unit's port.
+4. Choose **Configure Wi-Fi**, pick the network and type its password.
+
+The unit joins it straight away. After a restart it prefers networks saved on the page, so remove the old one there if it's still in range.
+
 ## It says "Not connected" or switches don't work
 
 The unit talks to the RedVision display over Bluetooth, and the display can only talk to one device at a time.
@@ -62,6 +77,10 @@ To read the addresses yourself, download the `.elf` file for your board and vers
 ## Remote access says "Paused"
 
 If the unit crashes 3 times in a row within a few minutes of Tailscale starting, it holds Tailscale back, so a crash that comes with it can't keep restarting the unit. Settings, **Remote access (Tailscale)**, then shows "Paused". It starts Tailscale again by itself once the unit has run 10 minutes without a crash. Tap **Reconnect** to start it sooner. Check **Diagnostics** for what crashed, and report it if it happens again.
+
+## The aircon misses commands
+
+The AtomS3R's infrared light reaches only a short way, less far than the aircon's handheld remote. Put the unit right under the aircon, its top edge pointing at it. See [air conditioner](aircon.md).
 
 ## Update failed
 
