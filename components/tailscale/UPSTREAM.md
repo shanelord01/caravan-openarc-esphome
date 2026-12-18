@@ -50,6 +50,47 @@ project is affiliated with or endorses this code.
 
 - `tailscale.h`: the VPN Enabled switch restores its state (upstream always started on).
 
+- `microlink/components/microlink/components/wireguard_lwip/src/wireguardif.c` (+ `wireguard.h`,
+  `wireguardif.h`): IPv6 through the tunnel. Upstream sent no IPv6 at all (no `output_ip6`) and
+  accepted every inbound IPv6 packet from any peer, with its length read from the IPv4 Total
+  Length field (bytes 2-3, in IPv6 part of the flow label). Now each peer can be given one IPv6
+  tunnel address, an exact /128 (`wireguardif_set_peer_ip6`, which refuses link-local, loopback,
+  multicast and an address another peer holds). Inbound IPv6 is accepted only with that source
+  address, a unicast destination and no ICMPv6 Neighbour Discovery (types 133-137); its length is
+  the 40-byte header plus Payload Length (in 32 bits). `wireguardif_output_ip6` sends only to the
+  peer that owns the destination; multicast output (lwIP's router solicitations) is dropped
+  quietly. The address is kept out of `allowed_source_ips[]`: in dual-stack lwIP,
+  `ip_addr_netcmp` never matches an IPv6 entry, so it cannot hold one. Tailscale peers are given
+  no IPv6 address, so all their IPv6 is dropped here. In this build that changes nothing for
+  them: IDF's default IPv6 input hook already dropped IPv6 on a netif with no IPv6 address. Used
+  by Tailcat mode. Worth offering upstream.
+
+- Tailcat server mode (`microlink_config_t.tailcat`), new files
+  `microlink/components/microlink/src/ml_tailcat.c`, `src/ml_tailcat_wire.c`,
+  `include/ml_tailcat_wire.h` and the host test `test/tailcat_wire_test.c` (vectors from
+  Tailcat v0.8.0's Go code), with hooks in `microlink.c` (no auth key needed in this mode,
+  init and destroy), `ml_coord.c` (the coord task runs `ml_tailcat_coord_run` instead of the
+  control-plane client) and `ml_wg_mgr.c` (meow handling, the pre-shared key and each client's
+  IPv6 address on its WireGuard peer, the unit's IPv6 tunnel address, IPv4 from the tunnel
+  dropped before lwIP, no peer cache in NVS, and a CallMeMaybe after every `meowed`: a client
+  keeps its disco key across runs and learns the unit's UDP endpoints only from that message, so
+  without it a restarted client stays on the relay). The unit's IPv6 address is written into the
+  netif directly, not with `netif_ip6_addr_set_state()`: that fires esp_netif's status
+  callback, which would take the WireGuard device for an esp_netif. Its IPv6 MTU (`mtu6`) is set
+  with the IPv4 one, because this netif is not added with `netif_add()`. Every new microlink path is
+  behind `config.tailcat`, except that the WireGuard netif's teardown also clears the Tailcat
+  IPv6 route hook's netif (always NULL in Tailscale mode); the wireguardif IPv6 changes above
+  apply in both modes. The route hook itself is
+  only compiled with `CONFIG_LWIP_HOOK_IP6_ROUTE_CUSTOM`.
+
+- `__init__.py`, `tailscale.h`, `tailscale.cpp`: optional `tailcat:` block (`allow` client node
+  keys, `derp_host`, `derp_ipv4`, `derp_port`, `region_id`) that starts microlink in Tailcat
+  mode. It cannot be combined with `auth_key`, `login_server`, `derp_region` or
+  `netcheck_override`, and sets `CONFIG_LWIP_HOOK_IP6_ROUTE_CUSTOM`. In this mode no auth key is
+  needed, Reconnect restarts the instance (there is no control-plane client to rebind), and no
+  `use_address` hint is given (there is no IPv4 tunnel address). Without `tailcat:` nothing
+  changes.
+
 Everything else is unmodified so a newer upstream release can be diffed and merged.
 
 ## Updating

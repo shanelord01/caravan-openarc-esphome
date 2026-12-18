@@ -1,0 +1,100 @@
+# Test build: Openarc on the Freenove ESP32-S3-WROOM board as a Tailcat server, in place of
+# Tailscale. No account and no control plane: the unit connects to one Tailcat relay and prints
+# its "tc..." address on the serial console (not the logger). A client whose node key is in
+# tailcat_allow_key runs `tailcat <address> 80` to reach the page over the tunnel.
+#
+# Not a release build. The RedVision link stays off: connection mode "Off (phone app)" and no
+# BLE auto-connect, so this board never takes the display from the van's own unit.
+#
+# Needs in firmware/secrets.yaml (not committed):
+#   tailcat_allow_key: "nodekey:..."   # from `tailcat genkey --client`
+# Build: esphome -s components_source ../components compile caravan-freenove-tailcat.yaml
+
+substitutions:
+  name: openarc
+  friendly_name: Caravan
+  version: dev
+  ref: caravan
+  components_source: github://shanelord01/caravan-openarc-esphome@${ref}
+  # No update source: the release firmware has the RedVision link on, so this test build must
+  # never offer it. (.invalid never resolves.)
+  manifest_url: https://updates.invalid/none.json
+  release_board: freenove-s3
+  button_pin: GPIO0
+
+packages:
+  common: !include caravan-common.yaml
+  switches: !include caravan-switches.yaml
+  settings: !include caravan-settings.yaml
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_SPIRAM_USE_MALLOC: y
+      CONFIG_LWIP_MAX_SOCKETS: "24"
+      CONFIG_LWIP_TCPIP_TASK_STACK_SIZE: "6144"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0
+
+time:
+  - platform: sntp
+    id: tailscale_time
+
+tailscale:
+  hostname: ${name}
+  max_peers: 16
+  tailcat:
+    allow:
+      - !secret tailcat_allow_key
+    # Tailcat's public relay in San Francisco (region 302 of https://tailcat.dev/derpmap.json).
+    derp_host: tc302a.ipn.dev
+    derp_ipv4: 208.111.39.38
+    region_id: 302
+
+binary_sensor:
+  - platform: tailscale
+    connected:
+      name: "VPN Connected"
+      id: vpn_connected
+
+switch:
+  - platform: tailscale
+    vpn_enabled:
+      name: "VPN Enabled"
+      restore_mode: RESTORE_DEFAULT_ON
+      entity_category: config
+
+# RedVision link off (merged by id into caravan-common.yaml).
+select:
+  - id: !extend connection_mode
+    initial_option: "Off (phone app)"
+
+ble_client:
+  - id: !extend redarc_display
+    auto_connect: false
+
+# Test-only memory readings for the Tailcat proof of concept (merged with caravan-common.yaml's).
+sensor:
+  - platform: template
+    name: "Free PSRAM"
+    unit_of_measurement: B
+    accuracy_decimals: 0
+    update_interval: 30s
+    entity_category: diagnostic
+    lambda: return (float) heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  - platform: template
+    name: "Lowest Free Internal Memory"
+    unit_of_measurement: B
+    accuracy_decimals: 0
+    update_interval: 30s
+    entity_category: diagnostic
+    lambda: return (float) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <vector>
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
 
@@ -48,6 +49,18 @@ class TailscaleComponent : public Component {
   void set_netcheck_override_threshold(uint32_t ms) { this->netcheck_override_threshold_ms_ = ms; }
   void set_derp_tls_verify(bool enabled) { this->derp_tls_verify_ = enabled; }
   void set_derp_region(uint16_t region) { this->derp_region_ = region; }
+  // redarc-rbus-esphome: Tailcat server mode (see microlink's src/ml_tailcat.c). No auth key or
+  // control plane; clients whose node key is added here may connect over the given relay.
+  void set_tailcat_relay(const std::string &host, const std::string &ipv4, uint16_t port, uint16_t region) {
+    this->tailcat_ = true;
+    this->tailcat_host_ = host;
+    this->tailcat_ipv4_ = ipv4;
+    this->tailcat_port_ = port;
+    this->tailcat_region_ = region;
+  }
+  void add_tailcat_allow_key(const std::vector<uint8_t> &key) {
+    if (key.size() == 32) this->tailcat_allow_.insert(this->tailcat_allow_.end(), key.begin(), key.end());
+  }
 #ifdef USE_SWITCH
   void set_debug_log_switch(switch_::Switch *sw) { this->debug_log_switch_ = sw; }
 #endif
@@ -56,6 +69,7 @@ class TailscaleComponent : public Component {
   bool is_auth_key_overridden() const { return this->auth_key_overridden_; }
   // redarc-rbus-esphome: true when there is a key to register with (YAML or one saved on the device).
   bool has_auth_key() const {
+    if (this->tailcat_) return true;  // Tailcat mode needs none
     return !(this->auth_key_overridden_ ? this->runtime_auth_key_ : this->auth_key_).empty();
   }
 #ifdef USE_TEXT
@@ -174,6 +188,12 @@ class TailscaleComponent : public Component {
   uint32_t netcheck_override_threshold_ms_{10};
   bool derp_tls_verify_{true};
   uint16_t derp_region_{0};  // home DERP region set in YAML; 0 = built-in default
+  bool tailcat_{false};
+  std::string tailcat_host_;
+  std::string tailcat_ipv4_;
+  uint16_t tailcat_port_{443};
+  uint16_t tailcat_region_{0};
+  std::vector<uint8_t> tailcat_allow_;  // allowed client node keys, 32 bytes each
 
   // Runtime
   microlink_t *ml_{nullptr};
