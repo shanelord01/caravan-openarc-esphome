@@ -49,8 +49,9 @@ class TailscaleComponent : public Component {
   void set_netcheck_override_threshold(uint32_t ms) { this->netcheck_override_threshold_ms_ = ms; }
   void set_derp_tls_verify(bool enabled) { this->derp_tls_verify_ = enabled; }
   void set_derp_region(uint16_t region) { this->derp_region_ = region; }
-  // redarc-rbus-esphome: Tailcat server mode (see microlink's src/ml_tailcat.c). No auth key or
-  // control plane; clients whose node key is added here may connect over the given relay.
+  // esphome-tailcat: a Tailcat server (see microlink's src/ml_tailcat.c), beside the tailnet
+  // with an auth key, alone without. Clients whose node key is added here may connect over
+  // the given relay.
   void set_tailcat_relay(const std::string &host, const std::string &ipv4, uint16_t port, uint16_t region) {
     this->tailcat_ = true;
     this->tailcat_host_ = host;
@@ -58,6 +59,9 @@ class TailscaleComponent : public Component {
     this->tailcat_port_ = port;
     this->tailcat_region_ = region;
   }
+  // esphome-tailcat: move to another relay region (new address); new keys and address.
+  void request_tailcat_repair();
+  void request_tailcat_forget_identity();
   void add_tailcat_allow_key(const std::vector<uint8_t> &key) {
     if (key.size() == 32) this->tailcat_allow_.insert(this->tailcat_allow_.end(), key.begin(), key.end());
   }
@@ -69,7 +73,6 @@ class TailscaleComponent : public Component {
   bool is_auth_key_overridden() const { return this->auth_key_overridden_; }
   // redarc-rbus-esphome: true when there is a key to register with (YAML or one saved on the device).
   bool has_auth_key() const {
-    if (this->tailcat_) return true;  // Tailcat mode needs none
     return !(this->auth_key_overridden_ ? this->runtime_auth_key_ : this->auth_key_).empty();
   }
 #ifdef USE_TEXT
@@ -85,6 +88,10 @@ class TailscaleComponent : public Component {
   }
   void set_ha_connected_binary_sensor(binary_sensor::BinarySensor *sensor) {
     this->ha_connected_sensor_ = sensor;
+  }
+  // esphome-tailcat
+  void set_tailcat_connected_binary_sensor(binary_sensor::BinarySensor *sensor) {
+    this->tailcat_connected_sensor_ = sensor;
   }
   void set_vpn_auto_rollback_binary_sensor(binary_sensor::BinarySensor *sensor) {
     this->vpn_auto_rollback_sensor_ = sensor;
@@ -129,6 +136,9 @@ class TailscaleComponent : public Component {
   }
   void set_login_server_text_sensor(text_sensor::TextSensor *sensor) {
     this->login_server_sensor_ = sensor;
+  }
+  void set_tailcat_relay_text_sensor(text_sensor::TextSensor *sensor) {  // esphome-tailcat
+    this->tailcat_relay_sensor_ = sensor;
   }
   void set_auth_key_status_text_sensor(text_sensor::TextSensor *sensor) {
     this->auth_key_status_sensor_ = sensor;
@@ -194,6 +204,7 @@ class TailscaleComponent : public Component {
   uint16_t tailcat_port_{443};
   uint16_t tailcat_region_{0};
   std::vector<uint8_t> tailcat_allow_;  // allowed client node keys, 32 bytes each
+  bool tailcat_forget_pending_{false};  // erase Tailcat's keys before the next start
 
   // Runtime
   microlink_t *ml_{nullptr};
@@ -228,6 +239,7 @@ class TailscaleComponent : public Component {
   std::atomic<bool> vpn_stopping_{false};
 
   // Reconnect state machine
+  uint32_t full_restart_timeout_ms_() const;  // esphome-tailcat
   enum ReconnectPhase : uint8_t { RECONNECT_IDLE, RECONNECT_REBIND, RECONNECT_FULL, RECONNECT_REBOOT };
   ReconnectPhase reconnect_phase_{RECONNECT_IDLE};
   uint32_t reconnect_start_ms_{0};
@@ -256,6 +268,7 @@ class TailscaleComponent : public Component {
   binary_sensor::BinarySensor *key_expiry_warning_sensor_{nullptr};
   binary_sensor::BinarySensor *ha_connected_sensor_{nullptr};
   binary_sensor::BinarySensor *vpn_auto_rollback_sensor_{nullptr};
+  binary_sensor::BinarySensor *tailcat_connected_sensor_{nullptr};  // esphome-tailcat
 #endif
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *ip_address_sensor_{nullptr};
@@ -272,6 +285,7 @@ class TailscaleComponent : public Component {
   text_sensor::TextSensor *control_plane_sensor_{nullptr};
   text_sensor::TextSensor *login_server_sensor_{nullptr};
   text_sensor::TextSensor *auth_key_status_sensor_{nullptr};
+  text_sensor::TextSensor *tailcat_relay_sensor_{nullptr};  // esphome-tailcat
 #endif
 #ifdef USE_SENSOR
   sensor::Sensor *peers_total_sensor_{nullptr};
@@ -298,6 +312,25 @@ class TailscaleReconnectButton : public button::Button, public Component {
 
  protected:
   void press_action() override { this->parent_->request_reconnect(); }
+  TailscaleComponent *parent_{nullptr};
+};
+
+// esphome-tailcat
+class TailcatRepairButton : public button::Button, public Component {
+ public:
+  void set_parent(TailscaleComponent *parent) { this->parent_ = parent; }
+
+ protected:
+  void press_action() override { this->parent_->request_tailcat_repair(); }
+  TailscaleComponent *parent_{nullptr};
+};
+
+class TailcatForgetIdentityButton : public button::Button, public Component {
+ public:
+  void set_parent(TailscaleComponent *parent) { this->parent_ = parent; }
+
+ protected:
+  void press_action() override { this->parent_->request_tailcat_forget_identity(); }
   TailscaleComponent *parent_{nullptr};
 };
 #endif

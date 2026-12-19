@@ -1,7 +1,8 @@
-# Test build: Openarc on the Freenove ESP32-S3-WROOM board as a Tailcat server, in place of
-# Tailscale. No account and no control plane: the unit connects to one Tailcat relay and prints
-# its "tc..." address on the serial console (not the logger). A client whose node key is in
-# tailcat_allow_key runs `tailcat <address> 80` to reach the page over the tunnel.
+# Test build: Openarc on the Freenove ESP32-S3-WROOM board with Tailscale and Tailcat side by
+# side. Tailscale (caravan-tailscale.yaml) joins the tailnet once an auth key is entered on the
+# page. Tailcat needs no account: the unit picks the nearest tailcat.dev relay region once, keeps
+# it, and prints its "tc..." address on the serial console (not the logger). A client whose node
+# key is in tailcat_allow_key runs `tailcat <address> 80` to reach the page over the tunnel.
 #
 # Not a release build. The RedVision link stays off: connection mode "Off (phone app)" and no
 # BLE auto-connect, so this board never takes the display from the van's own unit.
@@ -26,6 +27,7 @@ packages:
   common: !include caravan-common.yaml
   switches: !include caravan-switches.yaml
   settings: !include caravan-settings.yaml
+  tailscale: !include caravan-tailscale.yaml
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -45,35 +47,34 @@ psram:
 logger:
   hardware_uart: UART0
 
-time:
-  - platform: sntp
-    id: tailscale_time
-
+# Merged into caravan-tailscale.yaml's tailscale: block.
 tailscale:
-  hostname: ${name}
-  max_peers: 16
   tailcat:
     allow:
       - !secret tailcat_allow_key
-    # Tailcat's public relay in San Francisco (region 302 of https://tailcat.dev/derpmap.json).
-    derp_host: tc302a.ipn.dev
-    derp_ipv4: 208.111.39.38
-    region_id: 302
 
 binary_sensor:
   - platform: tailscale
-    connected:
-      name: "VPN Connected"
-      id: vpn_connected
+    tailcat_connected:
+      name: "Tailcat Relay Connected"
 
-switch:
+text_sensor:
   - platform: tailscale
-    vpn_enabled:
-      name: "VPN Enabled"
-      restore_mode: RESTORE_DEFAULT_ON
+    tailcat_relay:
+      name: "Tailcat Relay"
+
+button:
+  - platform: tailscale
+    tailcat_repair:
+      name: "Tailcat Re-pair"
+      entity_category: config
+    tailcat_forget_identity:
+      name: "Tailcat Reset Identity"
       entity_category: config
 
-# RedVision link off (merged by id into caravan-common.yaml).
+# RedVision link off (merged by id into caravan-common.yaml). connection_mode restores its saved
+# value, so initial_option only holds on a fresh flash. auto_connect: false is what keeps this
+# board off the display whatever the mode says.
 select:
   - id: !extend connection_mode
     initial_option: "Off (phone app)"

@@ -2084,6 +2084,7 @@ static void parse_peers_from_map_response(microlink_t *ml, cJSON *root) {
         int swept = 0;
         for (int i = 0; i < ML_MAX_PEERS; i++) {
             if (!ml->peers[i].active) continue;
+            if (ml->peers[i].kind != ML_PEER_KIND_TAILNET) continue;   /* esphome-tailcat */
 
             bool present = false;
             cJSON *pj;
@@ -2326,7 +2327,13 @@ static int add_endpoints_to_json(microlink_t *ml, cJSON *root) {
 /* One region of a DERPMap into the next free ml->derp_regions[] slot. */
 static void derp_map_add_region(microlink_t *ml, cJSON *region_obj) {
     if (ml->derp_region_count >= ML_MAX_DERP_REGIONS) return;
-    ml_derp_region_t *r = &ml->derp_regions[ml->derp_region_count];
+    ml_derp_region_from_json(&ml->derp_regions[ml->derp_region_count], region_obj);
+    ml->derp_region_count++;
+}
+
+/* esphome-tailcat: one DERPMap region object into *r, so Tailcat's map (ml_tailcat.c) is
+ * read by the same parser. Was the body of derp_map_add_region. */
+void ml_derp_region_from_json(ml_derp_region_t *r, cJSON *region_obj) {
     memset(r, 0, sizeof(*r));
 
     cJSON *rid = cJSON_GetObjectItem(region_obj, "RegionID");
@@ -2394,8 +2401,6 @@ static void derp_map_add_region(microlink_t *ml, cJSON *region_obj) {
                  r->nodes[ni].derp_port ? r->nodes[ni].derp_port : 443,
                  r->nodes[ni].stun_only ? " stun-only" : "");
     }
-
-    ml->derp_region_count++;
 }
 
 /* After the last region: log, refresh the netcheck measurements and apply the
@@ -2703,6 +2708,7 @@ static void map_sliced_peers(microlink_t *ml) {
         int swept = 0;
         for (int i = 0; i < ML_MAX_PEERS; i++) {
             if (!ml->peers[i].active) continue;
+            if (ml->peers[i].kind != ML_PEER_KIND_TAILNET) continue;   /* esphome-tailcat */
             bool present = false;
             for (int j = 0; j < key_count && !present; j++) {
                 present = memcmp(keys + (size_t)j * 32, ml->peers[i].public_key, 32) == 0;
@@ -4089,17 +4095,18 @@ void ml_coord_task(void *arg) {
         }
     }
 
-    /* redarc-rbus-esphome: Tailcat mode has no control plane. ml_tailcat_coord_run points
-     * the DERP and STUN code at the configured relay and returns on shutdown. */
-    if (ml->config.tailcat) {
+    /* esphome-tailcat: Tailcat alone has no control plane. ml_tailcat_coord_run keeps
+     * Tailcat's relay and STUN going and returns on shutdown. */
+    if (!ml_tailnet_enabled(ml)) {
         ml_tailcat_coord_run(ml);
         ESP_LOGI(TAG, "Coord task exiting (Tailcat)");
         ml_task_exiting(ml);
-        ml_task_delete_self();
+        ml_task_delete_self();   /* redarc-rbus-esphome: its stack may be in PSRAM */
         return;
     }
 
     while (!(xEventGroupGetBits(ml->events) & ML_EVT_SHUTDOWN_REQUEST)) {
+
         /* Check for commands (non-blocking) */
         if (xQueueReceive(ml->coord_cmd_queue, &cmd, 0) == pdTRUE) {
             switch (cmd) {

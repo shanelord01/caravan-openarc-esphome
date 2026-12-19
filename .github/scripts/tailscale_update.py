@@ -48,8 +48,13 @@ PATCHES = [
      "VPN task stacks in PSRAM"),
     ("components/tailscale/tailscale.cpp", "GUARD_MAX_CRASHES",
      "crash guard (VPN paused after 3 crashes in a row)"),
-    ("firmware/caravan-tailscale.yaml", "derp_region: ${tailscale_derp_region}",
-     "home relay region set by the firmware (Sydney by default)"),
+    ("firmware/caravan-tailscale.yaml", "netcheck_override: true",
+     "home relay picked by measured latency (upstream netcheck_override)"),
+    ("microlink/components/microlink/src/ml_tailcat.c", 'ml_task_create(ml_relay_tx_task, "ml_tc_tx"',
+     "Tailcat relay task stacks in PSRAM"),
+    ("microlink/components/microlink/src/ml_coord.c",
+     "ml_task_delete_self();   /* redarc-rbus-esphome: its stack may be in PSRAM */",
+     "Tailcat-alone coord task frees its PSRAM stack"),
 ]
 
 

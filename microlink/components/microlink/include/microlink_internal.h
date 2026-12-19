@@ -308,6 +308,7 @@ typedef struct {
     uint16_t src_port;          /* Source port (for UDP packets) */
     uint8_t src_pubkey[32];     /* Source peer key (for DERP packets) */
     bool via_derp;              /* true if received via DERP, false if direct UDP */
+    uint8_t relay;              /* esphome-tailcat: ML_RELAY_* it came on (via_derp only) */
 } ml_rx_packet_t;
 
 /* Coordination command */
@@ -325,6 +326,7 @@ typedef struct {
         ML_PEER_REMOVE,
         ML_PEER_UPDATE_ENDPOINT,
     } action;
+    uint8_t kind;               /* esphome-tailcat: ML_PEER_KIND_*, 0 (tailnet) from coord */
     uint32_t vpn_ip;
     uint8_t public_key[32];
     uint8_t disco_key[32];
@@ -360,6 +362,7 @@ typedef struct {
 
 typedef struct {
     /* Identity */
+    uint8_t kind;               /* esphome-tailcat: ML_PEER_KIND_*, set before active */
     uint32_t vpn_ip;
     uint8_t public_key[32];
     uint8_t disco_key[32];
@@ -508,6 +511,25 @@ typedef struct {
     bool have_saved_session;
 } ml_derp_conn_t;
 
+/* esphome-tailcat: one DERP relay connection, so ml_derp.c can serve two: the tailnet's
+ * (ml->derp_relay, on ml->derp, ml->derp_tx_queue and ml->events) and Tailcat's (its own
+ * connection, queue, event group and node key, src/ml_tailcat.c). Filled once by
+ * ml_relay_init() before its tasks start, read-only afterwards. */
+#define ML_RELAY_TAILNET 0
+#define ML_RELAY_TAILCAT 1
+#define ML_PEER_KIND_TAILNET 0
+#define ML_PEER_KIND_TAILCAT 1
+typedef struct ml_relay {
+    microlink_t *ml;
+    ml_derp_conn_t *conn;
+    QueueHandle_t tx_queue;             /* ml_derp_tx_item_t */
+    EventGroupHandle_t events;          /* its ML_EVT_DERP_* bits (ML_EVT_SHUTDOWN_REQUEST stays in ml->events) */
+    const uint8_t *node_public;         /* login key for ClientInfo */
+    const uint8_t *node_private;
+    uint8_t id;                         /* ML_RELAY_*: tags received packets */
+    void (*tick)(struct ml_relay *r);   /* each writer loop (~50 ms) if set */
+} ml_relay_t;
+
 /* ============================================================================
  * Main Context
  * ========================================================================== */
@@ -585,6 +607,7 @@ struct microlink_s {
     /* DERP connection (owned exclusively by DERP I/O task after connect) */
     /* Connection setup by coord task, then handed to DERP I/O task */
     ml_derp_conn_t derp;
+    ml_relay_t derp_relay;              /* esphome-tailcat: the tailnet relay, see ml_relay_t */
 
     /* Sockets for net_io select() loop */
     int disco_sock4;                    /* UDP socket for DISCO + direct WG */
@@ -773,14 +796,8 @@ struct microlink_s {
     /* Debug flags (bitmask from NVS, checked at runtime for verbose logging) */
     uint8_t debug_flags;  /* bit 0: DISCO, bit 1: WG, bit 2: DERP, bit 3: coord */
 
-    /* redarc-rbus-esphome: Tailcat mode (config.tailcat), see src/ml_tailcat.c. Set once by
-     * ml_tailcat_init() in microlink_init() and read-only afterwards, except
-     * tailcat_next_vpn_ip (wg_mgr task only). */
-    uint8_t tailcat_psk[32];        /* WireGuard pre-shared key, kept in NVS */
-    uint8_t tailcat_ip6[16];        /* our tunnel address (tcAddrForKey of the node key) */
-    char *tailcat_address;          /* "tc..." address (PSRAM), NULL until known */
-    uint8_t (*tailcat_allow)[32];   /* own copy of config.tailcat_allow (PSRAM) */
-    uint32_t tailcat_next_vpn_ip;   /* internal IPv4 IDs for Tailcat clients, see ml_tailcat.c */
+    /* esphome-tailcat: Tailcat state (src/ml_tailcat.c), NULL when Tailcat is off. */
+    struct ml_tailcat *tc;
 
 #ifdef CONFIG_ML_ZERO_COPY_WG
     /* Zero-copy WG: raw PCB replaces disco_sock4 BSD socket */
@@ -798,7 +815,6 @@ void ml_net_io_task(void *arg);
 /* ml_derp.c */
 void ml_derp_tx_task(void *arg);
 void ml_derp_rx_task(void *arg);
-esp_err_t ml_derp_connect(microlink_t *ml);
 esp_err_t ml_wg_set_tx_copyfree(microlink_t *ml, bool on);
 void ml_derp_disconnect(microlink_t *ml);
 
@@ -814,6 +830,17 @@ void ml_rotate_node_key(microlink_t *ml);
 void ml_derp_free_saved_session(microlink_t *ml);
 esp_err_t ml_derp_queue_send(microlink_t *ml, const uint8_t *dest_key,
                               const uint8_t *data, size_t len);
+/* esphome-tailcat: the same, per relay (ml_derp.c). ml_derp_* act on ml->derp_relay, and
+ * ml_derp_queue_send picks the relay with ml_relay_for_key. */
+void ml_relay_init(ml_relay_t *r, microlink_t *ml, uint8_t id, ml_derp_conn_t *conn,
+                   QueueHandle_t tx_queue, EventGroupHandle_t events,
+                   const uint8_t *node_public, const uint8_t *node_private);
+void ml_relay_tx_task(void *arg);       /* arg: ml_relay_t* */
+void ml_relay_rx_task(void *arg);
+void ml_relay_disconnect(ml_relay_t *r);
+void ml_relay_free_saved_session(ml_relay_t *r);
+esp_err_t ml_relay_queue_send(ml_relay_t *r, const uint8_t *dest_key,
+                               const uint8_t *data, size_t len);
 
 /* ml_coord.c */
 void ml_coord_task(void *arg);
@@ -826,15 +853,20 @@ void ml_bind_sock_to_upstream(microlink_t *ml, int fd);
 /* ml_wg_mgr.c */
 void ml_wg_mgr_task(void *arg);
 
-/* redarc-rbus-esphome: Tailcat mode (src/ml_tailcat.c) */
-esp_err_t ml_tailcat_init(microlink_t *ml);          /* microlink_init(): PSK, address */
-void ml_tailcat_deinit(microlink_t *ml);
-void ml_tailcat_coord_run(microlink_t *ml);          /* coord task body; returns on shutdown */
-bool ml_tailcat_client_allowed(const microlink_t *ml, const uint8_t key[32]);
-uint32_t ml_tailcat_alloc_vpn_ip(microlink_t *ml);   /* wg_mgr task only */
+/* esphome-tailcat: Tailcat (src/ml_tailcat.c). Every hook is safe with Tailcat off. */
+esp_err_t ml_tailcat_init(microlink_t *ml);          /* microlink_init: keys, relay, address */
+esp_err_t ml_tailcat_start(microlink_t *ml);         /* microlink_start: relay tasks */
+void ml_tailcat_stop(microlink_t *ml);               /* microlink_stop: wake its relay socket */
+void ml_tailcat_deinit(microlink_t *ml);             /* microlink_destroy */
+bool ml_tailnet_enabled(const microlink_t *ml);      /* false only for Tailcat alone */
+void ml_tailcat_coord_run(microlink_t *ml);          /* coord task body without a tailnet */
+void ml_tailcat_rebind(microlink_t *ml);             /* network changed: redial its relay */
+void ml_tailcat_keys_lock(microlink_t *ml);          /* peer key/kind/active (no-op if off) */
+void ml_tailcat_keys_unlock(microlink_t *ml);
+ml_relay_t *ml_relay_for_key(microlink_t *ml, const uint8_t key[32]);
+bool ml_tailcat_relay_target(ml_relay_t *r, const char **host, int *port);
 struct pbuf;
 struct netif;
-err_t ml_tailcat_netif_input(struct pbuf *p, struct netif *inp);   /* WG netif input: IPv6 only */
 void ml_tailcat_set_route_netif(struct netif *netif);              /* tcpip thread only */
 void ml_wg_mgr_send_cmm(microlink_t *ml, uint32_t peer_vpn_ip);
 esp_err_t ml_wg_mgr_trigger_handshake(microlink_t *ml, uint32_t dest_vpn_ip);
@@ -850,6 +882,12 @@ esp_err_t ml_stun_send_probe_ipv6(microlink_t *ml, const uint8_t *server_ip6, ui
  * a STUN binding request in parallel, measures RTT, returns the
  * region_id with the lowest RTT. Returns 0 if nothing responded. */
 uint16_t ml_netcheck_pick_best_derp(microlink_t *ml);
+/* esphome-tailcat: ml_netcheck_pick_best_derp over any region list (rtt_ms may be NULL). */
+uint16_t ml_netcheck_pick_best_in(microlink_t *ml, const ml_derp_region_t *regions, int region_count,
+                                  uint16_t *rtt_ms);
+/* esphome-tailcat: one DERPMap region object into *r (ml_coord.c's parser). */
+struct cJSON;
+void ml_derp_region_from_json(ml_derp_region_t *r, struct cJSON *region_obj);
 
 /* Whether a region may be the home region: not marked Avoid by the control
  * plane and with at least one node that relays (not STUN-only). */

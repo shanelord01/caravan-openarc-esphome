@@ -41,6 +41,9 @@ static const char *TAG = "microlink";
 #define NVS_KEY_DISCO_PRI   "disco_pri"
 #define NVS_KEY_DISCO_PUB   "disco_pub"
 
+/* redarc-rbus-esphome: Tailcat's task handles, for free_parked_tasks */
+#include "ml_tailcat.h"
+
 /* X25519 from ml_x25519.h */
 #include "ml_x25519.h"
 
@@ -88,9 +91,12 @@ void ml_task_delete_self(void) {
  * every task has signed off. */
 static void free_parked_tasks(microlink_t *ml) {
 #if ML_EXT_STACKS
+    /* redarc-rbus-esphome: 5 and 6 are Tailcat's relay tasks (esphome-tailcat), when it runs. */
+    TaskHandle_t none = NULL;
     TaskHandle_t *tasks[] = { &ml->net_io_task, &ml->derp_tx_task, &ml->derp_rx_task,
-                              &ml->coord_task, &ml->wg_mgr_task };
-    for (int i = 0; i < 5; i++) {
+                              &ml->coord_task, &ml->wg_mgr_task,
+                              ml->tc ? &ml->tc->tx_task : &none, ml->tc ? &ml->tc->rx_task : &none };
+    for (int i = 0; i < 7; i++) {
         TaskHandle_t t = *tasks[i];
         if (!t || !(ml->ext_stack_mask & (1u << i))) continue;
         /* It signed off just before parking: give it a moment to get there. */
@@ -527,11 +533,17 @@ microlink_t *microlink_init(const microlink_config_t *config) {
         return NULL;
     }
 
-    /* redarc-rbus-esphome: Tailcat mode: pre-shared key, allow list, relay and address. */
+    /* esphome-tailcat: the tailnet relay (see ml_relay_t), then Tailcat's own keys, relay and
+     * address. A Tailcat failure leaves the tailnet running (ml->tc stays NULL); without a
+     * tailnet there is nothing left to run. */
+    ml_relay_init(&ml->derp_relay, ml, ML_RELAY_TAILNET, &ml->derp, ml->derp_tx_queue,
+                  ml->events, ml->wg_public_key, ml->wg_private_key);
     if (ml->config.tailcat && ml_tailcat_init(ml) != ESP_OK) {
         ESP_LOGE(TAG, "Tailcat setup failed");
-        microlink_destroy(ml);
-        return NULL;
+        if (!ml_tailnet_enabled(ml)) {
+            microlink_destroy(ml);
+            return NULL;
+        }
     }
 
     ESP_LOGI(TAG, "MicroLink v2 initialized (max_peers=%d)", ml->config.max_peers);
@@ -544,6 +556,12 @@ esp_err_t microlink_start(microlink_t *ml) {
     if (!ml) return ESP_ERR_INVALID_ARG;
     if (ml->state != ML_STATE_IDLE) {
         ESP_LOGW(TAG, "Already started (state=%d)", ml->state);
+        return ESP_ERR_INVALID_STATE;
+    }
+    /* redarc-rbus-esphome: a stop that timed out leaves tasks (and PSRAM stacks still to be
+     * freed) on this instance; a late DISCONNECT can set IDLE under them. Never start on it. */
+    if (ml->stop_incomplete) {
+        ESP_LOGW(TAG, "Not started: the last stop did not finish");
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -646,6 +664,16 @@ skip_bsd_socket:
     }
     __atomic_add_fetch(&ml->tasks_alive, 1, __ATOMIC_SEQ_CST);
 
+    /* esphome-tailcat: Tailcat's relay tasks (nothing with Tailcat off). */
+    if (ml_tailcat_start(ml) != ESP_OK) {
+        /* Only when a task cannot be made (no memory). A half-started Tailcat (writer without
+         * reader) must not stay up, so the whole start fails, as for any other task here, and
+         * the component retries with backoff. A heap too full for Tailcat's two stacks would not
+         * carry the tailnet's for long either. */
+        ESP_LOGE(TAG, "Failed to start Tailcat");
+        return ESP_FAIL;
+    }
+
     ret = ml_task_create(ml_coord_task, "ml_coord", ML_TASK_COORD_STACK,
                                    ml, ML_TASK_COORD_PRIO, &ml->coord_task, ML_TASK_COORD_CORE, &in_psram);
     if (ret == pdPASS && in_psram) ml->ext_stack_mask |= 1u << 3;
@@ -700,6 +728,7 @@ esp_err_t microlink_stop(microlink_t *ml) {
      * without invalidating the fd, so each task still closes its own socket
      * in its normal error path and there is no double-close / fd-reuse race. */
     if (ml->derp.sockfd >= 0) shutdown(ml->derp.sockfd, SHUT_RDWR);
+    ml_tailcat_stop(ml);   /* esphome-tailcat: the same for its relay socket */
     if (ml->coord_sock >= 0)  shutdown(ml->coord_sock,  SHUT_RDWR);
     /* TLS control-plane connection: coord_sock is -1 and the fd lives inside
      * the esp_tls handle — shut that down too so a blocked esp_tls_conn_read
@@ -752,11 +781,18 @@ esp_err_t microlink_stop(microlink_t *ml) {
 
     if (!ml->stop_incomplete) free_parked_tasks(ml);
 
-    ml->net_io_task = NULL;
-    ml->derp_tx_task = NULL;
-    ml->derp_rx_task = NULL;
-    ml->coord_task = NULL;
-    ml->wg_mgr_task = NULL;
+    /* redarc-rbus-esphome: a task whose PSRAM stack is not freed yet (this stop timed out) keeps
+     * its handle, so the second stop in microlink_destroy() can free it. Such a task parks
+     * rather than deleting itself, so the handle stays valid. Every other handle is cleared. */
+    {
+        TaskHandle_t none = NULL;
+        TaskHandle_t *h[] = { &ml->net_io_task, &ml->derp_tx_task, &ml->derp_rx_task,
+                              &ml->coord_task, &ml->wg_mgr_task,
+                              ml->tc ? &ml->tc->tx_task : &none, ml->tc ? &ml->tc->rx_task : &none };
+        for (int i = 0; i < 7; i++) {
+            if (!(ml->ext_stack_mask & (1u << i))) *h[i] = NULL;
+        }
+    }
 
     /* Stop HTTP config server */
     if (ml->config_httpd) {
@@ -844,7 +880,7 @@ void microlink_destroy(microlink_t *ml) {
     /* Delete event group */
     if (ml->events) vEventGroupDelete(ml->events);
 
-    ml_tailcat_deinit(ml);   /* redarc-rbus-esphome: frees the Tailcat state, wipes the PSK */
+    ml_tailcat_deinit(ml);   /* esphome-tailcat: frees the Tailcat state, wipes the PSK */
 
     /* Clear keys from memory */
     memset(ml->machine_private_key, 0, 32);
@@ -901,6 +937,7 @@ esp_err_t microlink_rebind(microlink_t *ml) {
      * fresh handshake (it watches ML_EVT_DERP_RECONNECT directly). */
     xEventGroupClearBits(ml->events, ML_EVT_DERP_CONNECTED);
     xEventGroupSetBits(ml->events, ML_EVT_DERP_RECONNECT);
+    ml_tailcat_rebind(ml);   /* esphome-tailcat: its own relay (no-op if off) */
 
     return ESP_OK;
 }
@@ -1045,7 +1082,8 @@ esp_err_t microlink_send(microlink_t *ml, uint32_t dest_vpn_ip,
 
     /* Find peer by VPN IP */
     for (int i = 0; i < ml->peer_count; i++) {
-        if (ml->peers[i].vpn_ip == dest_vpn_ip && ml->peers[i].active) {
+        if (ml->peers[i].vpn_ip == dest_vpn_ip && ml->peers[i].active &&
+            ml->peers[i].kind == ML_PEER_KIND_TAILNET) {   /* esphome-tailcat */
             /* TODO: Route through WireGuard tunnel */
             /* For now, queue via DERP as fallback */
             return ml_derp_queue_send(ml, ml->peers[i].public_key, data, len);

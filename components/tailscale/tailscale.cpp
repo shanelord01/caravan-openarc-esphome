@@ -52,6 +52,9 @@ static constexpr uint32_t STOP_TIMEOUT_MS = 30000;
 // instance first, and a reboot is the last resort, so it gets the most time.
 static constexpr uint32_t RECONNECT_REBIND_TIMEOUT_MS = 30000;
 static constexpr uint32_t RECONNECT_FULL_TIMEOUT_MS = 90000;
+// esphome-tailcat: Tailcat alone. A new identity fetches the map and measures every region before
+// it dials, and tailcat.dev may be slow, so the reboot rung waits longer.
+static constexpr uint32_t RECONNECT_FULL_TAILCAT_TIMEOUT_MS = 300000;
 // Consecutive out-of-memory tailnet-map fetches before the stack is restarted (#90).
 static constexpr uint8_t CTRL_NOMEM_RESTART_AFTER = 3;
 
@@ -77,6 +80,7 @@ void TailscaleComponent::apply_debug_log(bool enabled) {
   esp_log_level_set("ml_wg_mgr", level);
   esp_log_level_set("ml_stun", level);
   esp_log_level_set("ml_netcheck", level);
+  esp_log_level_set("ml_tailcat", level);  // esphome-tailcat
   esp_log_level_set("wg", level);  // wireguard-lwip
   esp_log_level_set("microlink", level);
   ESP_LOGI(TAG, "Microlink debug log: %s", enabled ? "ON" : "OFF");
@@ -280,22 +284,24 @@ void TailscaleComponent::start_microlink_() {
 
   // redarc-rbus-esphome: no key anywhere yet. Do not contact the control plane with an empty key;
   // the status hint tells the user where to enter one, and saving a key restarts this.
-  if (!this->has_auth_key()) {
-#ifdef USE_TEXT_SENSOR
+  // esphome-tailcat: with a tailcat: block, Tailcat starts alone and the tailnet joins once a key is saved.
+  if (!this->has_auth_key() && this->tailcat_allow_.empty()) {
     static const char *const NO_KEY_HINT = "No auth key yet - enter one on the ESP tab of the web page";
     if (this->setup_status_sensor_ != nullptr && this->setup_status_sensor_->state != NO_KEY_HINT) {
       this->setup_status_sensor_->publish_state(NO_KEY_HINT);
     }
-#endif
     return;
   }
   if (this->crash_paused_) {
-#ifdef USE_TEXT_SENSOR
     if (this->setup_status_sensor_ != nullptr && this->setup_status_sensor_->state != GUARD_PAUSED_HINT) {
       this->setup_status_sensor_->publish_state(GUARD_PAUSED_HINT);
     }
-#endif
     return;
+  }
+  if (this->tailcat_forget_pending_) {
+    // esphome-tailcat: no instance runs now (the old one has stopped), so the keys can go.
+    this->tailcat_forget_pending_ = false;
+    microlink_tailcat_forget_identity();
   }
 
   microlink_config_t config = {};
@@ -320,12 +326,13 @@ void TailscaleComponent::start_microlink_() {
   }
   config.ipn_version = this->ipn_version_.empty() ? nullptr : this->ipn_version_.c_str();
   if (this->tailcat_) {
-    config.auth_key = nullptr;
+    // esphome-tailcat: with an auth key the tailnet runs too; without one Tailcat runs alone.
+    if (effective_key.empty()) config.auth_key = nullptr;
     config.tailcat = true;
     config.tailcat_allow = reinterpret_cast<const uint8_t (*)[32]>(this->tailcat_allow_.data());
     config.tailcat_allow_count = static_cast<uint8_t>(this->tailcat_allow_.size() / 32);
     config.tailcat_region_id = this->tailcat_region_;
-    config.tailcat_derp_host = this->tailcat_host_.c_str();
+    config.tailcat_derp_host = this->tailcat_host_.empty() ? nullptr : this->tailcat_host_.c_str();
     config.tailcat_derp_ipv4 = this->tailcat_ipv4_.empty() ? nullptr : this->tailcat_ipv4_.c_str();
     config.tailcat_derp_port = this->tailcat_port_;
   }
@@ -609,9 +616,9 @@ void TailscaleComponent::loop() {
         if (this->is_connected()) {
           ESP_LOGI(TAG, "Reconnect: full restart succeeded");
           this->reconnect_phase_ = RECONNECT_IDLE;
-        } else if (elapsed > RECONNECT_FULL_TIMEOUT_MS) {
+        } else if (elapsed > this->full_restart_timeout_ms_()) {
           ESP_LOGE(TAG, "Reconnect: full restart failed after %us, rebooting device...",
-                   (unsigned) (RECONNECT_FULL_TIMEOUT_MS / 1000));
+                   (unsigned) (this->full_restart_timeout_ms_() / 1000));
           this->reconnect_phase_ = RECONNECT_REBOOT;
 #ifdef USE_CRASH_REPORT
           crash_report::note_restart("Tailscale could not reconnect");
@@ -641,8 +648,16 @@ void TailscaleComponent::dump_config() {
   }
   if (this->tailcat_) {
     // The address itself is printed on the serial console only (it holds the pre-shared key).
-    ESP_LOGCONFIG(TAG, "  Tailcat server: relay %s:%u, %u allowed client(s)", this->tailcat_host_.c_str(),
-                  (unsigned) this->tailcat_port_, (unsigned) (this->tailcat_allow_.size() / 32));
+    if (!this->tailcat_host_.empty()) {
+      ESP_LOGCONFIG(TAG, "  Tailcat server: own relay %s:%u, %u allowed client(s)", this->tailcat_host_.c_str(),
+                    (unsigned) this->tailcat_port_, (unsigned) (this->tailcat_allow_.size() / 32));
+    } else if (this->tailcat_region_ != 0) {
+      ESP_LOGCONFIG(TAG, "  Tailcat server: tailcat.dev region %u (pinned), %u allowed client(s)",
+                    (unsigned) this->tailcat_region_, (unsigned) (this->tailcat_allow_.size() / 32));
+    } else {
+      ESP_LOGCONFIG(TAG, "  Tailcat server: nearest tailcat.dev region, kept, %u allowed client(s)",
+                    (unsigned) (this->tailcat_allow_.size() / 32));
+    }
   }
   ESP_LOGCONFIG(TAG, "  DERP TLS Verify: %s", this->derp_tls_verify_ ? "on" : "off (private CA)");
   ESP_LOGCONFIG(TAG, "  Debug Log: switch-controlled (NVS-persisted)");
@@ -659,6 +674,12 @@ void TailscaleComponent::on_shutdown() {
     // The device is rebooting anyway, so cleanup is unnecessary.
     this->ml_ = nullptr;
   }
+}
+
+// esphome-tailcat: Tailcat alone gets the longer time (RECONNECT_FULL_TAILCAT_TIMEOUT_MS).
+uint32_t TailscaleComponent::full_restart_timeout_ms_() const {
+  const std::string &key = this->auth_key_overridden_ ? this->runtime_auth_key_ : this->auth_key_;
+  return this->tailcat_ && key.empty() ? RECONNECT_FULL_TAILCAT_TIMEOUT_MS : RECONNECT_FULL_TIMEOUT_MS;
 }
 
 bool TailscaleComponent::is_connected() const {
@@ -732,6 +753,12 @@ void TailscaleComponent::publish_state_() {
       (!this->connected_sensor_->has_state() || this->connected_sensor_->state != connected)) {
     this->connected_sensor_->publish_state(connected);
   }
+  if (this->tailcat_connected_sensor_ != nullptr) {   // esphome-tailcat (relay state below too)
+    bool tc = this->ml_ != nullptr && microlink_tailcat_connected(this->ml_);
+    if (!this->tailcat_connected_sensor_->has_state() || this->tailcat_connected_sensor_->state != tc) {
+      this->tailcat_connected_sensor_->publish_state(tc);
+    }
+  }
   if (!connected && this->key_expiry_warning_sensor_ != nullptr && this->key_expiry_warning_sensor_->has_state()) {
     this->key_expiry_warning_sensor_->invalidate_state();
   }
@@ -765,6 +792,25 @@ void TailscaleComponent::publish_state_() {
 #endif
 
 #ifdef USE_TEXT_SENSOR
+  if (this->tailcat_relay_sensor_ != nullptr) {  // esphome-tailcat
+    microlink_tailcat_status_t st;
+    std::string text;
+    if (this->ml_ != nullptr && microlink_tailcat_status(this->ml_, &st)) {
+      static const char *const NAMES[] = {"pending", "ok", "missing", "unreachable"};
+      text = (unsigned) st.state < 4 ? NAMES[st.state] : "unknown";
+      if (st.region_id != 0) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), " (region %u%s%s)", (unsigned) st.region_id, st.region_code[0] ? " " : "",
+                 st.region_code);
+        text += buf;
+      }
+    } else {
+      text = "off";
+    }
+    if (!this->tailcat_relay_sensor_->has_state() || this->tailcat_relay_sensor_->state != text) {
+      this->tailcat_relay_sensor_->publish_state(text);
+    }
+  }
   // Clear dynamic sensors when disconnected — publish empty + reset has_state_
   // so HA shows "Unknown" instead of blank.
   if (!connected) {
@@ -796,7 +842,10 @@ void TailscaleComponent::publish_state_() {
           hint = "Connecting to control plane...";
           break;
         default:
-          hint = !this->has_auth_key() ? "No auth key yet - enter one on the ESP tab of the web page"
+          // esphome-tailcat: without a key, Tailcat runs alone (see tailcat_relay for its state).
+          hint = !this->has_auth_key() && this->tailcat_
+                     ? "Tailcat only: enter an auth key on the ESP tab of the web page to join the tailnet too"
+                 : !this->has_auth_key() ? "No auth key yet - enter one on the ESP tab of the web page"
                  : !this->tailscale_user_enabled_ ? "Off: switch VPN Enabled on to connect"
                  : this->crash_paused_ ? GUARD_PAUSED_HINT
                                        : "Waiting for VPN...";
@@ -1137,6 +1186,33 @@ void TailscaleComponent::confirm_enable_rollback() {
   }
 }
 
+// esphome-tailcat
+void TailscaleComponent::request_tailcat_repair() {
+  if (this->ml_ == nullptr || !this->tailcat_) {
+    ESP_LOGW(TAG, "Tailcat re-pair: Tailcat is not running");
+    return;
+  }
+  esp_err_t err = microlink_tailcat_repair(this->ml_);
+  if (err == ESP_ERR_NOT_SUPPORTED) {
+    ESP_LOGW(TAG, "Tailcat re-pair: the relay is fixed in the YAML (derp_host or region_id)");
+  } else if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Tailcat re-pair failed (%d)", err);
+  } else {
+    ESP_LOGI(TAG, "Tailcat re-pair: picking another relay region");
+  }
+}
+
+void TailscaleComponent::request_tailcat_forget_identity() {
+  if (!this->tailcat_) return;
+  ESP_LOGW(TAG, "Tailcat identity reset: restarting with new keys (clients must pair again)");
+  this->tailcat_forget_pending_ = true;
+  if (this->ml_ != nullptr) {
+    this->detach_and_stop_instance_();
+    this->reconnect_phase_ = RECONNECT_FULL;
+    this->reconnect_start_ms_ = millis();
+  }
+}
+
 void TailscaleComponent::request_reconnect() {
   if (this->reconnect_phase_ != RECONNECT_IDLE) {
     ESP_LOGW(TAG, "Reconnect already in progress (phase %d)", this->reconnect_phase_);
@@ -1153,9 +1229,11 @@ void TailscaleComponent::request_reconnect() {
     ESP_LOGW(TAG, "Cannot reconnect: microlink not initialized");
     return;
   }
-  if (this->tailcat_) {
-    // redarc-rbus-esphome: microlink_rebind restarts the control-plane client, which Tailcat mode
-    // does not run. A new instance reconnects to the relay (same keys, same address).
+  const std::string &effective_key = this->auth_key_overridden_ ? this->runtime_auth_key_ : this->auth_key_;
+  if (this->tailcat_ && effective_key.empty()) {
+    // esphome-tailcat: microlink_rebind restarts the control-plane client, which Tailcat alone
+    // does not run. A new instance reconnects to the relay (same keys, same address). With a
+    // tailnet, rebind below reconnects the tailnet; Tailcat's relay reconnects by itself.
     ESP_LOGI(TAG, "Reconnect requested: restarting the Tailcat instance");
     this->detach_and_stop_instance_();
     this->reconnect_phase_ = RECONNECT_FULL;
