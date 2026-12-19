@@ -4,6 +4,9 @@
 #include "esphome/components/web_server_base/web_server_base.h"
 #include <string>
 #include <mutex>
+#ifdef USE_CARAVAN_PAIRING
+#include "esphome/components/tailscale/tailscale.h"
+#endif
 
 namespace esphome::caravan_auth {
 
@@ -11,6 +14,9 @@ static const uint8_t SESSIONS = 12;
 static const uint8_t CODES = 8;
 static const uint8_t NAME_LEN = 24;
 static const uint8_t TRY_SLOTS = 8;  // devices whose wrong passwords are counted separately
+static const uint8_t PHONES = 8;     // paired phones (Openarc Remote)
+static const uint8_t PHONE_NAME = 96;  // bytes: 64 characters, cut on a whole character if longer
+static const uint8_t PAIR_REQUESTS = 4;  // phones waiting for the admin's answer
 
 // What a request may do. Each level includes the ones below it.
 enum Level : uint8_t {
@@ -46,6 +52,19 @@ struct AuthStore {
   Session sessions[SESSIONS];
 } __attribute__((packed));
 
+// A phone paired with Openarc Remote: its Tailcat node key goes on the allow list.
+struct Phone {
+  uint8_t key[32];
+  char name[PHONE_NAME];
+  uint32_t added;  // Unix time, 0 if the clock wasn't set
+  uint32_t seen;   // last request over the tunnel, Unix time
+} __attribute__((packed));
+
+struct PhoneStore {
+  uint32_t magic;
+  Phone phones[PHONES];
+} __attribute__((packed));
+
 class CaravanAuth : public AsyncWebHandler, public Component {
  public:
   explicit CaravanAuth(web_server_base::WebServerBase *base) : base_(base) {}
@@ -57,6 +76,10 @@ class CaravanAuth : public AsyncWebHandler, public Component {
 
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
+  void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) override;
+#ifdef USE_CARAVAN_PAIRING
+  void set_tailscale(tailscale::TailscaleComponent *ts) { this->ts_ = ts; }
+#endif
 
  protected:
   uint32_t httpd_low_{0};  // least free web server stack seen, bytes
@@ -82,7 +105,7 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   void clear_sessions_(bool keep_kiosks);
   void save_();
   void send_json_(AsyncWebServerRequest *req, int code, const std::string &json, const std::string &cookie = "");
-  void state_(AsyncWebServerRequest *req, int s);
+  void state_(AsyncWebServerRequest *req, int s, Level lv);
   void login_(AsyncWebServerRequest *req);
   void login_page_(AsyncWebServerRequest *req);
   struct Tries {
@@ -96,6 +119,37 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   void failed_(AsyncWebServerRequest *req);
   void passed_(AsyncWebServerRequest *req);
   bool same_origin_(AsyncWebServerRequest *req) const;
+
+  // Phone pairing (pairing.cpp). Requests from a paired phone's tunnel get family access.
+  bool tunnel_key_(AsyncWebServerRequest *req, uint8_t key[32]) const;  // takes no lock
+  void tunnel_seen_(const uint8_t key[32]);
+  void app_(AsyncWebServerRequest *req, const std::string &url, bool tunnel);
+  bool pair_admin_(AsyncWebServerRequest *req, const std::string &url);
+  void clear_phones_();
+  void setup_pairing_();
+  void reset_pairing_();
+  void save_phones_();
+  void push_allow_();
+  std::string body_;          // a JSON request body, gathered by handleBody (web server task only)
+  bool body_over_{false};
+  PhoneStore phones_{};
+  ESPPreferenceObject phones_pref_;
+  bool seen_dirty_{false};
+  struct PairRequest {
+    char id[17];  // 16 hex digits, empty when the slot is free
+    uint8_t key[32];
+    char name[PHONE_NAME];
+    char check[8];  // "XXX-XXX"
+    uint32_t created;  // millis
+    uint32_t decided;  // millis of approve or reject, 0 while pending
+    uint8_t status;    // PairStatus
+  };
+  PairRequest requests_[PAIR_REQUESTS]{};
+  char code_[24]{};  // the one-time code on the Pair a phone page, empty when none
+  uint32_t code_made_{0};
+#ifdef USE_CARAVAN_PAIRING
+  tailscale::TailscaleComponent *ts_{nullptr};
+#endif
 
   web_server_base::WebServerBase *base_;
   std::string initial_;

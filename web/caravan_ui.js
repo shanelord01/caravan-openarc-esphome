@@ -1330,7 +1330,7 @@
     } else if (spage === 'access') {
       h += accessCard();
     } else if (spage === 'net') {
-      h += (wifiCard() + vpnCard()) || '<p class="mut">This unit has no network settings to change.</p>';
+      h += (wifiCard() + vpnCard() + phonesCard()) || '<p class="mut">This unit has no network settings to change.</p>';
     } else if (spage === 'screen') {
       h += screenCard();
     } else if (spage === 'storage') {
@@ -1790,6 +1790,79 @@
       (!on && find(/vpn reconnect/i, 'button') ? '<button class="b" data-act="vpnreconnect">Reconnect</button>' : '') +
       (en ? '<button class="b" data-act="vpntoggle">' + (isOn(en) ? 'Turn off' : 'Turn on') + '</button>' : '') + '</div></section>';
   }
+  // Openarc Remote: pair a phone with a one-time code (link and QR code), approve it by its check
+  // code, and the list of paired phones. Admin only; the unit answers 400 when it has no Tailcat.
+  var pair = null, pairBusy = false, pairLink = null, pairEnds = 0, pairAt = 0;
+  function loadPair() {
+    if (pairBusy) return Promise.resolve();
+    pairBusy = true;
+    pairAt = Date.now();
+    return authPost('/auth/pair_state').then(function (j) {
+      pair = j; pairBusy = false;
+      if (!j.code) pairLink = null;
+      else pairEnds = Date.now() + j.expires_in * 1000;
+      schedule();
+    }, function () { pair = false; pairBusy = false; schedule(); });
+  }
+  function qrSvg(q) {
+    if (!q || !q.size) return '';
+    var d = '', n = q.size;
+    q.rows.forEach(function (r, y) {
+      var run = 0;
+      for (var x = 0; x <= n; x++) {
+        var on = x < n && (parseInt(r.charAt(x >> 2), 16) >> (3 - (x & 3))) & 1;
+        if (on) run++;
+        else if (run) { d += 'M' + (x - run + 4) + ' ' + (y + 4) + 'h' + run + 'v1h-' + run + 'z'; run = 0; }
+      }
+    });
+    return '<svg class="qr" viewBox="0 0 ' + (n + 8) + ' ' + (n + 8) + '" role="img" aria-label="QR code for pairing" shape-rendering="crispEdges">' +
+      '<rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
+  }
+  function when(t) { return t ? new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+  function phonesCard() {
+    if (!isAdmin()) return '';
+    if (pair === null || Date.now() - pairAt > (pair ? 15000 : 30000)) loadPair();  // fresh on each visit
+    if (!pair) return '';
+    var h = '<section class="glass card"><h3>' + ic('shield', 20) + 'Openarc Remote</h3>' +
+      '<p class="mut">Phones paired here reach this unit from anywhere with the Openarc Remote app. They can see and switch, not change settings.</p>';
+    var left = Math.max(0, Math.round((pairEnds - Date.now()) / 1000));
+    if (pair.code && pairLink) {
+      h += '<div class="pair"><p><b>Pair a phone</b></p>' +
+        '<p class="mut">On this phone, tap Open in Openarc Remote. For another phone, scan the code with its camera or in the app.</p>' +
+        qrSvg(pairLink.qr) +
+        '<a class="b wide acc" href="' + esc(pairLink.link) + '">Open in Openarc Remote</a>' +
+        '<p class="mut">The code works once and ends in ' + Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2) + '.</p>' +
+        '<button class="b wide" data-act="pairstop">Cancel</button></div>';
+    } else if (pair.code) {
+      h += '<p class="mut">A pairing code is open on another device.</p><button class="b wide" data-act="pairstop">Cancel it</button>';
+    } else {
+      h += '<button class="b wide acc" data-act="pairstart">Pair a phone</button>';
+    }
+    (pair.pending || []).forEach(function (r) {
+      h += '<div class="pair ask"><p><b>' + esc(r.name) + '</b> wants to pair</p>' +
+        '<p class="mut">Check code <b>' + esc(r.check) + '</b>. Approve only if the phone shows the same code.</p>' +
+        '<div class="row"><button class="b" data-act="pairno" data-n="' + esc(r.id) + '">Reject</button>' +
+        '<button class="b acc" data-act="pairyes" data-n="' + esc(r.id) + '">Approve</button></div></div>';
+    });
+    var ps = pair.phones || [];
+    h += accRow('Paired phones', ps.length ? ps.length + ' of ' + pair.max : 'None', '', '');
+    ps.forEach(function (p) {
+      var info = [p.added ? 'paired ' + when(p.added) : '', p.seen ? 'last seen ' + when(p.seen) : ''].filter(Boolean).join(', ');
+      h += '<div class="acr sub"><span>' + esc(p.name) + (info ? '<br><small class="mut">' + esc(info) + '</small>' : '') + '</span>' +
+        '<button class="lnk" data-act="phonedel" data-n="' + p.id + '">Remove</button></div>';
+    });
+    h += accRow('Reset remote access', 'New address; every phone pairs again', 'pairreset', 'Reset');
+    if (accOpen === 'pairreset')
+      h += '<div class="af"><p class="warnt">Every paired phone stops connecting and has to pair again.</p>' +
+        '<button class="b wide warn" data-act="pairresetgo">Reset remote access</button></div>';
+    return h + '</section>';
+  }
+  // While a code or a request is open, the card follows the unit every 3 seconds.
+  setInterval(function () {
+    if (view === 'settings' && spage === 'net' && pair && (pair.code || (pair.pending || []).length)) loadPair();
+    else if (pair && pair.code) schedule();
+  }, 3000);
+
   // AtomS3R only: the screen's settings. Other boards have none of these entities, so no card.
   // This browser's timezone as the unit's "Timezone" text: "Name|std|dst|M.w.d.secs|M.w.d.secs",
   // offsets in seconds positive west of UTC as in POSIX. The DST rules come from the two offset
@@ -2130,6 +2203,12 @@
     else if (a === 'kioskadd') authPost('/auth/kiosk', 'name=' + encodeURIComponent((edit.kname || '').trim())).then(function () {
       edit.kname = undefined; accOpen = null; say('This device is now a kiosk.'); view = 'home'; location.hash = ''; return loadAuth();
     }, function (e) { say(e.message); });
+    else if (a === 'pairstart') authPost('/auth/pair_start').then(function (j) { pairLink = j; return loadPair(); }, function (e) { say(e.message); });
+    else if (a === 'pairstop') authPost('/auth/pair_stop').then(function () { pairLink = null; return loadPair(); }, function (e) { say(e.message); });
+    else if (a === 'pairyes') authPost('/auth/pair_approve', 'id=' + encodeURIComponent(n)).then(function () { pairLink = null; say('Phone paired.'); return loadPair(); }, function (e) { say(e.message); return loadPair(); });
+    else if (a === 'pairno') authPost('/auth/pair_reject', 'id=' + encodeURIComponent(n)).then(function () { say('Request turned down.'); return loadPair(); }, function (e) { say(e.message); return loadPair(); });
+    else if (a === 'phonedel') { if (confirm('Remove this phone? It stops connecting straight away.')) authPost('/auth/phone_remove', 'id=' + n).then(function () { say('Phone removed.'); return loadPair(); }, function (e) { say(e.message); }); }
+    else if (a === 'pairresetgo') authPost('/auth/pair_reset').then(function () { accOpen = null; pairLink = null; say('Remote access reset. Pair your phones again.'); return loadPair(); }, function (e) { say(e.message); });
     else if (a === 'kioskdel') authPost('/auth/kiosk_remove', 'id=' + n).then(function () { say('Kiosk removed.'); return loadAuth(); }, function (e) { say(e.message); });
     else if (a === 'signout') authPost('/auth/logout').then(function () { location.replace('/'); });
     else if (a === 'signoutall') authPost('/auth/signout_all').then(function () { say('Other devices signed out. Kiosks stay signed in.'); });
@@ -2320,6 +2399,8 @@
     '.hero{width:76px;height:76px;margin:4px auto 6px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;box-shadow:0 0 30px var(--acc)}' +
     '.okt{display:flex;align-items:center;gap:6px;color:#3f9a47;font-weight:600}.wait{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}' +
     '.opt{display:block;width:100%;text-align:left;margin:10px 0 0;padding:14px;border-radius:18px;border:1px solid var(--edge);background:var(--field)}.opt b{display:block}.opt span{font-size:13px;color:var(--mut)}.opt.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}' +
+    '.qr{display:block;width:min(260px,100%);margin:12px auto;border-radius:8px}.pair{margin-top:10px}.pair.ask{border-top:1px solid var(--edge);padding-top:10px}' +
+    'a.b{display:block;box-sizing:border-box;text-align:center;text-decoration:none}' +
     '.codes ol{columns:2;font:15px/1.9 ui-monospace,Menlo,monospace;padding-left:24px}.codes p{text-align:left}' +
     'details{margin:10px 0}summary{cursor:pointer;font-size:15px;padding:6px 0}' +
     '.srcs{display:grid;grid-template-columns:repeat(3,1fr);border-radius:22px;padding:14px 4px}' +

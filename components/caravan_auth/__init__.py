@@ -7,6 +7,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import web_server_base
 from esphome.const import CONF_ID
+from esphome.core import CORE
 
 DEPENDENCIES = ["web_server_base", "esp32"]
 AUTO_LOAD = ["sha256"]
@@ -35,3 +36,9 @@ async def to_code(config):
     cg.add_build_flag("-Wl,--wrap=httpd_start")
     if CONF_INITIAL_PASSWORD in config:
         cg.add(var.set_initial_password(config[CONF_INITIAL_PASSWORD]))
+    # Phone pairing for Openarc Remote, on boards whose Tailscale component runs Tailcat.
+    ts_conf = CORE.config.get("tailscale")
+    if isinstance(ts_conf, dict) and "tailcat" in ts_conf:
+        ts = await cg.get_variable(ts_conf[CONF_ID])
+        cg.add(var.set_tailscale(ts))
+        cg.add_define("USE_CARAVAN_PAIRING")

@@ -107,6 +107,7 @@ void CaravanAuth::setup() {
     }
     this->save_();
   }
+  this->setup_pairing_();
   this->base_->add_handler_without_auth(this);
   // Log the web server task's least free stack each time it falls, to show the margin.
   this->set_interval("httpd_stack", 60000, [this]() {
@@ -154,6 +155,7 @@ void CaravanAuth::reset() {
   memset(this->admin_seen_, 0, sizeof(this->admin_seen_));
   this->save_();
   memset(this->tries_list_, 0, sizeof(this->tries_list_));
+  this->reset_pairing_();
   ESP_LOGW(TAG, "Passwords, backup codes, kiosks and sign-ins cleared: the page is open until a new admin password is set");
 }
 
@@ -354,9 +356,16 @@ Level CaravanAuth::needed_(AsyncWebServerRequest *req) const {
 bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef url = request->url_to(url_buf);
-  if (strncmp(url.c_str(), "/auth/", 6) == 0) return true;
+  if (strncmp(url.c_str(), "/auth/", 6) == 0 || strncmp(url.c_str(), "/app/v1/", 8) == 0) return true;
+  uint8_t key[32];
+  bool tunnel = this->tunnel_key_(request, key);
+  // Tunnel requests too: a browser on a phone whose tunnel is a system VPN could be rebound.
   if (request->method() != HTTP_GET && !this->host_ok_(request)) return true;
   std::lock_guard<std::mutex> lock(this->mu_);
+  if (tunnel) {  // a paired phone over Tailcat: family access, whatever cookie it sends
+    const_cast<CaravanAuth *>(this)->tunnel_seen_(key);
+    return this->needed_(request) > LEVEL_CONTROL;
+  }
   // A new unit with no admin password yet: the hotspot's own page answers, so its Wi-Fi can be set.
   if (!this->store_.has_pw && request->method() == HTTP_GET && this->hotspot_()) return false;
   int s = this->session_of_(request);
@@ -371,7 +380,8 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
 
 void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::string &json, const std::string &cookie) {
   httpd_req_t *r = *req;
-  const char *st = code == 200 ? "200 OK" : code == 401 ? "401 Unauthorized" : code == 403 ? "403 Forbidden"
+  const char *st = code == 200 ? "200 OK" : code == 202 ? "202 Accepted" : code == 401 ? "401 Unauthorized"
+                 : code == 403 ? "403 Forbidden" : code == 404 ? "404 Not Found" : code == 410 ? "410 Gone"
                  : code == 429 ? "429 Too Many Requests" : "400 Bad Request";
   httpd_resp_set_status(r, st);
   httpd_resp_set_type(r, "application/json");
@@ -509,8 +519,7 @@ bool CaravanAuth::same_origin_(AsyncWebServerRequest *req) const {
   return web_server_base::is_origin_allowed(origin, origin_len, host, host_len, nullptr);
 }
 
-void CaravanAuth::state_(AsyncWebServerRequest *req, int s) {
-  Level lv = this->level_of_(s);
+void CaravanAuth::state_(AsyncWebServerRequest *req, int s, Level lv) {
   int left = this->store_.codes_set ? __builtin_popcount((~this->store_.codes_used) & 0xFF) : 0;
   uint8_t role = s >= 0 ? this->store_.sessions[s].role : ROLE_EMPTY;
   static const char *const ROLES[] = {"guest", "user", "kiosk", "admin"};
@@ -541,21 +550,33 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   StringRef u = req->url_to(url_buf);
   std::string url(u.c_str());
   bool post = req->method() == HTTP_POST;
+  uint8_t key[32];
+  bool tunnel = this->tunnel_key_(req, key);
+  if (url.compare(0, 8, "/app/v1/") == 0) { this->app_(req, url, tunnel); return; }
+  this->body_.clear();  // a JSON body is only read by /app/v1/pair
+  this->body_over_ = false;
   if (req->method() != HTTP_GET && !this->host_ok_(req)) {
     this->send_json_(req, 403, "{\"error\":\"Open this page by the unit's address or openarc.local.\"}");
     return;
   }
   std::lock_guard<std::mutex> lock(this->mu_);
-  int s = this->session_of_(req);
-  Level lv = this->level_of_(s);
+  // A paired phone over Tailcat gets family access from its key, never more, cookie or not.
+  int s = tunnel ? -1 : this->session_of_(req);
+  Level lv = tunnel ? LEVEL_CONTROL : this->level_of_(s);
+  if (tunnel) this->tunnel_seen_(key);
 
-  if (url == "/auth/state") { this->state_(req, s); return; }
+  if (url == "/auth/state") { this->state_(req, s, lv); return; }
   if (post && !this->same_origin_(req)) {  // another website posting to this page
     this->send_json_(req, 403, "{\"error\":\"Request from another website refused.\"}");
     return;
   }
-  if (url == "/auth/login" && post) { this->login_(req); return; }
-  if (url == "/auth/logout" && post) {
+  if (url == "/auth/login" && post) {
+    // A sign-in over the tunnel would never be used (the key decides there), so none is made.
+    if (tunnel) this->send_json_(req, 403, "{\"error\":\"Sign in on the van Wi-Fi.\"}");
+    else this->login_(req);
+    return;
+  }
+  if (url == "/auth/logout" && post && !tunnel) {
     if (s >= 0) { memset(&this->store_.sessions[s], 0, sizeof(Session)); this->admin_seen_[s] = 0; this->save_(); }
     this->send_json_(req, 200, "{\"ok\":true}", std::string(COOKIE) + "=; Path=/; Max-Age=0");
     return;
@@ -591,6 +612,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   }
 #endif
 
+  if (this->pair_admin_(req, url)) return;
   if (url == "/auth/password") {  // the admin password
     std::string nw = req->arg("new");
     if (!this->check_admin_pw_(req, s, "current")) return;
