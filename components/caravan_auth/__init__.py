@@ -42,3 +42,5 @@ async def to_code(config):
         ts = await cg.get_variable(ts_conf[CONF_ID])
         cg.add(var.set_tailscale(ts))
         cg.add_define("USE_CARAVAN_PAIRING")
+        # The QR code library ESPHome's qr_code component uses, so a board with the screen links one copy.
+        cg.add_library("wjtje/qr-code-generator-library", "1.7.0")

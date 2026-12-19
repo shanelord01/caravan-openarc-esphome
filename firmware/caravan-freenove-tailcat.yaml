@@ -26,6 +26,7 @@ packages:
   switches: !include caravan-switches.yaml
   settings: !include caravan-settings.yaml
   tailscale: !include caravan-tailscale.yaml
+  tailcat: !include caravan-tailcat.yaml
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -47,30 +48,6 @@ psram:
 
 logger:
   hardware_uart: UART0
-
-# Merged into caravan-tailscale.yaml's tailscale: block. Phones are paired on the page
-# (Settings, Remote access, Pair a phone); no client key is built in.
-tailscale:
-  tailcat: {}
-
-binary_sensor:
-  - platform: tailscale
-    tailcat_connected:
-      name: "Tailcat Relay Connected"
-
-text_sensor:
-  - platform: tailscale
-    tailcat_relay:
-      name: "Tailcat Relay"
-
-button:
-  - platform: tailscale
-    tailcat_repair:
-      name: "Tailcat Re-pair"
-      entity_category: config
-    tailcat_forget_identity:
-      name: "Tailcat Reset Identity"
-      entity_category: config
 
 # RedVision link off (merged by id into caravan-common.yaml). connection_mode restores its saved
 # value, so initial_option only holds on a fresh flash. auto_connect: false is what keeps this

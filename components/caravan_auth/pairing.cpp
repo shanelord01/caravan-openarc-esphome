@@ -14,7 +14,7 @@
 #include <lwip/sockets.h>
 #ifdef USE_CARAVAN_PAIRING
 #include "esphome/components/network/util.h"
-#include "qrcodegen.h"
+#include <qrcodegen.h>  // wjtje/qr-code-generator-library (Nayuki, MIT), as ESPHome qr_code uses
 #endif
 
 namespace esphome::caravan_auth {

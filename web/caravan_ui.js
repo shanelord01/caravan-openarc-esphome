@@ -1824,7 +1824,7 @@
     if (!isAdmin()) return '';
     if (pair === null || Date.now() - pairAt > (pair ? 15000 : 30000)) loadPair();  // fresh on each visit
     if (!pair) return '';
-    var h = '<section class="glass card"><h3>' + ic('shield', 20) + 'Openarc Remote</h3>' +
+    var h = '<section class="glass card"><h3>' + ic('shield', 20) + 'Openarc Remote <span class="tag">Beta</span></h3>' +
       '<p class="mut">Phones paired here reach this unit from anywhere with the Openarc Remote app. They can see and switch, not change settings.</p>';
     var left = Math.max(0, Math.round((pairEnds - Date.now()) / 1000));
     if (pair.code && pairLink) {
@@ -2405,7 +2405,7 @@
     '.hero{width:76px;height:76px;margin:4px auto 6px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;box-shadow:0 0 30px var(--acc)}' +
     '.okt{display:flex;align-items:center;gap:6px;color:#3f9a47;font-weight:600}.wait{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}' +
     '.opt{display:block;width:100%;text-align:left;margin:10px 0 0;padding:14px;border-radius:18px;border:1px solid var(--edge);background:var(--field)}.opt b{display:block}.opt span{font-size:13px;color:var(--mut)}.opt.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}' +
-    '.qr{display:block;width:min(260px,100%);margin:12px auto;border-radius:8px}.pair{margin-top:10px}.pair.ask{border-top:1px solid var(--edge);padding-top:10px}' +
+    '.tag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;border:1px solid var(--edge);font-size:.7em;font-weight:600;vertical-align:middle;opacity:.8}.qr{display:block;width:min(260px,100%);margin:12px auto;border-radius:8px}.pair{margin-top:10px}.pair.ask{border-top:1px solid var(--edge);padding-top:10px}' +
     'a.b{display:block;box-sizing:border-box;text-align:center;text-decoration:none}' +
     '.codes ol{columns:2;font:15px/1.9 ui-monospace,Menlo,monospace;padding-left:24px}.codes p{text-align:left}' +
     'details{margin:10px 0}summary{cursor:pointer;font-size:15px;padding:6px 0}' +
