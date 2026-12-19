@@ -41,7 +41,10 @@ esphome:
             wifi::WiFiAP setup_net = w->get_sta();
             bool has_setup = !setup_net.get_ssid().empty();
             w->clear_sta();
+            // ESPHome 2026.12 sizes the list when the firmware is built (caravan_wifi asks for room).
+            #if ESPHOME_VERSION_CODE < VERSION_CODE(2026, 12, 0)
             w->init_sta(nets.size() + (has_setup ? 1 : 0));
+            #endif
             int8_t prio = 30;
             for (auto &n : nets) {
               wifi::WiFiAP ap;
@@ -129,6 +132,9 @@ wifi:
 
 captive_portal:
 
+# Room in the Wi-Fi station list for the networks saved on the page.
+caravan_wifi:
+
 # Wi-Fi setup straight after installing from the web installer (over the USB cable).
 improv_serial:
 
@@ -146,7 +152,7 @@ caravan_auth:
 
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth, crash_report, webasto_ac, lean_update]
+    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update]
     refresh: 0s
 
 esp32_ble:
