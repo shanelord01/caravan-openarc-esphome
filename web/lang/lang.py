@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Language files for the unit's page (web/caravan_ui.js).
+
+  lang.py en COLLECTED.json   write en.json from the text collected on the demo page (openarcCollectText)
+                              and the whole sentences in caravan_ui.js
+  lang.py check               check every language file against en.json
+  lang.py test                rewrite qps.json, the test language: every text in brackets with accents,
+                              so text the page leaves in English stands out
+  lang.py bundle [--test] PAGE.js   put every language into the page, replacing "var LANGS = {};"
+
+A language file maps the page's English text to the translation. "{name}" in a key stands for a
+number or a name and must appear in the translation too. Keys starting with "@" are settings:
+"@name" is the language's own name, shown in the language picker, and "@test": true marks a
+language made only for testing, which "bundle" leaves out unless given --test.
+"""
+import json
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+PH = re.compile(r'\{(\w+)\}')
+
+# Text the demo shows that is not the page's own wording: its sample switch and tank names,
+# numbers, dates and addresses. These stay as the unit or Home Assistant names them.
+SAMPLE = re.compile(r'^(Module \d|Rogue \d|Water Tank \d|Grey Water$|Bed Light|Kitchen Light|Lounge Light|'
+                    r'Toilet Light|External Lights|Ceiling Lights Master|Fresh Water Pump|Fridge$|Inverter$|'
+                    r'Starlink$|GPS$|Apple TV$|Demo caravan|Zone RV|Lounge tablet|\w+ chart$|http|tskey|D4:|'
+                    r'\d\d/\d\d/\d{4})')
+NUMBER = re.compile(r'^[+\-]?[\d.,/:% ]+\s*(A|V|W|Wh|kWh|times|days ago|hours ago|on)?$')
+
+# Text with a number or name in it, as a pattern: (what the demo shows, the key to use).
+PATTERNS = [
+    (r'^Step \d+ of \d+: .*$', 'Step {n} of {total}: {step}'),
+    (r'^\d+ tablet$', '{n} tablet'),
+    (r'^\d+ of \d+ left$', '{n} of {total} left'),
+    (r'^\d+% charging$', '{n}% charging'),
+    (r'^Access password off, \d+ kiosk$', 'Access password off, {n} kiosk'),
+    (r'^Display saved: .*$', 'Display saved: {address}'),
+    (r'^Paired display: .*$', 'Paired display: {address}'),
+    (r'^Read \d+ names\.$', 'Read {n} names.'),
+    (r'^Status: Connected, address .*$', 'Status: Connected, address {address}'),
+    (r'^The unit has learned what \d+ switches draw\.$', 'The unit has learned what {n} switches draw.'),
+    (r'^Version dev\. (.*)$', 'Version {version}. Up to date. Checks twice a day.'),
+    (r'^Version dev$', 'Version {version}'),
+    (r'^Status: .*$', 'Status: {status}'),
+    (r'^Display seen nearby: .*$', 'Display seen nearby: {name}'),
+    (r'^Auth key: .*$', 'Auth key: {source}'),
+    (r'^\d+ on$', '{n} on'),
+    (r'^\d+ hours ago$', '{n} hours ago'),
+    (r'^\d+ days ago$', '{n} days ago'),
+    (r'^\d+ times$', '{n} times'),
+]
+# Messages built from parts in caravan_ui.js, which the demo does not show.
+EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
+         'Put back how it was. The unit restarts to apply the dimming.', 'Saved {file}',
+         '{name} low', '{name} template', 'Language', 'English',
+         'Automatic follows your phone or computer. Set on this device only.']
+
+
+def load(p):
+    return json.loads(pathlib.Path(p).read_text(encoding='utf-8'))
+
+
+def write(p, d):
+    pathlib.Path(p).write_text(json.dumps(d, ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def source_texts():
+    """Whole pieces of text in caravan_ui.js's string literals, including views the demo cannot
+    reach (signed out, setup steps, errors). Entity names in Title Case are left out."""
+    src = (HERE.parent / 'caravan_ui.js').read_text(encoding='utf-8')
+    src = src[src.index('(function ()'):]
+    out = set()
+    for m in re.finditer(r"'((?:[^'\\\n]|\\.)*)'", src):
+        for part in re.split(r'<[^>]*>', m.group(1).replace("\\'", "'")):
+            t = part.strip()
+            if (re.fullmatch(r"[A-Z][A-Za-z0-9 ,.'?:()/%&-]+", t) and ' ' in t and not SAMPLE.match(t)
+                    and not re.fullmatch(r'([A-Z][A-Za-z]*|AC|SOC)( [A-Z][A-Za-z]*| AC| SOC)+', t)):
+                out.add(t)
+    return out
+
+
+def cmd_en(collected):
+    out = source_texts()
+    for k in load(collected):
+        if k.startswith('@') or not re.search(r'[A-Za-z]{2}', k) or SAMPLE.match(k):
+            continue
+        for rx, key in PATTERNS:
+            if re.match(rx, k):
+                k = key
+                break
+        else:
+            if NUMBER.match(k):
+                continue
+        out.add(k)
+    out.update(EXTRA)
+    en = {'@name': 'English'}
+    en.update({k: k for k in out})
+    write(HERE / 'en.json', en)
+    print(f'en.json: {len(en) - 1} texts')
+
+
+class Pairs(list):
+    """A JSON object's key and value pairs as written, so a repeated key is seen."""
+
+
+def problems(f, en):
+    """What is wrong with one language file, and how much of it is translated."""
+    out = []
+    if not re.fullmatch(r'[a-z]{2,3}(-[a-z0-9]{2,8})?', f.stem):
+        return ['name the file by its language code, such as de.json or pt-br.json'], 0
+    try:
+        pairs = json.loads(f.read_text(encoding='utf-8'), object_pairs_hook=Pairs)
+    except ValueError as e:
+        return [f'not valid JSON: {e}'], 0
+    if not isinstance(pairs, Pairs):
+        return ['must be an object of "English": "translation" pairs'], 0
+    seen = set()
+    for k, _ in pairs:
+        if k in seen:
+            out.append(f'"{k}" appears twice')
+        seen.add(k)
+    d = dict(pairs)
+    done = 0
+    if not isinstance(d.get('@name'), str) or not d['@name'].strip():
+        out.append('"@name" (the language\'s own name) is missing')
+    for k, v in d.items():
+        if k.startswith('@'):
+            continue
+        if k not in en:
+            out.append(f'"{k}" is not text the page shows (not in en.json)'); continue
+        if not isinstance(v, str):
+            out.append(f'"{k}" must be text'); continue
+        if v and sorted(PH.findall(k)) != sorted(PH.findall(v)):
+            out.append(f'"{k}" needs the same {{...}} parts in the translation')
+        if v and re.search(r'<[a-zA-Z/!]', v):
+            out.append(f'"{k}" has markup; translations are plain text')
+        done += bool(v)
+    return out, done
+
+
+def check_en(en):
+    """en.json's own keys must make safe patterns: real words around every {part}."""
+    return [f'en.json: "{k}" needs words around its {{...}} parts' for k in en
+            if not k.startswith('@') and (not re.search(r'[A-Za-z]', PH.sub('', k)) or re.search(r'\}\s*\{', k))]
+
+
+def langs():
+    return [f for f in sorted(HERE.glob('*.json')) if f.name != 'en.json']
+
+
+def cmd_check():
+    en = load(HERE / 'en.json')
+    total = len([k for k in en if not k.startswith('@')])
+    bad = check_en(en)
+    for m in bad:
+        print(m)
+    for f in langs():
+        out, done = problems(f, en)
+        for m in out:
+            print(f'{f.name}: {m}')
+        bad += out
+        print(f'{f.name}: {done} of {total} translated' + ('' if done == total else ', the rest shows in English'))
+    sys.exit(1 if bad else 0)
+
+
+def cmd_test():
+    acc = dict(zip('aceinouyACEINOUY', 'àçéîñøüýÀÇÉÎÑØÜÝ'))
+    out = {'@name': 'Test (accents)', '@test': True}
+    for k in load(HERE / 'en.json'):
+        if not k.startswith('@'):
+            out[k] = '[' + ''.join(p if PH.fullmatch(p) else ''.join(acc.get(c, c) for c in p) for p in re.split(r'(\{\w+\})', k)) + ']'
+    write(HERE / 'qps.json', out)
+    print(f'qps.json: {len(out) - 2} texts')
+
+
+def cmd_bundle(page, test=False):
+    en = load(HERE / 'en.json')
+    if check_en(en) or any(problems(f, en)[0] for f in langs()):
+        sys.exit('lang.py check finds problems: fix them before bundling')
+    out = {}
+    for f in langs():
+        d = {k: v for k, v in load(f).items() if v}
+        if d.get('@test') and not test:
+            continue
+        out[f.stem] = d
+    p = pathlib.Path(page)
+    s = p.read_text(encoding='utf-8')
+    marker = 'var LANGS = {};'
+    if s.count(marker) != 1:
+        sys.exit(f'{page}: "{marker}" not found once')
+    # Line and paragraph separators are written escaped: older Safari refuses them raw in a script.
+    js = json.dumps(out, ensure_ascii=False, separators=(',', ':')).replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
+    p.write_text(s.replace(marker, 'var LANGS = ' + js + ';'), encoding='utf-8')
+    print(f'{page}: {len(out)} language(s) bundled: {", ".join(out) or "none"}')
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if a[:1] == ['en'] and len(a) == 2:
+        cmd_en(a[1])
+    elif a == ['test']:
+        cmd_test()
+    elif a == ['check']:
+        cmd_check()
+    elif a[:1] == ['bundle'] and len([x for x in a[1:] if x != '--test']) == 1:
+        cmd_bundle([x for x in a[1:] if x != '--test'][0], '--test' in a)
+    else:
+        sys.exit(__doc__)

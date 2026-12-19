@@ -94,6 +94,10 @@ jobs:
           print(f"{len(ts)} templates in the page")
           PY
 
+      - name: Languages into the page
+        # Translations from web/lang/ (the test language stays out).
+        run: python3 web/lang/lang.py check && python3 web/lang/lang.py bundle web/caravan_ui.js
+
       - name: Compile
         run: |
           set -o pipefail

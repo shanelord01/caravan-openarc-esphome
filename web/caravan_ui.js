@@ -35,6 +35,87 @@
     spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter'
   };
 
+  /* ------------------------------------------------------------ languages */
+  // Translations of the page's English text, one per file in web/lang/ (see web/lang/README.md),
+  // filled in by the release build. Each maps the English text to the translation; "{x}" stands
+  // for a number or name. Text a language does not cover stays in English.
+  var LANGS = {};   // filled in from web/lang/ by the release build
+  var langPick = '';
+  try { langPick = localStorage.getItem('openarc.lang') || ''; } catch (e) {}
+  var dict = null, dictPats = [];
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function pickLang() {
+    var want = langPick ? [langPick] : (navigator.languages || [navigator.language || '']);
+    dict = null; dictPats = [];
+    var code = 'en-AU';
+    for (var i = 0; i < want.length && !dict; i++) {
+      var c = String(want[i] || '').toLowerCase();
+      if (c === 'en' || c.indexOf('en-') === 0) break;   // English asked for before any we have
+      var base = c.split('-')[0], hit = own(LANGS, c) ? c : own(LANGS, base) ? base : '';
+      if (hit) { dict = LANGS[hit]; code = hit; }
+    }
+    document.documentElement.lang = code;
+    if (!dict) return;
+    Object.keys(dict).forEach(function (k) {
+      if (k.charAt(0) === '@' || k.indexOf('{') < 0 || !dict[k]) return;
+      var names = [];
+      var re = k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, function (m, n) { names.push(n); return /^(n|total)$/.test(n) ? '([\\d.,]+)' : '(.+?)'; });
+      dictPats.push({ re: new RegExp('^' + re + '$'), names: names, to: dict[k], len: k.length });
+    });
+    dictPats.sort(function (a, b) { return b.len - a.len; });
+  }
+  pickLang();
+  // One piece of text in the chosen language, or as it is. A "{x}" part of a pattern is translated
+  // too when it is text the language covers, such as a step name.
+  function tr(s) {
+    if (!dict || !s) return s;
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s), core = m[2];
+    if (!core || !/[A-Za-z]/.test(core)) return s;
+    if (keep[core]) return s;   // a switch, tank or van name, as its owner set it
+    var to = own(dict, core) && typeof dict[core] === 'string' ? dict[core] : '';
+    if (!to) {
+      for (var i = 0; i < dictPats.length && !to; i++) {
+        var p = dictPats[i], r = p.re.exec(core);
+        if (r) to = p.to.replace(/\{(\w+)\}/g, function (x, n) { var j = p.names.indexOf(n); return j < 0 ? x : tr(r[j + 1]); });
+      }
+    }
+    return to ? m[1] + to + m[3] : s;
+  }
+  // Translates the text and the placeholder, title, label and alt of everything under el. The log
+  // and anything marked translate="no" stay as they are.
+  var TR_ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+  var keep = {};
+  function trTree(el) {
+    if (!dict) return;
+    keep = names();
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        if (n.nodeType === 1) return n.getAttribute('translate') === 'no' || n.tagName === 'SCRIPT' || n.tagName === 'STYLE' || (n.tagName === 'MAIN' && /\blogs\b/.test(n.className)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    for (var n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.nodeType === 3) { var t = tr(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; continue; }
+      for (var i = 0; i < TR_ATTRS.length; i++) {
+        var v = n.getAttribute(TR_ATTRS[i]);
+        if (v) { var tv = tr(v); if (tv !== v) n.setAttribute(TR_ATTRS[i], tv); }
+      }
+    }
+  }
+  function confirm(m) { return window.confirm(tr(m)); }   // questions asked in the chosen language too
+  // For collecting the page's English text into web/lang/en.json (web/lang/extract.js).
+  window.__openarcText = function (el) {
+    var out = [];
+    var w = document.createTreeWalker(el || document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) { return n.nodeType === 1 && (n.getAttribute('translate') === 'no' || n.tagName === 'SCRIPT' || n.tagName === 'STYLE' || (n.tagName === 'MAIN' && /\blogs\b/.test(n.className))) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
+    });
+    for (var n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.nodeType === 3) out.push(n.nodeValue.trim());
+      else TR_ATTRS.forEach(function (a) { var v = n.getAttribute(a); if (v) out.push(v.trim()); });
+    }
+    return out.filter(function (x) { return /[A-Za-z]/.test(x); });
+  };
+
   /* ---------------------------------------------------------------- state */
   var ents = {};          // "domain/name" -> {domain, name, state, value}
   var order = [];         // switch names in config order
@@ -420,7 +501,7 @@
   // Writes a template's values. Any failure puts back what was there; on success the page asks
   // whether it works, until the owner keeps it or puts it back.
   function changeTemplate(label, vals, done) {
-    if (!find(/^page layout 1$/i, 'text') || !find(/^van template$/i, 'text')) { say('This firmware has no place to keep page settings. Update it first.'); return Promise.resolve(); }
+    if (!find(/^page layout 1$/i, 'text') || !find(/^van template$/i, 'text')) { say('This firmware can\'t keep page settings. Update it first.'); return Promise.resolve(); }
     var snap = tplSnap(), prev = undoLive() ? tplUndo.prev.slice() : snap, unit = unitId();
     for (var i = prev.length; i < snap.length; i++) prev[i] = snap[i];   // a record from an older page has fewer texts
     return tplWrite(vals).then(function () { cust = null; setUndo({ prev: prev, name: label, unit: unit, wrote: vals }); say(done); },
@@ -571,7 +652,7 @@
     });
     h += '<p class="mut" id="tplnm"' + (q && !any ? '' : ' hidden') + '>No templates match. Ask for one in the project\'s Discussions.</p>';
     if (tplsLoading) h += '<p class="mut wait">Looking for templates online...</p>';
-    else if (!tplsOnline) h += '<p class="mut">The online list could not be reached, so only the templates that came with this version are shown.</p>';
+    else if (!tplsOnline) h += '<p class="mut">Couldn\'t reach the online list. Showing the templates built in.</p>';
     return h;
   }
   function filterTpl() {
@@ -599,7 +680,7 @@
     var c = curTpl().name, nw = newerTpl(), list = (tpls || []).slice().sort(tplOrder), fit = list.filter(fits);
     var h = '<section class="glass card"><h3>' + ic('star', 20) + 'Van template</h3>' + undoNote() +
       '<p class="mut">' + (!c ? 'No template chosen yet.' : c === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(c) + '</b> template.') +
-      ' A template sets the names and icons for your caravan model. You can undo it afterwards.</p>' +
+      ' A template sets the names and icons for your model, and you can undo it.</p>' +
       (nw ? '<p class="okt">A newer version of the ' + esc(nw.name) + ' template is available.</p><button class="b wide acc" data-act="tpluse" data-n="' + esc(nw.id || nw.name) + '">Use the newer version</button>' : '');
     h += '<p class="lab">' + (fit.length ? 'Matches your van' : tplsLoading ? 'Looking for templates online...' : 'No template matches your van yet') + '</p>' +
       fit.map(function (t) { return tplOpt(t, true); }).join('') + tplNoneOpt();
@@ -809,6 +890,19 @@
     }
     return list.sort(tankCmp);
   }
+  // Names the owner, RedVision or the config gave switches and tanks, and the page title: the page
+  // shows them as they are, even when one is also a word the page translates.
+  function names() {
+    var o = {}, t = find(/^page title$/i, 'text');
+    if (t && t.state) o[t.state] = 1;
+    order.forEach(function (n) { o[n] = 1; o[swName(n)] = 1; });
+    for (var k in ents) if (ents[k].domain === 'switch' || ents[k].domain === 'light') o[ents[k].name] = 1;
+    tankList().forEach(function (x) { o[x.name] = 1; o[x.cfg] = 1; });
+    ((auth && auth.kiosks) || []).forEach(function (k) { o[k.name] = 1; });
+    (tpls || []).concat(BUILTIN).forEach(function (t) { if (t && t.name) o[t.name] = 1; });
+    var c = curTpl().name; if (c) o[c] = 1;
+    return o;
+  }
   // Tanks in the order the owner chose in Customise, otherwise by name (Water Tank 1, 2, 3) with grey water last.
   function tankCmp(a, b) {
     if (a.p !== undefined || b.p !== undefined) return a.p === undefined ? 1 : b.p === undefined ? -1 : a.p - b.p;
@@ -932,7 +1026,7 @@
     if (live && !linkOk()) {
       var mode = find(/connection$/i, 'select');
       if (isOn(find(/^display busy$/i, 'binary_sensor')))
-        h += '<div class="note">The phone app is using the display. Switches and live readings come back once it disconnects.</div>';
+        h += '<div class="note">The phone app is using the display. Switches and readings come back when it lets go.</div>';
       else h += '<div class="note">Switches work while the unit is connected to the display. ' +
         (mode && /off/i.test(mode.state) ? 'Connection is set to Off, so the phone app has the display.' :
           mode && /periodic/i.test(mode.state) ? 'It checks every few minutes. Tap Connect now to switch straight away.' : 'Connecting...') +
@@ -980,7 +1074,7 @@
     if (!codes) return '';
     return '<div class="codes"><p><b>Your backup codes</b></p><p class="mut">Each code signs you in once if you forget the password. Save them somewhere safe. ' +
       'They are only shown once.</p>' +
-      '<ol>' + codes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ol>' +
+      '<ol translate="no">' + codes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ol>' +
       '<div class="row"><button class="b" data-act="codecopy">Copy</button><button class="b acc" data-act="codedone">I have saved them</button></div></div>';
   }
   // Settings: the Who can use this page and Admin cards. Each row says where it stands and offers one action; its form
@@ -1062,8 +1156,8 @@
     if (step === 0) {
       var t = find(/^page title$/i, 'text');
       h += '<div class="hero">' + ic('fire', 40) + '</div><h3>Welcome</h3>' +
-        '<p>This unit connects to your RedVision display over Bluetooth, so you can check the battery and water and switch things from your phone.</p>' +
-        '<p>Setting up takes about five minutes. Sit somewhere you can see the RedVision display.</p>' +
+        '<p>This unit talks to your RedVision display over Bluetooth. Check the battery and water and switch things from your phone.</p>' +
+        '<p>Setup takes about five minutes. Sit where you can see the RedVision display.</p>' +
         (t ? '<label>What should we call it?<input id="ttl" maxlength="32" placeholder="Caravan" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '"></label>' : '') +
         (find(/^page theme$/i, 'select') ? '<p class="lab">Pick your colours</p><div class="sw4">' + Object.keys(THEMES).map(function (k) {
           var th = find(/^page theme$/i, 'select');
@@ -1071,11 +1165,11 @@
         }).join('') + '</div>' : '');
     } else if (step === 1) {
       h += '<div class="hero">' + ic('bt', 40) + '</div><h3>Find your display</h3>' +
-        '<ol><li>On the display, open <b>Settings</b>, <b>Bluetooth</b>, and get ready to read the 6-digit code.</li>' +
-        '<li>Close the RedVision app on every phone and tablet nearby. The display only talks to one device at a time.</li></ol>' +
+        '<ol><li>On the display, open <b>Settings</b>, <b>Bluetooth</b>.</li>' +
+        '<li>Close the RedVision app on every phone and tablet nearby. The display talks to one device at a time.</li></ol>' +
         (mac && mac.state ? '<p class="okt">' + ic('check', 18) + ' Display saved: ' + esc(mac.state) + '</p>' :
           m ? '<p class="okt">' + ic('check', 18) + ' Found: ' + esc(found) + '</p><button class="b wide acc" data-act="usefound">Use this display</button>' :
-            '<p class="mut wait">Looking for the display...</p><p class="mut">If nothing shows within a minute, check the display is on its Settings, Bluetooth screen and the RedVision app is closed.</p>');
+            '<p class="mut wait">Looking for the display...</p><p class="mut">If nothing shows after a minute, check the display is on Settings, Bluetooth and the RedVision app is closed.</p>');
     } else if (step === 2) {
       h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Pair with the display</h3>' +
         (ok ? '<p class="okt">' + ic('check', 18) + ' Paired and connected.</p>' :
@@ -1095,7 +1189,7 @@
     } else if (step === 4) {
       var mode = find(/connection$/i, 'select');
       h += '<div class="hero">' + ic('bt', 40) + '</div><h3>How should it connect?</h3>' +
-        '<p>The display can only talk to one thing at a time: this unit or the RedVision phone app.</p>';
+        '<p>The display talks to one thing at a time: this unit or the RedVision app.</p>';
       if (mode) [['Check periodically', 'Recommended. Checks every few minutes and steps aside for the phone app.'],
         ['Stay connected', 'Switches respond instantly, but the phone app can\'t connect.'],
         ['Off (phone app)', 'Leaves the display to the phone app.']].forEach(function (o) {
@@ -1105,9 +1199,9 @@
       h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Admin password</h3>';
       if (codes) h += codesBox();
       else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Admin password set.</p><p class="mut">You can add family access and kiosk tablets later in Settings.</p>';
-      else h += '<p>This password protects the settings. Anyone on the caravan Wi-Fi can still use the switches until you change that in Settings.</p>' +
+      else h += '<p>This password protects the settings. Anyone on the caravan Wi-Fi can still use the switches until you change that.</p>' +
         pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save admin password</button>' +
-        '<p class="mut">Next you get backup codes, in case the password is ever forgotten.</p>';
+        '<p class="mut">Next you get backup codes in case you forget it.</p>';
     } else {
       h += '<div class="hero">' + ic('star', 40) + '</div><h3>All done</h3>' +
         '<p>Bookmark this page, or add it to your home screen (Share, Add to Home Screen).</p>' +
@@ -1195,13 +1289,13 @@
       h += hcard('sun', 'Solar, last 24 hours', 'Total <b>' + wh(th) + '</b>',
         hchart('solh', 'bars', so, mh, hour, function (i, m) { return i < 0 ? wh(m) : wh(so[i]); }), (so.length - 1) + ' hours ago', 'Now');
     }
-    return h + '<p class="mut hnote">Kept by the RedVision display and read every 15 minutes. Tap a column to see its value.</p></main>';
+    return h + '<p class="mut hnote">From the RedVision display, read every 15 minutes. Tap a column for its value.</p></main>';
   }
   // The Loads page: the load now, split between the switches that are on, and what each switch draws.
   function loadsView() {
     var ls = loadSplit(true), V = num(/^battery voltage$/i) || 13.2;
     var h = '<header>' + back(loadsBack) + '<div class="hd"><h1>Loads</h1></div></header><main class="pg">';
-    if (!ls) return h + '<section class="glass card"><p class="mut">Nothing learned yet. Turn a few things on and off, a few seconds apart, while the unit is connected to the display.</p></section></main>';
+    if (!ls) return h + '<section class="glass card"><p class="mut">Nothing learned yet. Turn a few things on and off, a few seconds apart, while connected to the display.</p></section></main>';
     var row = function (icon, name, sub, a, mut, col) {
       return '<div class="lrow' + (mut ? ' mut' : '') + '"' + (col ? ' style="--lc:' + col + '"' : '') + '>' + ic(icon, 20) + '<span>' + esc(name) + (sub ? ' <small>' + sub + '</small>' : '') + '</span>' +
         '<b>' + a.toFixed(1) + ' A</b><em>' + Math.round(a * V) + ' W</em></div>';
@@ -1221,7 +1315,7 @@
         (l ? '<b>' + l.a.toFixed(1) + ' A</b><em>' + l.n + (l.n > 1 ? ' times' : ' time') + '</em>' : '<em class="w">Not learned yet</em>') + '</div>';
     });
     return h + '</section><p class="mut hnote">Mixed is everything not on a switch, like fans and always-on gear. ' +
-      'It learns faster with the display set to Stay connected.</p></main>';
+      'It learns faster on Stay connected.</p></main>';
   }
   // Settings, Your van: turn the air conditioner control on or off. Zone RV vans with an S3R only.
   function acCard() {
@@ -1231,7 +1325,7 @@
     return '<section class="glass card"><h3>' + ic('aircon', 20) + 'Air conditioner</h3>' +
       '<p class="lab">Air conditioner control</p><div class="seg"><button class="' + (on ? 'sel' : '') + '" data-act="acenable" data-n="on"' + (isAdmin() ? '' : ' disabled') + '>Show</button>' +
       '<button class="' + (on ? '' : 'sel') + '" data-act="acenable" data-n="off"' + (isAdmin() ? '' : ' disabled') + '>Hide</button></div>' +
-      '<p class="mut">The unit sends to the aircon by infrared, which has a very short range. It works only with the unit right under the aircon, its top edge pointing at it.</p></section>';
+      '<p class="mut">The unit talks to the aircon by infrared, which has a very short range. Mount it right under the aircon, top edge pointing at it.</p></section>';
   }
   // The Loads card on Settings, Your van: what has been learned, show or hide it on the home page,
   // and learn it all again.
@@ -1257,14 +1351,14 @@
       'Tap <b>Add to Home screen</b> (or <b>Install app</b>), then <b>Add</b>.']);
     var h = '<header>' + back(isAdmin() ? 'settings/unit' : 'settings') + '<div class="hd"><h1>Help</h1></div></header><main class="two"><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('star', 20) + 'Put it on your home screen</h3>' +
-      '<p class="mut">It then opens like an app, full screen, with its own icon.</p>' +
+      '<p class="mut">It then opens full screen with its own icon.</p>' +
       '<p class="lab"><b>' + (ios ? 'iPhone and iPad (this device)' : 'iPhone and iPad') + '</b></p>' + iosSteps +
       '<p class="lab"><b>' + (!ios ? 'Android (this device)' : 'Android') + '</b></p>' + andSteps + '</section>';
     h += '<section class="glass card"><h3>' + ic('wifi', 20) + 'Which address to use</h3>' +
-      '<p class="mut">The icon opens the address you added it from, so pick the right one first.</p>' +
-      '<p><b>In the van only:</b> <code>http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
+      '<p class="mut">The icon opens the address you added it from.</p>' +
+      '<p><b>In the van only:</b> <code translate="no">http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
       '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere while the Tailscale app is on.</p>' +
-      (vpn ? '<p><b>With Tailscale on this unit:</b> <code>http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
+      (vpn ? '<p><b>With Tailscale on this unit:</b> <code translate="no">http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
         : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Remote access once it is connected.</p>') +
       '<p class="mut">Start the address with <b>http://</b>, not https.</p></section>';
     h += '</div><div class="scol">';
@@ -1274,10 +1368,10 @@
       '<p class="mut">Switches only work while connected. Tap <b>Connect now</b> on the home page to connect straight away.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
       '<p class="mut">Names come from RedVision. Change them in Settings, Switches. ' +
-      'Circuits RedVision controls itself are left out. <b>Option</b> marks circuits only some vans have.</p></section>';
+      'Circuits RedVision runs itself aren\'t listed. <b>Option</b> marks circuits only some vans have.</p></section>';
     h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Access and passwords</h3>' +
-      '<p class="mut">Settings need the admin password. Admins can add family access and kiosk tablets in Settings.</p>' +
-      '<p class="mut">If you forget the admin password, sign in with a backup code. ' +
+      '<p class="mut">Settings need the admin password.</p>' +
+      '<p class="mut">If you forget the admin password, use a backup code. ' +
       'If the codes are lost too, hold the unit\'s button for 10 seconds to clear all passwords and kiosks.</p></section>';
     h += '<section class="glass card"><h3>' + ic('gear', 20) + 'More help</h3>' +
       '<p class="mut">More guides: github.com/shanelord01/caravan-openarc-esphome</p></section>';
@@ -1295,7 +1389,7 @@
     var up = updInfo();
     if (!up.e) return '';
     var h = '<section class="glass card' + (up.ready ? ' hi' : '') + '"><h3>' + ic('star', 20) + 'Software</h3>';
-    if (up.busy) return h + '<p class="warnt">Updating now. The unit restarts by itself in a minute or two. Leave it plugged in.</p></section>';
+    if (up.busy) return h + '<p class="warnt">Updating. The unit restarts in a minute or two. Leave it plugged in.</p></section>';
     if (up.ready) {
       h += '<p>Version <b>' + esc(up.latest) + '</b> is ready' + (up.cur ? ' (you have ' + esc(up.cur) + ')' : '') + '.</p>' +
         (up.e.sum ? '<p class="mut">' + esc(up.e.sum) + '</p>' : '') +
@@ -1303,7 +1397,7 @@
         '<button class="b wide acc" data-act="upd">Install update</button>' +
         '<p class="mut">Takes a minute or two. Switches and settings stay as they are.</p>';
     } else {
-      h += '<p class="mut">' + (up.cur ? 'Version ' + esc(up.cur) + '. ' : '') + 'Up to date. The unit checks for new versions twice a day.</p>' +
+      h += '<p class="mut">' + (up.cur ? 'Version ' + esc(up.cur) + '. ' : '') + 'Up to date. Checks twice a day.</p>' +
         '<button class="b wide" data-act="updcheck">Check now</button>';
     }
     return h + '</section>';
@@ -1409,14 +1503,14 @@
           }).join('') + '</div>';
         } else if (r[0] === 'select') {
           h += (r[1] === 'System Mode' ? modeDetails() : '') + '<label>' + r[2] + '<select data-adv="' + esc(k) + '">' + (v ? '' : '<option value="">' + (ADV_NOREAD.test(r[1]) ? 'Not set yet' : 'Not read yet') + '</option>') +
-            (opts[r[1]] || []).map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>';
+            (opts[r[1]] || []).map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>';
         } else {
           h += '<label>' + r[2] + uom + '<input data-adv="' + esc(k) + '" ' + (r[0] === 'time' ? 'type="time"' :
             'type="number" inputmode="decimal" step="' + r[3] + '"') + ' placeholder="Not set yet" value="' + esc(v) + '"></label>';
         }
       });
       if (rows.some(function (r) { return ADV_NOREAD.test(r[1]); }))
-        h += '<p class="mut">The system does not report ' + (c[0] === 'night' ? 'these' : 'the current limits') + ', so they show the last value set here.</p>';
+        h += '<p class="mut">The system doesn\'t report ' + (c[0] === 'night' ? 'these' : 'these limits') + '. They show the last value set here.</p>';
       h += '<button class="b wide" data-act="advapply" data-n="' + c[0] + '">Apply</button></section>';
     });
     return any ? h : '<p class="mut">This unit has no RedVision settings to change.</p>';
@@ -1427,7 +1521,7 @@
     var ch = c[4].filter(function (r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined && adv[k] !== advNow(r) && (adv[k] !== '' || r[0] === 'keep'); });
     if (!ch.length) { say('Nothing has changed.'); return; }
     if (card === 'storage' && adv['switch/Storage Profile'] === 'On' && !advNow(['number', 'AC Current Limit'])) {
-      say('Set the AC current limit under Charger first, so turning this off has a limit to put back.'); return;
+      say('Set the AC current limit under Charger first.'); return;
     }
     if (card === 'night') {   // sent together, so the page always knows all three
       ch = c[4].filter(function (r) { return advNow(r) !== null; });
@@ -1537,18 +1631,18 @@
     if (mode) {
       h += '<label>Connect to the display<select data-act="sel" data-n="' + esc(mode.name) + '">';
       (opts[mode.name] || [mode.state]).forEach(function (o) {
-        h += '<option' + (o === mode.state ? ' selected' : '') + '>' + esc(o) + '</option>';
+        h += '<option value="' + esc(o) + '"' + (o === mode.state ? ' selected' : '') + '>' + esc(o) + '</option>';
       });
       h += '</select></label><p class="mut">The display talks to one device at a time. ' +
         '"Check periodically" steps aside for the phone app. "Stay connected" makes switches instant but blocks the app.</p>';
     }
     h += '<button class="b" data-act="checknow">Connect now</button></section>';
     return h + '<section class="glass card"><h3>' + ic('lock', 20) + 'Pair with the display</h3>' +
-      '<p class="mut">Only needed once. On the display, open Settings, Bluetooth, and get ready to read the 6-digit code.</p>' +
+      '<p class="mut">Only needed once. On the display, open Settings, Bluetooth.</p>' +
       '<p class="mut">Display seen nearby: ' + esc(found || 'none yet') + '</p>' +
       (mac ? '<p class="mut">Paired display: ' + esc(mac.state || 'none') + '</p>' : '') +
       (needPair ? '<p class="warnt">The display is asking for a pairing code.</p>' : '') +
-      '<ol class="mut"><li>Tap Pair now.</li><li>Type the code the display shows. It sends by itself on the sixth digit.</li></ol>' +
+      '<ol class="mut"><li>Tap Pair now.</li><li>Type the code on the display. It sends on the sixth digit.</li></ol>' +
       '<div class="row"><button class="b" data-act="pair">Pair now</button>' +
       '<input id="code" inputmode="numeric" maxlength="6" placeholder="123456" value="' + esc(codeVal) + '"></div>' +
       (found && mac && !mac.state ? '<button class="b wide" data-act="usefound">Use the display seen nearby</button>' : '') + '</section>';
@@ -1561,12 +1655,12 @@
       h += '<p class="mut">Why the unit started, newest first.</p>';
       rs.forEach(function (r) { h += '<p>' + esc(restartLine(r)) + '</p>'; });
     }
-    if (!crash.on) return h + '<p class="mut">The crash report is off. Turn it on to keep the last 3 crashes, so you can send them in.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
+    if (!crash.on) return h + '<p class="mut">The crash report is off. Turn it on to keep the last 3 crashes.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
     var cs = crash.crashes || [];
     if (cs.length) {
       cs.forEach(function (c) {
         h += '<p class="warnt">The unit crashed' + (c.when ? ' around ' + esc(new Date(c.when * 1000).toLocaleString()) : '') + '.</p>' +
-          '<pre class="crash">' + esc(c.text) + '</pre>';
+          '<pre class="crash" translate="no">' + esc(c.text) + '</pre>';
       });
       h += '<p class="mut">Copy them, then paste into a new issue on the project\'s GitHub page.</p>';
     } else {
@@ -1646,6 +1740,15 @@
       });
       h += '</div><p class="mut">System follows your phone or computer.</p>';
     }
+    var codes = Object.keys(LANGS);
+    if (codes.length) {
+      // The English word stays beside the translation, so someone who picked a language they cannot read finds the way back.
+      h += '<p class="lab">' + 'Language' + (dict ? ' <span translate="no">(Language)</span>' : '') + '</p><div class="seg wrap">';
+      [['', 'Automatic'], ['en', 'English']].concat(codes.map(function (c) { return [c, LANGS[c]['@name'] || c]; })).forEach(function (o, i) {
+        h += '<button class="' + (o[0] === langPick ? 'sel' : '') + '" data-act="lang" data-n="' + esc(o[0]) + '"' + (i > 1 ? ' translate="no"' : '') + '>' + esc(o[1]) + '</button>';
+      });
+      h += '</div><p class="mut">Automatic follows your phone or computer. Set on this device only.</p>';
+    }
     return h + '</section>';
   }
 
@@ -1671,9 +1774,9 @@
     }
     var h = '<header>' + back('settings/van') + '<div class="hd"><h1>Switches</h1></div>' +
       '<button class="b sm acc" data-act="custsave">Save</button></header><main>' + tplSection() +
-      '<h2>Your switches</h2><p class="mut">Names default to what is set in RedVision, and you can rename them, change their icons, or hide unused ones here.</p>' +
+      '<h2>Your switches</h2><p class="mut">Names come from RedVision. Rename them, change icons or hide the ones you don\'t use.</p>' +
       (find(/^all lights group$/i, 'text') ? '<p class="mut">' + ic('group', 14) + ' puts a light in All Lights, which switches them together.</p>' : '') +
-      (find(/^dimmable lights$/i, 'text') ? '<p class="mut">For dimmable lights, toggle the dim setting ' + ic('dim', 14) + ' on - tapping the icon on the home page will switch the light on/off, while tapping the tile opens the brightness slider. Leave this setting off for non-dimmable lights.</p>' : '');
+      (find(/^dimmable lights$/i, 'text') ? '<p class="mut">For dimmable lights, toggle the dim setting ' + ic('dim', 14) + ' on: the icon switches the light, the tile opens the brightness slider. Leave it off for lights that don\'t dim.</p>' : '');
     var keys = cust ? Object.keys(cust).filter(function (k) { return !cust[k].tank; }).concat(custTanks) : [];
     var hasGroup = !!find(/^all lights group$/i, 'text');
     if (!keys.length) h += '<p class="mut">Waiting for the switch list from the unit...</p><div>';
@@ -1688,7 +1791,7 @@
         (slotTag(c.cfg) ? '<span class="fx" title="' + esc(c.cfg) + '">' + esc(slotTag(c.cfg)) + '</span>' : '') +
         (c.fixed ? '' : c.uo ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' :
           '<button class="fx tg' + (c.o ? ' sel' : '') + '" data-act="opttog" data-n="' + esc(k) + '" aria-pressed="' + !!c.o + '" title="' +
-          (c.o ? 'Marked as an option only some vans have: a template starts it hidden. Tap to clear' : 'Tap if only some vans of this model have it') + '">Option</button>') +
+          (c.o ? 'Only on some vans, so templates hide it. Tap to clear' : 'Tap if only some vans of this model have it') + '">Option</button>') +
         (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
         (c.tank ? '<span class="mv"><button data-act="tmove" data-n="' + esc(k) + '" data-d="-1" aria-label="Move up"' + (ti === 0 ? ' disabled' : '') + '>' + ic('up', 18) + '</button>' +
           '<button data-act="tmove" data-n="' + esc(k) + '" data-d="1" aria-label="Move down"' + (ti === custTanks.length - 1 ? ' disabled' : '') + '>' + ic('down', 18) + '</button></span>' : '') +
@@ -1702,8 +1805,8 @@
       '<button class="b" data-act="readnames">Read names from RedVision</button></div>' +
       '<p class="mut">Reading names pauses live readings for about half a minute.</p>' +
       '<section class="glass card"><h3>' + ic('bolt', 20) + 'Template files</h3>' + tplFiles() +
-      '<p class="mut">Save as a file makes a template of your setup to share in the project\'s Discussions. It includes the page title and names, so check them first. ' +
-      'Load from a file applies a template someone sent you.</p></section>';
+      '<p class="mut">Save as a file makes a template of your setup to share. It includes your title and names. ' +
+      'Load from a file applies one someone sent you.</p></section>';
     if (pickFor && cust[pickFor]) {
       h += '<div class="scrim" data-act="pickclose"></div><div class="glass sheet"><p>Icon for ' + esc(cust[pickFor].n) + '</p><div class="icons">';
       PICK.forEach(function (n) {
@@ -1762,8 +1865,8 @@
 
   function wifiCard() {
     if (!find(/^wi-fi 1 name$/i, 'text')) return '';
-    var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network on this list it can find. ' +
-      'The network it was set up with is always the last choice. If none is in range, it starts an "Openarc Setup" hotspot so you can fix the list.</p>';
+    var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network it finds, from the top. ' +
+      'The setup network is always last. If none is in range, it starts an "Openarc Setup" hotspot.</p>';
     for (var i = 1; i <= 3; i++) {
       var ne = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'), saved = ne && ne.state;
       var nv = edit['wn' + i] !== undefined ? edit['wn' + i] : (saved || '');
@@ -1782,8 +1885,8 @@
     var on = isOn(find(/^vpn connected$/i, 'binary_sensor')), en = find(/^vpn enabled$/i, 'switch');
     var ip = txt(/^vpn ip$/i), hint = txt(/vpn setup hint/i), src = txt(/vpn auth key source/i);
     return '<section class="glass card"><h3>' + ic('shield', 20) + 'Remote access (Tailscale)</h3>' +
-      '<p class="mut">Reach this page from anywhere through your own Tailscale network. ' +
-      'Make an auth key in the Tailscale admin console (Settings, Keys), paste it here and save.</p>' +
+      '<p class="mut">Reach this page from anywhere on your Tailscale network. ' +
+      'Make an auth key in the Tailscale admin console (Settings, Keys) and paste it here.</p>' +
       '<p class="mut">Status: ' + (on ? 'Connected' + (ip ? ', address ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
       (src ? '<p class="mut">Auth key: ' + esc(src) + '</p>' : '') +
       '<input id="vpnkey" type="password" autocomplete="off" placeholder="tskey-auth-..." value="' + esc(edit.vpnkey || '') + '">' +
@@ -1825,7 +1928,7 @@
     if (pair === null || Date.now() - pairAt > (pair ? 15000 : 30000)) loadPair();  // fresh on each visit
     if (!pair) return '';
     var h = '<section class="glass card"><h3>' + ic('shield', 20) + 'Openarc Remote <span class="tag">Beta</span></h3>' +
-      '<p class="mut">Phones paired here reach this unit from anywhere with the Openarc Remote app. They can see and switch, not change settings.</p>';
+      '<p class="mut">Phones paired here reach this unit from anywhere with the Openarc Remote app. They can switch things but not change settings.</p>';
     var left = Math.max(0, Math.round((pairEnds - Date.now()) / 1000));
     if (pair.code && pairLink) {
       h += '<div class="pair"><p><b>Pair a phone</b></p>' +
@@ -1924,7 +2027,7 @@
       var e = find(rx, 'select');
       if (!e) return '';
       var h = '<label>' + label + '<select data-act="sel" data-n="' + esc(e.name) + '">';
-      (opts[e.name] || [e.state]).forEach(function (o) { h += '<option' + (o === e.state ? ' selected' : '') + '>' + esc(o) + '</option>'; });
+      (opts[e.name] || [e.state]).forEach(function (o) { h += '<option value="' + esc(o) + '"' + (o === e.state ? ' selected' : '') + '>' + esc(o) + '</option>'; });
       return h + '</select></label>';
     }
     function numSel(rx, label, from, to, step, unit) {
@@ -1943,7 +2046,7 @@
     }
     var night = find(/^screen night mode$/i, 'select'), hours = find(/^screen night is$/i, 'select');
     var h = '<section class="glass card"><h3>' + ic('tv', 20) + 'Screen</h3>' +
-      '<p class="mut">The screen on the unit. Tap it for the next page, hold it for about two seconds for the battery page.</p>' +
+      '<p class="mut">The screen on the unit. Tap for the next page, hold two seconds for the battery page.</p>' +
       numSel(/^screen brightness$/i, 'Brightness', 10, 100, 10, '%') +
       sel(/^screen off after$/i, 'Screen off after') +
       sel(/^screen night mode$/i, 'At night');
@@ -1951,7 +2054,7 @@
       h += sel(/^screen night is$/i, 'Night is');
       if (hours && hours.state === 'Set hours')
         h += '<div class="row">' + numSel(/^screen night starts$/i, 'From', 0, 23, 1, ':00') + numSel(/^screen night ends$/i, 'Until', 0, 23, 1, ':00') + '</div>' +
-          '<p class="mut">Set hours need the time from the internet. Until the unit has it, night starts when the solar panel goes dark.</p>' +
+          '<p class="mut">Set hours need the time from the internet. Until then, night starts when the solar panel goes dark.</p>' +
           tzRow();
       else h += '<p class="mut">Night starts 15 minutes after the solar panel goes dark, and ends when it wakes in the morning.</p>';
     }
@@ -1992,7 +2095,7 @@
   function logsView() {
     var h = '<header>' + back('settings/unit') + '<div class="hd"><h1>Logs</h1></div><button class="b sm" data-act="logpause">' + (logPaused ? 'Resume' : 'Pause') + '</button>' +
       '<button class="b sm" data-act="logcopy">Copy</button></header><main class="glass logs">';
-    if (!logs.length) h += '<p class="mut">Waiting for log lines. Lines appear here from the moment this page opened.</p>';
+    if (!logs.length) h += '<p class="mut">Waiting for log lines. They show from when this page opened.</p>';
     logs.forEach(function (l) {
       var lv = (l.match(/\]\[([EWIDV])\]/) || [])[1] || '';
       h += '<div class="ll ' + lv + '">' + esc(l) + '</div>';
@@ -2015,6 +2118,7 @@
     if (html === root._last) return;
     var y = window.scrollY, m = root.querySelector('main.logs'), top = m ? m.scrollTop : 0;
     root.innerHTML = html; root._last = html;
+    trTree(root);
     window.scrollTo(0, y);
     m = root.querySelector('main.logs');
     if (m) m.scrollTop = !logPaused ? m.scrollHeight : top;
@@ -2073,8 +2177,8 @@
     }
     else if (a === 'restart') {
       var rb = find(/^restart$/i, 'button');
-      if (rb && confirm('Restart the unit now? The page comes back in about 30 seconds.'))
-        post('button', rb.name, 'press').then(function () { say('Restarting. The page comes back in about 30 seconds.'); });
+      if (rb && confirm('Restart the unit? The page is back in about 30 seconds.'))
+        post('button', rb.name, 'press').then(function () { say('Restarting. Back in about 30 seconds.'); });
     }
     else if (a === 'vpnreconnect') { var r2 = find(/vpn reconnect/i, 'button'); if (r2) post('button', r2.name, 'press').then(function () { say('Connecting to Tailscale...'); }); }
     else if (a === 'settz') setTz().then(function () { say('Timezone set to this device\'s.'); }).catch(function () {});
@@ -2150,6 +2254,11 @@
     else if (a === 'usefound') {
       var mac = find(/display mac/i, 'text'), mm = (txt(/display found/i).match(/([0-9A-F]{2}:){5}[0-9A-F]{2}/i) || [])[0];
       if (mac && mm) post('text', mac.name, 'set', '?value=' + encodeURIComponent(mm)).then(function () { say('Display saved.'); });
+    }
+    else if (a === 'lang') {
+      langPick = b.getAttribute('data-n') || '';
+      try { if (langPick) localStorage.setItem('openarc.lang', langPick); else localStorage.removeItem('openarc.lang'); } catch (e) {}
+      pickLang(); root._last = ''; applyLook(); schedule();
     }
     else if (a === 'theme' || a === 'tone') {
       var s = find(a === 'theme' ? /^page theme$/i : /^page mode$/i, 'select');
@@ -2377,7 +2486,7 @@
     '.swatch i{width:34px;height:34px;border-radius:50%;border:2px solid var(--edge)}.swatch.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}' +
     '.s-spring i{background:linear-gradient(135deg,#9fd48a,#f3b8cf)}.s-summer i{background:linear-gradient(135deg,#ffc35c,#6cc3e8)}.s-autumn i{background:linear-gradient(135deg,#d9874a,#8c4a2a)}.s-winter i{background:linear-gradient(135deg,#9cc8ef,#e8eef6)}' +
     '.tile.actile{min-height:0}.actile{flex-direction:row;align-items:center;width:100%;gap:12px}.actile .nm{flex:1;display:flex;flex-direction:column;font-weight:600}.actile .nm small{margin:2px 0 0}.actile.on small{color:var(--acc)}.actile>svg{color:var(--mut)}.acs .act b{text-align:center;font-size:24px}.acs .seg{margin-bottom:4px}.acs>p:first-child{position:relative}.acre{position:absolute;right:0;top:50%;transform:translateY(-50%);border:0;background:none;padding:6px;line-height:0;color:var(--acc)}.acre:disabled{opacity:.35}.seg button:disabled{opacity:.45;cursor:default}.acs p.lab{font-weight:400;text-align:left}.acs p.lab{font-size:14px;margin:12px 0 6px}' +
-    '.seg{display:flex;background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px;border-radius:11px;font-size:14px}.seg button.sel{background:var(--acc);color:#fff}.keepl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.keepl button{border:1px solid var(--edge);background:var(--field);padding:8px 12px;border-radius:12px;font-size:14px}.keepl button.sel{background:var(--acc);border-color:var(--acc);color:#fff}' +
+    '.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 0 auto}.seg{display:flex;background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px;border-radius:11px;font-size:14px}.seg button.sel{background:var(--acc);color:#fff}.keepl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.keepl button{border:1px solid var(--edge);background:var(--field);padding:8px 12px;border-radius:12px;font-size:14px}.keepl button.sel{background:var(--acc);border-color:var(--acc);color:#fff}' +
     '.wf{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.wn{width:28px;height:28px;border-radius:50%;background:var(--field);display:grid;place-items:center;font-size:13px;margin-top:12px;flex:none}.wf>div{flex:1}' +
     '.b.wide{display:flex;width:100%;margin-top:14px}.b.sm{padding:7px 12px;font-size:13px;margin:0;flex:none}' +
     '.bat.ls{flex-wrap:wrap;align-items:flex-start}.bfoot{flex:0 0 100%;display:flex;justify-content:space-between;gap:8px}' +

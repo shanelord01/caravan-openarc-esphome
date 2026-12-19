@@ -391,6 +391,42 @@
     document.body.appendChild(b);
     document.body.style.paddingBottom = '56px';
   }
+  /* ------------------------------------------------- page text for translators */
+  // openarcCollectText() in the browser console: visits every view of the page, collects its
+  // English text and the messages in caravan_ui.js, and downloads en.json for web/lang/.
+  window.openarcCollectText = async function () {
+    var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var seen = {};
+    var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
+    var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
+    ['van', 'display', 'look', 'access', 'net', 'screen', 'storage', 'adv', 'unit'].forEach(function (p) { hashes.push('#settings/' + p); });
+    for (var i = 0; i < hashes.length; i++) {
+      if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus
+      location.hash = hashes[i]; await wait(1500); grab();
+      if (hashes[i] === '#setup') {
+        for (var k = 0; k < 12; k++) {
+          var nx = document.querySelector('[data-act="wiznext"]');
+          if (!nx) break;
+          nx.click(); await wait(500);
+          if (document.activeElement) document.activeElement.blur();
+          await wait(300); grab();
+        }
+      }
+    }
+    // Messages shown as a toast or asked as a question: whole string literals only.
+    var src = await (await fetch('caravan_ui.js')).text();
+    var re = /\b(?:say|confirm)\('((?:[^'\\]|\\.)*)'\)/g, m;
+    while ((m = re.exec(src))) seen[m[1].replace(/\\n/g, '\n').replace(/\\'/g, "'")] = 1;
+    var out = { '@name': 'English' };
+    Object.keys(seen).sort().forEach(function (k) { out[k] = k; });
+    location.hash = '';
+    window.__openarcEn = out;
+    if (window.__openarcSave) { await fetch(window.__openarcSave, { method: 'POST', body: JSON.stringify(out) }); return 'saved'; }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2) + '\n'], { type: 'application/json' }));
+    a.download = 'en.json'; a.click();
+    return Object.keys(out).length - 1 + ' texts';
+  };
   function start() {
     setTimeout(banner, 0);
     new MutationObserver(banner).observe(document.body, { childList: true });
