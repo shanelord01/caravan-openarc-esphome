@@ -1342,6 +1342,7 @@
       h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
       h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
       h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
+      if (isAdmin() && find(/^restart$/i, 'button')) h += '<button class="b wide" data-act="restart">' + ic('refresh', 18) + ' Restart the unit</button>';
     }
     return h + '</main>';
   }
@@ -2069,6 +2070,11 @@
         edit.vpnkey = ''; var r = find(/vpn reconnect/i, 'button');
         return r && post('button', r.name, 'press');
       }).then(function () { say('Key saved. Connecting to Tailscale...'); });
+    }
+    else if (a === 'restart') {
+      var rb = find(/^restart$/i, 'button');
+      if (rb && confirm('Restart the unit now? The page comes back in about 30 seconds.'))
+        post('button', rb.name, 'press').then(function () { say('Restarting. The page comes back in about 30 seconds.'); });
     }
     else if (a === 'vpnreconnect') { var r2 = find(/vpn reconnect/i, 'button'); if (r2) post('button', r2.name, 'press').then(function () { say('Connecting to Tailscale...'); }); }
     else if (a === 'settz') setTz().then(function () { say('Timezone set to this device\'s.'); }).catch(function () {});
