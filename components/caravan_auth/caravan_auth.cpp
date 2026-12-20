@@ -360,7 +360,10 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   uint8_t key[32];
   bool tunnel = this->tunnel_key_(request, key);
   // Tunnel requests too: a browser on a phone whose tunnel is a system VPN could be rebound.
-  if (request->method() != HTTP_GET && !this->host_ok_(request)) return true;
+  // Reads too: a rebound website could otherwise read what a guest may see.
+  if (!this->host_ok_(request)) return true;
+  // Another website's change is refused here, not left to the web server's own Origin check.
+  if (request->method() != HTTP_GET && !this->same_origin_(request)) return true;
   std::lock_guard<std::mutex> lock(this->mu_);
   if (tunnel) {  // a paired phone over Tailcat: family access, whatever cookie it sends
     const_cast<CaravanAuth *>(this)->tunnel_seen_(key);
@@ -391,54 +394,101 @@ void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::st
 }
 
 // Wrong passwords are counted per device (by its address), so one guest guessing can't lock the
-// owner out. Eight devices are tracked; a new one takes the slot idle longest.
-static uint32_t peer_ip(AsyncWebServerRequest *req) {
+// owner out. Eight devices are tracked; a new one takes the slot idle longest. A budget for the
+// whole unit (unit_tries_left_) stops a guesser who rotates through many addresses.
+// The device's whole address. IPv6 addresses are kept whole, so no one can pick an address that
+// shares a counter with someone else's.
+static void peer_addr(AsyncWebServerRequest *req, uint8_t out[16]) {
+  memset(out, 0, 16);
   httpd_req_t *r = *req;
   int fd = httpd_req_to_sockfd(r);
   struct sockaddr_storage a {};
   socklen_t l = sizeof(a);
-  if (fd < 0 || lwip_getpeername(fd, (struct sockaddr *) &a, &l) != 0) return 0;
-  if (a.ss_family == AF_INET) return ((struct sockaddr_in *) &a)->sin_addr.s_addr;
-#if LWIP_IPV6
-  if (a.ss_family == AF_INET6) {
-    const uint32_t *w = ((struct sockaddr_in6 *) &a)->sin6_addr.un.u32_addr;
-    return w[0] ^ w[1] ^ w[2] ^ w[3];
+  if (fd < 0 || lwip_getpeername(fd, (struct sockaddr *) &a, &l) != 0) return;
+  if (a.ss_family == AF_INET) {
+    memcpy(out, &((struct sockaddr_in *) &a)->sin_addr.s_addr, 4);
+    return;
   }
+#if LWIP_IPV6
+  if (a.ss_family == AF_INET6) memcpy(out, ((struct sockaddr_in6 *) &a)->sin6_addr.un.u8_addr, 16);
 #endif
-  return 0;
+}
+// A lock that has run out is cleared, so it can't read as locked again 24.8 days later.
+static bool lock_live(uint32_t &until, uint32_t now) {
+  if (until == 0) return false;
+  if ((int32_t) (until - now) > 0) return true;
+  until = 0;
+  return false;
 }
 CaravanAuth::Tries *CaravanAuth::tries_(AsyncWebServerRequest *req) {
-  uint32_t ip = peer_ip(req), now = millis();
-  Tries *pick = nullptr;
+  uint8_t addr[16];
+  peer_addr(req, addr);
+  uint32_t now = millis();
+  for (auto &t : this->tries_list_) lock_live(t.lock_until, now);
   for (auto &t : this->tries_list_)
-    if (t.last != 0 && t.ip == ip) return &t;
+    if (t.last != 0 && memcmp(t.addr, addr, 16) == 0) return &t;
+  Tries *pick = nullptr;
   for (auto &t : this->tries_list_) {
-    bool locked = t.lock_until != 0 && (int32_t) (t.lock_until - now) > 0;
     if (t.last == 0) { pick = &t; break; }
-    if (!locked && (pick == nullptr || now - t.last > now - pick->last)) pick = &t;
+    if (t.lock_until == 0 && (pick == nullptr || now - t.last > now - pick->last)) pick = &t;
   }
-  if (pick == nullptr) pick = &this->tries_list_[0];  // all eight locked: share the oldest
-  *pick = Tries{ip, 0, 0, now | 1};
+  if (pick == nullptr) {
+    // All eight locked: the new device takes the slot that unlocks first, lock and all, so a
+    // new address doesn't clear anyone's lock.
+    pick = &this->tries_list_[0];
+    for (auto &t : this->tries_list_)
+      if ((int32_t) (t.lock_until - pick->lock_until) < 0) pick = &t;
+    memcpy(pick->addr, addr, 16);
+    pick->last = now | 1;
+    return pick;
+  }
+  *pick = Tries{};
+  memcpy(pick->addr, addr, 16);
+  pick->last = now | 1;
   return pick;
+}
+bool CaravanAuth::unit_tries_left_(uint32_t now, uint32_t *wait_ms) {
+  if (this->unit_tries_ >= UNIT_TRY_BURST) {
+    this->unit_tries_at_ = now;
+  } else {
+    uint32_t n = (now - this->unit_tries_at_) / UNIT_TRY_REFILL_MS;
+    if (n >= (uint32_t) (UNIT_TRY_BURST - this->unit_tries_)) {
+      this->unit_tries_ = UNIT_TRY_BURST;
+      this->unit_tries_at_ = now;
+    } else {
+      this->unit_tries_ += n;
+      this->unit_tries_at_ += n * UNIT_TRY_REFILL_MS;
+    }
+  }
+  if (wait_ms != nullptr) *wait_ms = UNIT_TRY_REFILL_MS - (now - this->unit_tries_at_);
+  return this->unit_tries_ > 0;
 }
 bool CaravanAuth::locked_(AsyncWebServerRequest *req) {
   Tries *t = this->tries_(req);
-  int32_t wait = (int32_t) (t->lock_until - millis());
-  if (t->lock_until != 0 && wait > 0) {
-    this->send_json_(req, 429, "{\"error\":\"Too many tries.\",\"wait\":" + to_string((wait + 999) / 1000) + "}");
-    return true;
+  uint32_t now = millis(), wait = 0;
+  if (t->lock_until != 0) {
+    wait = t->lock_until - now;  // lock_live() in tries_() cleared it if it has run out
+  } else if (!this->unit_tries_left_(now, &wait)) {
+    ESP_LOGW(TAG, "Sign-in paused: too many wrong tries on this unit");
+  } else {
+    return false;
   }
-  return false;
+  this->send_json_(req, 429, "{\"error\":\"Too many tries.\",\"wait\":" + to_string((wait + 999) / 1000) + "}");
+  return true;
 }
 void CaravanAuth::failed_(AsyncWebServerRequest *req) {
   Tries *t = this->tries_(req);
-  t->last = millis() | 1;
+  uint32_t now = millis();
+  t->last = now | 1;
   if (t->fails < 250) t->fails++;
   if (t->fails >= 5) {  // 30 s, doubling to 15 min
     uint32_t s = 30u << std::min<uint8_t>(t->fails - 5, 5);
-    t->lock_until = millis() + std::min<uint32_t>(s, 900) * 1000;
+    t->lock_until = (now + std::min<uint32_t>(s, 900) * 1000) | 1;
   }
-  ESP_LOGW(TAG, "Sign-in failed (%u in a row from this device)", t->fails);
+  this->unit_tries_left_(now, nullptr);
+  if (this->unit_tries_ > 0) this->unit_tries_--;
+  ESP_LOGW(TAG, "Sign-in failed (%u in a row from this device, %u left for the unit)", t->fails,
+           (unsigned) this->unit_tries_);
 }
 void CaravanAuth::passed_(AsyncWebServerRequest *req) {
   Tries *t = this->tries_(req);
@@ -555,7 +605,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   if (url.compare(0, 8, "/app/v1/") == 0) { this->app_(req, url, tunnel); return; }
   this->body_.clear();  // a JSON body is only read by /app/v1/pair
   this->body_over_ = false;
-  if (req->method() != HTTP_GET && !this->host_ok_(req)) {
+  if (!this->host_ok_(req)) {
     this->send_json_(req, 403, "{\"error\":\"Open this page by the unit's address or openarc.local.\"}");
     return;
   }
@@ -566,7 +616,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   if (tunnel) this->tunnel_seen_(key);
 
   if (url == "/auth/state") { this->state_(req, s, lv); return; }
-  if (post && !this->same_origin_(req)) {  // another website posting to this page
+  if (req->method() != HTTP_GET && !this->same_origin_(req)) {  // another website posting to this page
     this->send_json_(req, 403, "{\"error\":\"Request from another website refused.\"}");
     return;
   }
