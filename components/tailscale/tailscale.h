@@ -1,8 +1,8 @@
 #pragma once
 
-#include <array>
+#include <array>  // esphome-tailcat
 #include <atomic>
-#include <string>
+#include <string>  // esphome-tailcat
 #include <vector>
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
@@ -46,7 +46,12 @@ class TailscaleComponent : public Component {
   void set_ipn_version(const std::string &v) { this->ipn_version_ = v; }
   void set_max_peers(uint8_t max) { this->max_peers_ = max; }
   void set_login_server(const std::string &server) { this->login_server_ = server; }
-  void set_telemetry_disabled(bool disabled) { this->telemetry_disabled_ = disabled; }
+  // The login_server URL split up at build time (host name only, port 0 = default).
+  void set_login_host(const std::string &host, uint16_t port, bool plain_http) {
+    this->login_host_ = host;
+    this->login_port_ = port;
+    this->login_plain_http_ = plain_http;
+  }
   void set_netcheck_override(bool enabled) { this->netcheck_override_ = enabled; }
   void set_netcheck_override_threshold(uint32_t ms) { this->netcheck_override_threshold_ms_ = ms; }
   void set_derp_tls_verify(bool enabled) { this->derp_tls_verify_ = enabled; }
@@ -205,7 +210,9 @@ class TailscaleComponent : public Component {
   std::string ipn_version_;  // Hostinfo.IPNVersion; empty = report nothing (default)
   uint8_t max_peers_{16};
   std::string login_server_;
-  bool telemetry_disabled_{false};
+  std::string login_host_;
+  uint16_t login_port_{0};
+  bool login_plain_http_{false};
   bool netcheck_override_{false};
   uint32_t netcheck_override_threshold_ms_{10};
   bool derp_tls_verify_{true};
@@ -216,9 +223,9 @@ class TailscaleComponent : public Component {
   uint16_t tailcat_port_{443};
   uint16_t tailcat_region_{0};
   std::vector<uint8_t> tailcat_allow_;  // allowed client node keys from the YAML, 32 bytes each
-  std::vector<uint8_t> tailcat_extra_allow_;  // added at run time (set_tailcat_extra_allow)
-  std::vector<uint8_t> tailcat_allow_all_;    // both, as last given to microlink
-  std::vector<uint8_t> tailcat_merged_allow_() const;
+  std::vector<uint8_t> tailcat_extra_allow_;  // esphome-tailcat: added at run time (set_tailcat_extra_allow)
+  std::vector<uint8_t> tailcat_allow_all_;    // esphome-tailcat: both, as last given to microlink
+  std::vector<uint8_t> tailcat_merged_allow_() const;  // esphome-tailcat
   bool tailcat_forget_pending_{false};  // erase Tailcat's keys before the next start
 
   // Runtime

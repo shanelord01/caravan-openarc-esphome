@@ -1,7 +1,6 @@
 #include "tailscale.h"
-#include <mutex>
-#include <cstring>
-#include "telemetry.h"
+#include <mutex>    // esphome-tailcat
+#include <cstring>  // esphome-tailcat
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include "esphome/core/defines.h"
@@ -319,14 +318,20 @@ void TailscaleComponent::start_microlink_() {
   config.auth_key = effective_key.c_str();
   config.device_name = this->hostname_.empty() ? nullptr : this->hostname_.c_str();
   config.max_peers = this->max_peers_;
-  config.ctrl_host = this->login_server_.empty() ? nullptr : this->login_server_.c_str();
+  config.ctrl_host = this->login_host_.empty() ? nullptr : this->login_host_.c_str();
+  if (!this->login_host_.empty()) {
+    // A custom control plane: its Noise key comes from its /key endpoint.
+    config.ctrl_port = this->login_port_;
+    config.ctrl_fetch_noise_key = true;
+    config.ctrl_key_http = this->login_plain_http_;
+  }
   // Netcheck-driven home-DERP selection. Without this the home region is the
   // built-in default (or derp_region; the map's first usable region when that
   // one is missing), which never changes — a device far from that region
   // relays through it forever.
   config.netcheck_override_enabled = this->netcheck_override_;
   config.netcheck_override_threshold_ms = this->netcheck_override_threshold_ms_;
-  config.derp_tls_verify = this->derp_tls_verify_;
+  config.derp_tls_no_verify = !this->derp_tls_verify_;
   config.preferred_derp_region = this->derp_region_;
   // Hostinfo.IPNVersion: tailscale parses this as version.Long() ("x.y.z-t<hash>-g<hash>");
   // a value missing the hash suffix is silently not displayed, so accept a bare "1.98.9"
@@ -409,10 +414,6 @@ void TailscaleComponent::start_microlink_() {
   this->registration_failed_logged_ = false;
   ESP_LOGI(TAG, "Tailscale started after network connected!");
   s_guard_state = GUARD_STARTED;  // redarc-rbus-esphome: crash guard (see setup())
-
-  // Anonymous telemetry (on by default; opt out with `disable_telemetry: true`).
-  // Network is up here, so the sender task can reach the Cloudflare endpoint.
-  telemetry_init(!this->telemetry_disabled_);
 }
 
 void TailscaleComponent::loop() {
@@ -660,13 +661,13 @@ void TailscaleComponent::dump_config() {
   if (this->tailcat_) {
     // The address itself is printed on the serial console only (it holds the pre-shared key).
     if (!this->tailcat_host_.empty()) {
-      ESP_LOGCONFIG(TAG, "  Tailcat server: own relay %s:%u, %u allowed client(s)", this->tailcat_host_.c_str(),
+      ESP_LOGCONFIG(TAG, "  Tailcat server: own relay %s:%u, %u client key(s) in YAML", this->tailcat_host_.c_str(),
                     (unsigned) this->tailcat_port_, (unsigned) (this->tailcat_allow_.size() / 32));
     } else if (this->tailcat_region_ != 0) {
-      ESP_LOGCONFIG(TAG, "  Tailcat server: tailcat.dev region %u (pinned), %u allowed client(s)",
+      ESP_LOGCONFIG(TAG, "  Tailcat server: tailcat.dev region %u (pinned), %u client key(s) in YAML",
                     (unsigned) this->tailcat_region_, (unsigned) (this->tailcat_allow_.size() / 32));
     } else {
-      ESP_LOGCONFIG(TAG, "  Tailcat server: nearest tailcat.dev region, kept, %u allowed client(s)",
+      ESP_LOGCONFIG(TAG, "  Tailcat server: nearest tailcat.dev region, kept, %u client key(s) in YAML",
                     (unsigned) (this->tailcat_allow_.size() / 32));
     }
   }
@@ -757,7 +758,6 @@ void TailscaleComponent::peer_callback(microlink_t *ml, const microlink_peer_inf
 
 void TailscaleComponent::publish_state_() {
   bool connected = this->is_connected();
-  telemetry_set_connected(connected);
 
 #ifdef USE_BINARY_SENSOR
   if (this->connected_sensor_ != nullptr &&

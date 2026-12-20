@@ -6,10 +6,10 @@ from esphome.const import (
     STATE_CLASS_MEASUREMENT,
 )
 from esphome.components.esp32 import (
+    require_vfs_select,
     add_idf_component,
     add_idf_sdkconfig_option,
     include_builtin_idf_component,
-    request_http_client,
     request_tls,
     require_certificate_bundle,
 )
@@ -83,7 +83,7 @@ def _host_name(value):
 
 TAILCAT_SCHEMA = cv.Schema(
     {
-        # Client node keys allowed to connect. Leave it out when another component adds them at
+        # esphome-tailcat: client node keys allowed to connect. Leave it out when another component adds them at
         # run time (phone pairing); with neither, no one can connect. At most 16 in all.
         cv.Optional(CONF_ALLOW, default=[]): cv.All(cv.ensure_list(_tailcat_key), cv.Length(max=16)),
         # The relay. Leave all of these out to use the nearest region of
@@ -126,6 +126,32 @@ def _validate_tailcat(config):
     return config
 
 
+def _validate_login_server(value):
+    """[https://|http://]host[:port], no path. No scheme means https."""
+    import re
+
+    value = cv.string(value).strip()
+    if not value:
+        return ""
+    m = re.fullmatch(r"(?:(https?)://)?([A-Za-z0-9.-]{1,63})(?::(\d{1,5}))?/?", value)
+    if not m:
+        raise cv.Invalid(
+            "login_server: give a host name, optionally with https:// or http:// and a port "
+            "(for example https://headscale.example.com)"
+        )
+    port = int(m.group(3)) if m.group(3) else 0
+    if port > 65535:
+        raise cv.Invalid("login_server: port out of range")
+    return value
+
+
+def _parse_login_server(value):
+    import re
+
+    m = re.fullmatch(r"(?:(https?)://)?([A-Za-z0-9.-]+)(?::(\d+))?/?", value)
+    return (m.group(1) or "https"), m.group(2), int(m.group(3) or 0)
+
+
 def _validate_derp_choice(config):
     if CONF_DERP_REGION in config and config[CONF_NETCHECK_OVERRIDE]:
         raise cv.Invalid(
@@ -144,9 +170,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_AUTH_KEY, default=""): cv.string,
             cv.Optional(CONF_HOSTNAME, default=""): cv.string,
             cv.Optional(CONF_MAX_PEERS, default=16): cv.int_range(min=1, max=64),
-            cv.Optional(CONF_LOGIN_SERVER, default=""): cv.string,
-            # redarc-rbus-esphome: telemetry is off unless `disable_telemetry: false` is set (upstream: on).
-            cv.Optional(CONF_DISABLE_TELEMETRY, default=True): cv.boolean,
+            cv.Optional(CONF_LOGIN_SERVER, default=""): _validate_login_server,
+            # esphome-tailcat: telemetry is removed. The option is still accepted, and ignored,
+            # so existing configs keep validating.
+            cv.Optional(CONF_DISABLE_TELEMETRY): cv.boolean,
             # Measure every DERP region and adopt the fastest one instead of the
             # built-in default (region 4). Off by default: a home-region
             # change has to be announced to every peer, so it is disruptive. The
@@ -201,7 +228,12 @@ async def to_code(config):
     cg.add(var.set_max_peers(config[CONF_MAX_PEERS]))
 
     if config[CONF_LOGIN_SERVER]:
+        scheme, host, port = _parse_login_server(config[CONF_LOGIN_SERVER])
         cg.add(var.set_login_server(config[CONF_LOGIN_SERVER]))
+        cg.add(var.set_login_host(host, port, scheme == "http"))
+        if scheme == "https":
+            # The ts2021 connection itself runs over TLS, checked against the CA bundle.
+            add_idf_sdkconfig_option("CONFIG_ML_CTRL_TLS", True)
 
     cg.add(var.set_netcheck_override(config[CONF_NETCHECK_OVERRIDE]))
     cg.add(var.set_derp_tls_verify(config[CONF_DERP_TLS_VERIFY]))
@@ -227,18 +259,14 @@ async def to_code(config):
         # in microlink's ml_tailcat.c.
         add_idf_sdkconfig_option("CONFIG_LWIP_HOOK_IP6_ROUTE_CUSTOM", True)
 
-    cg.add(var.set_telemetry_disabled(config[CONF_DISABLE_TELEMETRY]))
     cg.add(var.set_ipn_version(config[CONF_IPN_VERSION]))
-    # redarc-rbus-esphome: the telemetry sender (and the esp_http_client it needs, ~tens of KB of
-    # flash) is only compiled in when `disable_telemetry: false` is set.
-    if not config[CONF_DISABLE_TELEMETRY]:
-        cg.add_define("USE_TAILSCALE_TELEMETRY")
-        request_http_client()
-    # The client talks TLS itself (esp-tls for the control server and the key fetch, mbedTLS for
-    # DERP) and verifies certificates against the bundle. ESPHome compiles the mbedTLS TLS stack
-    # out unless something asks for it; the telemetry HTTP client used to do that by accident.
-    request_tls()
-    require_certificate_bundle()
+    # microlink wakes its DERP I/O tasks through an eventfd in select(), which needs VFS
+    # select support (ESPHome turns it off unless a component asks for it).
+    require_vfs_select()
+    # The Tailcat region map fetch uses ESP-IDF's esp_http_client, which ESPHome
+    # excludes by default to save compile time: re-enable it. (TLS uses the
+    # mbedtls certificate bundle already enabled below.)
+    include_builtin_idf_component("esp_http_client")
 
     # microlink sizes the static `ml_peer_t peers[ML_MAX_PEERS]` array at compile
     # time from CONFIG_ML_MAX_PEERS (default 16), and microlink_init() clamps the
@@ -246,9 +274,9 @@ async def to_code(config):
     # sdkconfig so the compiled ceiling matches the runtime intent.
     add_idf_sdkconfig_option("CONFIG_ML_MAX_PEERS", config[CONF_MAX_PEERS])
 
-    # redarc-rbus-esphome: microlink's optional HTTP configuration server (unauthenticated POST
-    # endpoints for WiFi credentials, auth key and restart) is off by default; pin it off so a
-    # stray sdkconfig can never compile it in. Use the ESPHome entities / web page instead.
+    # redarc-rbus-esphome: microlink's optional HTTP configuration server (POST endpoints for
+    # WiFi credentials, auth key and restart) is off by default; pin it off so a stray sdkconfig
+    # can never compile it in. Use the ESPHome entities / web page instead.
     add_idf_sdkconfig_option("CONFIG_ML_ENABLE_CONFIG_HTTPD", False)
 
     # Both MapResponse buffers are compile-time Kconfig sizes (microlink_internal.h
@@ -272,9 +300,8 @@ async def to_code(config):
     override_h = f"{ml_base}/ml_config_override.h"
 
     # Required ESP-IDF sdkconfig for Tailscale/WireGuard
-    # redarc-rbus-esphome: only when the YAML has no `psram:` block. With one (the ESP32-C5 build:
-    # quad PSRAM) ESPHome's psram component already sets these, and forcing octal mode here would
-    # contradict it.
+    # redarc-rbus-esphome: only when the YAML has no `psram:` block. With one, ESPHome's psram
+    # component already sets these, and forcing octal mode here would contradict it.
     from esphome.core import CORE
 
     if "psram" not in CORE.config:
@@ -282,7 +309,8 @@ async def to_code(config):
         add_idf_sdkconfig_option("CONFIG_SPIRAM_IGNORE_NOTFOUND", True)
         add_idf_sdkconfig_option("CONFIG_SPIRAM_MODE_OCT", True)
         add_idf_sdkconfig_option("CONFIG_SPIRAM_SPEED_80M", True)
-    add_idf_sdkconfig_option("CONFIG_LWIP_IP_FORWARD", True)
+    # esphome-tailcat: no CONFIG_LWIP_IP_FORWARD. This component never advertises routes, and with forwarding
+    # on, lwIP sent any tunnel packet not addressed to the device out to the LAN.
     add_idf_sdkconfig_option("CONFIG_LWIP_IPV6", True)
     add_idf_sdkconfig_option("CONFIG_LWIP_CHECK_THREAD_SAFETY", False)
     add_idf_sdkconfig_option("CONFIG_LWIP_MAX_SOCKETS", 24)

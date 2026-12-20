@@ -4,9 +4,9 @@
 #   ESPHome (and with it ESP-IDF, mDNS, libsodium, ...)    a release at least 7 days old
 #   esp-web-tools (the web installer)                       a release at least 7 days old, same major
 #
-# Tailscale (esphome-tailscale + microlink, vendored) is not applied here. Its code runs on every
-# unit and faces the network, so a new release only opens an issue naming the release and its
-# commit. A person reviews it, runs `tailscale_update.py apply TAG --commit SHA` and releases it.
+# Tailscale (esphome-tailcat: esphome-tailscale + microlink, vendored) is not applied here. Its code
+# runs on every unit and faces the network, so a new commit on esphome-tailcat's main only opens an
+# issue naming it. A person reviews it, runs `tailscale_update.py apply SHA` and releases it.
 #
 # The waiting period lets upstream's own quick fixes land first. When something is newer, the
 # workflow applies it, checks that this project's own patches to the Tailscale code are still in
@@ -74,13 +74,14 @@ jobs:
           ver='^v?[0-9]+\.[0-9]+\.[0-9]+$'
 
           old_ts=$(cat components/tailscale/UPSTREAM_VERSION)
-          new_ts="" new_sha=""
+          new_ts=""
           if lt=$(python3 .github/scripts/tailscale_update.py latest --min-age-days 3 2> out/ts.log); then
-            read -r new_ts new_sha <<< "$lt" || true
+            read -r new_ts <<< "$lt" || true
           else
-            { echo "### Could not check for Tailscale releases"; echo; echo '```'; cat out/ts.log; echo '```'; echo; } >> out/problems.md
+            { echo "### Could not check for Tailscale updates"; echo; echo '```'; cat out/ts.log; echo '```'; echo; } >> out/problems.md
           fi
-          # Reported once: a release already named in the open issue isn't reported again.
+          if [ -n "$new_ts" ] && ! [[ "$new_ts" =~ ^[0-9a-f]{40}$ ]]; then new_ts=""; fi
+          # Reported once: a commit already named in the open issue isn't reported again.
           if [ -n "$new_ts" ]; then
             n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search 'in:title "Dependency update needs a hand"' --json number --jq '.[0].number')
             if [ -n "$n" ] && gh issue view -R "$GITHUB_REPOSITORY" "$n" --json body,comments --jq '.body, .comments[].body' | grep -qF "Tailscale $old_ts to $new_ts is out"; then
@@ -91,8 +92,8 @@ jobs:
             {
               echo "### Tailscale $old_ts to $new_ts is out: review it before applying"
               echo
-              echo "Upstream commit \`$new_sha\`. After reviewing the changes, run"
-              echo "\`python3 .github/scripts/tailscale_update.py apply $new_ts --commit $new_sha\`,"
+              echo "esphome-tailcat main is at \`$new_ts\`. After reviewing the changes, run"
+              echo "\`python3 .github/scripts/tailscale_update.py apply $new_ts\`,"
               echo "build, and release as usual."
               echo
               echo "<details><summary>What changed upstream</summary>"
