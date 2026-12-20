@@ -77,11 +77,16 @@ static void load_table(void) {
     }
 
     size_t len = sizeof(peer_nvs_table_t);
+    /* redarc-rbus-esphome: a cache whose count is larger than the table, or than the entries
+     * actually stored, is discarded: later loops trust count. */
+    const size_t header_size = sizeof(uint32_t) + sizeof(uint16_t) * 4;
     if (nvs_get_blob(s_nvs, PEER_NVS_BLOB_KEY, s_table, &len) != ESP_OK ||
         s_table->magic != PEER_NVS_MAGIC ||
-        s_table->version != PEER_NVS_VERSION) {
+        s_table->version != PEER_NVS_VERSION ||
+        s_table->count > ML_NVS_MAX_PEERS ||
+        len < header_size + (size_t)s_table->count * sizeof(peer_nvs_entry_t)) {
         if (s_table->magic != 0) {
-            ESP_LOGW(TAG, "Peer cache magic/version mismatch (magic=0x%lx v=%u), discarding",
+            ESP_LOGW(TAG, "Peer cache invalid (magic=0x%lx v=%u), discarding",
                      (unsigned long)s_table->magic, (unsigned)s_table->version);
         }
         memset(s_table, 0, sizeof(peer_nvs_table_t));
@@ -252,8 +257,8 @@ int ml_peer_nvs_load_all(ml_peer_t *peers, int max_peers) {
         p->hostname[sizeof(entry->hostname_short)] = '\0';
 
         /* Restore endpoints */
-        p->endpoint_count = entry->endpoint_count;
-        for (int j = 0; j < entry->endpoint_count && j < 2; j++) {
+        p->endpoint_count = entry->endpoint_count < 2 ? entry->endpoint_count : 2;
+        for (int j = 0; j < p->endpoint_count; j++) {
             p->endpoints[j].ip = entry->endpoints[j].ip;
             p->endpoints[j].port = entry->endpoints[j].port;
             p->endpoints[j].is_ipv6 = false;

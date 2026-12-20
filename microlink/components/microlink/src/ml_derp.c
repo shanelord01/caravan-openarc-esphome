@@ -345,10 +345,14 @@ static void dispatch_derp_frame(ml_relay_t *r, uint8_t frame_type,
         break;
 
     case DERP_FRAME_PING:
-        /* Echo ping data back as PONG directly (single-threaded, safe to write) */
+        /* redarc-rbus-esphome: the PONG goes through the writer's queue. This runs in the RX
+         * task, and only the writer may call mbedtls_ssl_write on the session. */
         if (payload && payload_len > 0) {
-            ESP_LOGD(TAG, "DERP PING received, sending PONG");
-            derp_write_frame(r, DERP_FRAME_PONG, payload, payload_len);
+            ml_derp_tx_item_t pong = { .data = payload, .len = payload_len, .frame_type = DERP_FRAME_PONG };
+            if (xQueueSend(r->tx_queue, &pong, 0) == pdTRUE) {
+                ESP_LOGD(TAG, "DERP PING received, PONG queued");
+                payload = NULL;   /* the writer frees it */
+            }
         }
         break;
 

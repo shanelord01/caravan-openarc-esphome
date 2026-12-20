@@ -82,3 +82,12 @@ check for it to `PATCHES` in `tailscale_update.py`.
   Anyone who sees our handshake initiation can forge one, and since v0.5.29 it would also have
   counted as proof that the direct path works, keeping traffic pointed at the forged address for
   30 s. Worth reporting upstream.
+- `microlink/components/microlink/src/ml_derp.c`, `dispatch_derp_frame()`: the PONG to a relay
+  PING goes through the writer's queue. It used to be written straight from the reader task, so
+  two tasks could call `mbedtls_ssl_write` on the same session at once. Worth reporting upstream.
+- `microlink/components/microlink/src/ml_stun.c`, `ml_stun_parse_response()`: a STUN response is
+  accepted only while a probe is outstanding and its transaction ID matches. An unsolicited one
+  could set the endpoint the unit advertises to every peer. Worth reporting upstream.
+- `microlink/components/microlink/src/ml_peer_nvs.c`, `load_table()`: a saved peer cache whose
+  count is larger than the table, or than the entries stored, is discarded, and a cached peer's
+  endpoint count is capped at the two that are stored. Worth reporting upstream.

@@ -55,6 +55,12 @@ PATCHES = [
     ("microlink/components/microlink/src/ml_coord.c",
      "ml_task_delete_self();   /* redarc-rbus-esphome: its stack may be in PSRAM */",
      "Tailcat-alone coord task frees its PSRAM stack"),
+    ("microlink/components/microlink/src/ml_derp.c", "only the writer may call mbedtls_ssl_write",
+     "DERP PONG sent by the writer task, not the reader"),
+    ("microlink/components/microlink/src/ml_stun.c", "if (!txid_v4_valid || memcmp(data + 8, txid_v4, 12) != 0)",
+     "unsolicited STUN responses refused"),
+    ("microlink/components/microlink/src/ml_peer_nvs.c", "s_table->count > ML_NVS_MAX_PEERS ||",
+     "peer cache count checked on load"),
 ]
 
 
