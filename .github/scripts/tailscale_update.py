@@ -52,7 +52,7 @@ PATCHES = [
      "Tailcat allow list that changes at run time (phone pairing)"),
     ("microlink/components/microlink/src/ml_wg_mgr.c", "ml_tailcat_wg_tick(ml);",
      "a phone removed from the allow list loses its tunnel straight away"),
-    ("microlink/components/microlink/src/microlink.c", "if (alone) ml_filter_reset();",
+    ("microlink/components/microlink/src/microlink.c", "if (owner) ml_filter_reset();",
      "a late teardown of an old instance keeps the new one's packet filter"),
     ("components/tailscale/tailscale.cpp", "bool TailscaleComponent::tailcat_client_for_addr(",
      "Tailcat client lookup used by the page's sign-in"),
@@ -92,6 +92,12 @@ def cmd_latest(args):
     cmp = gh_json(f"https://api.github.com/repos/{UPSTREAM}/compare/{vendored()}...{sha}")
     # "diverged" means the vendored commit is off the branch (an unmerged pull request): applying
     # would revert that work, so it is not reported. Changes outside the vendored paths are not either.
+    if cmp["status"] == "diverged":
+        # Shows in the deps job's log: until fixed, no update is ever reported.
+        print(f"{BRANCH} does not contain the vendored commit {vendored()} (merged with squash or "
+              "rebase?). Check that the vendored paths match a commit on the branch and put that "
+              "commit in UPSTREAM_VERSION", file=sys.stderr)
+        return 1
     if cmp["status"] == "ahead" and any(
             f["filename"].startswith(tuple(p + "/" for p in PATHS)) for f in cmp.get("files", [])):
         print(sha)
@@ -137,8 +143,8 @@ def cmd_apply(args):
             return 1
         # The new commit has to contain the vendored one, or the diff would revert its changes.
         if run("git", "merge-base", "--is-ancestor", old, new, cwd=up, check=False).returncode:
-            print(f"{new} does not contain the vendored commit {old}: refusing. Merge that work into "
-                  f"{BRANCH} first, or vendor afresh by hand")
+            print(f"{new} does not contain the vendored commit {old} (or it could not be fetched): "
+                  f"refusing. Merge that work into {BRANCH} first, or vendor afresh by hand")
             return 1
         # Only files vendored here, plus files upstream added in this range.
         status = run("git", "diff", "--name-status", old, new, "--", *PATHS, cwd=up).stdout.split("\n")

@@ -45,8 +45,9 @@ Marked `redarc-rbus-esphome:` in the code.
 - `tailscale.h`: the VPN Enabled switch keeps its state across restarts (upstream always started
   on).
 - `__init__.py`: TLS and the certificate bundle are requested outright.
-- `microlink.c`, `microlink_destroy()`: the packet filter (one global) is only reset when no other
-  instance exists, so a late teardown of an old instance cannot wipe a new one's policy.
+- `microlink.c`: the packet filter (one global) belongs to the newest instance. It is reset when an
+  instance is made and when its owner is destroyed, so a late teardown of an old instance cannot
+  wipe a new one's policy.
 - `ml_tailcat.c`, `ml_wg_mgr.c`: removing a Tailcat client also drops its pending path probes.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.

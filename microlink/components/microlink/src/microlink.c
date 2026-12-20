@@ -201,6 +201,8 @@ static portMUX_TYPE s_orphan_mux = portMUX_INITIALIZER_UNLOCKED;
 /* Contexts allocated and not yet freed (including parked ones). The peer
  * NVS cache is process-wide and is closed when the last one goes. */
 static int s_live_contexts;
+/* redarc-rbus-esphome: the context the global packet filter belongs to (the newest one). */
+static const microlink_t *s_filter_owner;
 
 uint32_t ml_tasks_alive(const microlink_t *ml) {
     if (!ml) return 0;
@@ -546,7 +548,9 @@ microlink_t *microlink_init(const microlink_config_t *config) {
     /* From here on, failures go through ml_release(), which undoes this. */
     portENTER_CRITICAL(&s_orphan_mux);
     s_live_contexts++;
+    s_filter_owner = ml;   /* redarc-rbus-esphome */
     portEXIT_CRITICAL(&s_orphan_mux);
+    ml_filter_reset();     /* redarc-rbus-esphome: no rules or address left from an earlier instance */
 
     /* Initialize peer NVS cache */
     ml_peer_nvs_init();
@@ -988,12 +992,13 @@ void microlink_destroy(microlink_t *ml) {
     microlink_stop(ml);
     /* redarc-rbus-esphome: the packet filter is one global. A late destroy of an old instance
      * (its stop overran and a new one was started) must not wipe the new instance's policy and
-     * address, which it would not push again. Reset only when no other context exists. */
-    bool alone;
+     * address, which it would not push again. Only the filter's owner resets it. */
+    bool owner;
     portENTER_CRITICAL(&s_orphan_mux);
-    alone = s_live_contexts <= 1;
+    owner = (s_filter_owner == ml);
+    if (owner) s_filter_owner = NULL;
     portEXIT_CRITICAL(&s_orphan_mux);
-    if (alone) ml_filter_reset();
+    if (owner) ml_filter_reset();
 
     /* Free anything parked by an earlier teardown that has drained since. */
     ml_reap_orphans();
