@@ -1,9 +1,12 @@
 # Keeps the firmware's dependencies current and releases the result, every day, without anyone
 # having to do anything:
 #
-#   Tailscale (esphome-tailscale + microlink, vendored)   a release at least 3 days old
 #   ESPHome (and with it ESP-IDF, mDNS, libsodium, ...)    a release at least 7 days old
 #   esp-web-tools (the web installer)                       a release at least 7 days old, same major
+#
+# Tailscale (esphome-tailscale + microlink, vendored) is not applied here. Its code runs on every
+# unit and faces the network, so a new release only opens an issue naming the release and its
+# commit. A person reviews it, runs `tailscale_update.py apply TAG --commit SHA` and releases it.
 #
 # The waiting period lets upstream's own quick fixes land first. When something is newer, the
 # workflow applies it, checks that this project's own patches to the Tailscale code are still in
@@ -46,17 +49,16 @@ jobs:
     permissions:
       contents: read
     outputs:
-      tailscale: ${{ steps.up.outputs.tailscale }}
       esphome: ${{ steps.up.outputs.esphome }}
       webtools: ${{ steps.up.outputs.webtools }}
       changed: ${{ steps.up.outputs.changed }}
       problems: ${{ steps.up.outputs.problems }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
@@ -68,24 +70,22 @@ jobs:
           ver='^v?[0-9]+\.[0-9]+\.[0-9]+$'
 
           old_ts=$(cat components/tailscale/UPSTREAM_VERSION)
-          new_ts=$(python3 .github/scripts/tailscale_update.py latest --min-age-days 3)
-          if [ -n "$new_ts" ]; then
-            if python3 .github/scripts/tailscale_update.py apply "$new_ts" > out/ts.log 2>&1; then
-              echo "tailscale=$new_ts" >> "$GITHUB_OUTPUT"
-              {
-                echo "- **Tailscale** (esphome-tailscale) $old_ts to $new_ts."
-                echo
-                echo "<details><summary>What changed upstream</summary>"
-                echo
-                python3 .github/scripts/tailscale_update.py notes "$old_ts" "$new_ts"
-                echo
-                echo "</details>"
-                echo
-              } >> out/notes.md
-            else
-              { echo "### Tailscale $old_ts to $new_ts did not apply"; echo; echo '```'; cat out/ts.log; echo '```'; echo; } >> out/problems.md
-              git checkout -- components/tailscale microlink && git clean -fdq components/tailscale microlink
-            fi
+          read -r new_ts new_sha <<< "$(python3 .github/scripts/tailscale_update.py latest --min-age-days 3)" || true
+          if [ -n "${new_ts:-}" ]; then
+            {
+              echo "### Tailscale $old_ts to $new_ts is out: review it before applying"
+              echo
+              echo "Upstream commit \`$new_sha\`. After reviewing the changes, run"
+              echo "\`python3 .github/scripts/tailscale_update.py apply $new_ts --commit $new_sha\`,"
+              echo "build, and release as usual."
+              echo
+              echo "<details><summary>What changed upstream</summary>"
+              echo
+              python3 .github/scripts/tailscale_update.py notes "$old_ts" "$new_ts"
+              echo
+              echo "</details>"
+              echo
+            } >> out/problems.md
           fi
 
           read -r a b <<< "$(python3 .github/scripts/deps.py esphome --min-age-days 7)" || true
@@ -108,7 +108,7 @@ jobs:
           if [ -s out/problems.md ]; then echo "problems=true" >> "$GITHUB_OUTPUT"; fi
           cat out/notes.md out/problems.md
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: deps-notes
           path: out/*.md
@@ -121,7 +121,7 @@ jobs:
 
       - name: Cache ESP-IDF toolchain
         if: steps.up.outputs.changed == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/esphome
           key: esphome-${{ hashFiles('.github/workflows/caravan.yml') }}
@@ -146,19 +146,18 @@ jobs:
       held: ${{ steps.rel.outputs.held }}
     env:
       GH_TOKEN: ${{ github.token }}
-      TS: ${{ needs.check.outputs.tailscale }}
       ESPHOME: ${{ needs.check.outputs.esphome }}
       WEBTOOLS: ${{ needs.check.outputs.webtools }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: deps-notes
           path: out
@@ -168,7 +167,6 @@ jobs:
         # version pins. Nothing from upstream is executed.
         run: |
           set -eu
-          if [ -n "$TS" ]; then python3 .github/scripts/tailscale_update.py apply "$TS"; fi
           if [ -n "$ESPHOME" ]; then python3 .github/scripts/deps.py esphome --to "$ESPHOME"; fi
           if [ -n "$WEBTOOLS" ]; then python3 .github/scripts/deps.py webtools --to "$WEBTOOLS"; fi
           python3 .github/scripts/tailscale_update.py check
@@ -230,7 +228,7 @@ jobs:
       FAILED: ${{ needs.check.result == 'failure' || needs.release.result == 'failure' }}
       HELD: ${{ needs.release.outputs.held }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         continue-on-error: true
         with:
           name: deps-notes

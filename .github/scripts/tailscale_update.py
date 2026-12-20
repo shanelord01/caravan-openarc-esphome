@@ -3,8 +3,10 @@
 
   tailscale_update.py latest [--min-age-days N]   newest upstream release at least N days old,
                                                   printed only if newer than the vendored one
-  tailscale_update.py apply TAG                   apply upstream's changes since the vendored
-                                                  release on top of this tree (3-way), then check
+  tailscale_update.py apply TAG --commit SHA      apply upstream's changes since the vendored
+                                                  commit on top of this tree (3-way), then check.
+                                                  Refused unless TAG is at SHA, the commit that was
+                                                  reviewed, so a tag moved later can't slip in
   tailscale_update.py check                       confirm this project's own patches are present
   tailscale_update.py notes OLD NEW               upstream changelog entries between two releases
 
@@ -72,6 +74,13 @@ def vendored():
     return open(VERSION_FILE).read().strip()
 
 
+def vendored_commit():
+    m = re.search(r"at release v[\d.]+,\ncommit `([0-9a-f]{40})`", open(UPSTREAM_MD).read())
+    if not m:
+        raise SystemExit("UPSTREAM.md does not name the vendored commit")
+    return m.group(1)
+
+
 def vkey(tag):
     return tuple(int(x) for x in re.findall(r"\d+", tag))
 
@@ -97,7 +106,8 @@ def cmd_latest(args):
         if best is None or vkey(rel["tag_name"]) > vkey(best):
             best = rel["tag_name"]
     if best and vkey(best) > vkey(vendored()):
-        print(best)
+        sha = gh_json(f"https://api.github.com/repos/{UPSTREAM}/commits/{best}")["sha"]
+        print(best, sha)
 
 
 def clone(tmp):
@@ -126,12 +136,22 @@ def cmd_check(_args=None):
 
 
 def cmd_apply(args):
-    old, new = vendored(), args.tag
+    vendored_tag_was = vendored()
+    # The base is the commit recorded when the vendored release was applied, not its tag name.
+    old, new = vendored_commit(), args.tag
     if not re.fullmatch(r"v\d+\.\d+\.\d+", new):
         print(f"not a release tag: {new}")
         return 1
+    if not re.fullmatch(r"[0-9a-f]{40}", args.commit or ""):
+        print("--commit must be the full 40-character commit the release was reviewed at")
+        return 1
     with tempfile.TemporaryDirectory() as tmp:
         up = clone(tmp)
+        at = run("git", "rev-list", "-n1", new, cwd=up).stdout.strip()
+        if at != args.commit:
+            print(f"{new} is at {at}, not the reviewed {args.commit}: refusing")
+            return 1
+        new = args.commit
         # Only files vendored here, plus files upstream added in this range.
         status = run("git", "diff", "--name-status", old, new, "--", *PATHS, cwd=up).stdout.split("\n")
         files, conflicts = [], []
@@ -171,12 +191,12 @@ def cmd_apply(args):
                 conflicts.append(f"{path} (conflict markers left in the file)")
         commit = run("git", "rev-list", "-n1", new, cwd=up).stdout.strip()
         date = run("git", "log", "-1", "--format=%ad", "--date=short", new, cwd=up).stdout.strip()
-    open(VERSION_FILE, "w").write(new + "\n")
+    open(VERSION_FILE, "w").write(args.tag + "\n")
     md = open(UPSTREAM_MD).read()
     md = re.sub(r"at release v[\d.]+,\ncommit `[0-9a-f]+` \([\d-]+\)",
-                f"at release {new},\ncommit `{commit}` ({date})", md)
+                f"at release {args.tag},\ncommit `{commit}` ({date})", md)
     open(UPSTREAM_MD, "w").write(md)
-    print(f"{old} -> {new}: {len(files)} files")
+    print(f"{vendored_tag_was} -> {args.tag}: {len(files)} files")
     if conflicts:
         print("Upstream changes did not apply cleanly, resolve these by hand:")
         print("\n".join("  " + c for c in conflicts))
@@ -209,6 +229,7 @@ def main():
     p.add_argument("--min-age-days", type=int, default=0)
     p = sub.add_parser("apply")
     p.add_argument("tag")
+    p.add_argument("--commit", required=True)
     sub.add_parser("check")
     p = sub.add_parser("notes")
     p.add_argument("old")

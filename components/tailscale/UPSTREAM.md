@@ -65,11 +65,12 @@ Everything else is unmodified so a newer upstream release can be diffed and merg
 
 ## Updating
 
-`.github/workflows/deps.yml` checks upstream every day. A release at least 3 days old is merged
-file by file (`.github/scripts/tailscale_update.py apply <tag>`), the patches above are checked
-(`tailscale_update.py check`, which every release build also runs), all boards are built, and a
-patch release is made. A conflict with the patches above opens an issue instead. To update by
-hand, run `apply`, resolve any conflict markers, and keep every check passing.
+`.github/workflows/deps.yml` checks upstream every day. A release at least 3 days old opens an
+issue naming its commit; nothing is applied automatically. Review upstream's changes, then run
+`.github/scripts/tailscale_update.py apply <tag> --commit <sha>`, which merges file by file from
+the vendored commit and refuses if the tag no longer points at the reviewed commit. Resolve any
+conflict markers, keep `tailscale_update.py check` passing (every release build runs it too), and
+release as usual.
 `UPSTREAM_VERSION` holds the release the vendored code is at. When you add a patch here, add a
 check for it to `PATCHES` in `tailscale_update.py`.
 - `microlink/components/microlink/src/ml_coord.c`, `fetch_server_pubkey()`: the control server's
