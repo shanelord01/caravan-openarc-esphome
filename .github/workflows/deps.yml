@@ -67,6 +67,7 @@ jobs:
         id: up
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}  # tailscale_update.py's API calls
         run: |
           set -u
           mkdir -p out; : > out/notes.md; : > out/problems.md
@@ -80,8 +81,11 @@ jobs:
             { echo "### Could not check for Tailscale releases"; echo; echo '```'; cat out/ts.log; echo '```'; echo; } >> out/problems.md
           fi
           # Reported once: a release already named in the open issue isn't reported again.
-          if [ -n "$new_ts" ] && gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$new_ts is out\" in:body,comments" --json number --jq '.[0].number' | grep -q .; then
-            new_ts=""
+          if [ -n "$new_ts" ]; then
+            n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search 'in:title "Dependency update needs a hand"' --json number --jq '.[0].number')
+            if [ -n "$n" ] && gh issue view -R "$GITHUB_REPOSITORY" "$n" --json body,comments --jq '.body, .comments[].body' | grep -qF "Tailscale $old_ts to $new_ts is out"; then
+              new_ts=""
+            fi
           fi
           if [ -n "$new_ts" ]; then
             {

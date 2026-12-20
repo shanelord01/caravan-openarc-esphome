@@ -222,6 +222,12 @@ std::string CaravanAuth::new_session_(Role role, const std::string &name) {
     int i = (this->store_.next_session + k) % SESSIONS;
     if (this->store_.sessions[i].role == ROLE_EMPTY) slot = i;
   }
+  // All taken: the oldest sign-in makes way, but a family sign-in doesn't push out an admin's
+  // while a family one can go, so the access password can't be used to sign the owner out.
+  for (int k = 0; k < SESSIONS && slot < 0 && role != ROLE_ADMIN; k++) {
+    int i = (this->store_.next_session + k) % SESSIONS;
+    if (this->store_.sessions[i].role != ROLE_KIOSK && this->store_.sessions[i].role != ROLE_ADMIN) slot = i;
+  }
   for (int k = 0; k < SESSIONS && slot < 0; k++) {
     int i = (this->store_.next_session + k) % SESSIONS;
     if (this->store_.sessions[i].role != ROLE_KIOSK) slot = i;
@@ -539,10 +545,11 @@ bool CaravanAuth::admin_session_(AsyncWebServerRequest *req) const {
   return s >= 0 && this->store_.sessions[s].role == ROLE_ADMIN;
 }
 void CaravanAuth::passed_(AsyncWebServerRequest *req, bool admin) {
+  if (!admin) return;  // a family sign-in doesn't clear wrong admin guesses from this device
   Tries *t = this->tries_(req);
   t->fails = 0;
   t->lock_until = 0;
-  if (admin) t->known = true;
+  t->known = true;
 }
 
 // The admin password (or a session signed in with a backup code) for changes that replace a
