@@ -50,6 +50,8 @@ PATCHES = [
      "VPN Enabled switch keeps its state across restarts"),
     ("microlink/components/microlink/src/ml_tailcat.c", "esp_err_t microlink_tailcat_set_allow(",
      "Tailcat allow list that changes at run time (phone pairing)"),
+    ("microlink/components/microlink/src/ml_tailcat.c", "ml_wg_forget_probes(i);",
+     "a removed Tailcat client's pending path probes are dropped"),
     ("microlink/components/microlink/src/ml_wg_mgr.c", "ml_tailcat_wg_tick(ml);",
      "a phone removed from the allow list loses its tunnel straight away"),
     ("components/tailscale/tailscale.cpp", "bool TailscaleComponent::tailcat_client_for_addr(",
