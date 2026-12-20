@@ -120,14 +120,15 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   struct Tries {
     uint8_t addr[16];  // the device's whole address (IPv4 in the first four bytes)
     uint8_t fails;
-    bool known;        // signed in correctly from this address since the unit started
+    bool known;        // signed in as admin from this address since the unit started
     uint32_t lock_until;
     uint32_t last;
   };
   Tries *tries_(AsyncWebServerRequest *req);
   bool locked_(AsyncWebServerRequest *req);
   void failed_(AsyncWebServerRequest *req);
-  void passed_(AsyncWebServerRequest *req);
+  void passed_(AsyncWebServerRequest *req, bool admin);
+  bool admin_session_(AsyncWebServerRequest *req) const;
   bool same_origin_(AsyncWebServerRequest *req) const;
 
   // Phone pairing (pairing.cpp). Requests from a paired phone's tunnel get family access.

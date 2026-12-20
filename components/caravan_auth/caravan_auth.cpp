@@ -393,20 +393,23 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   if (strncmp(url.c_str(), "/auth/", 6) == 0 || strncmp(url.c_str(), "/app/v1/", 8) == 0) return true;
   uint8_t key[32];
   bool tunnel = this->tunnel_key_(request, key);
-  // Tunnel requests too: a browser on a phone whose tunnel is a system VPN could be rebound.
-  // Reads by a device that isn't signed in too (a rebound website never has the unit's cookie),
-  // so it can't read what a guest may see. Signed-in devices may read by any name.
-  if (!this->host_ok_(request) && (request->method() != HTTP_GET || (!tunnel && this->session_of_(request) < 0)))
-    return true;
   // Another website's change is refused here, not left to the web server's own Origin check.
   if (request->method() != HTTP_GET && !this->same_origin_(request)) return true;
   std::lock_guard<std::mutex> lock(this->mu_);
+  // Tunnel requests too: a browser on a phone whose tunnel is a system VPN could be rebound.
+  // Reads by a device that isn't signed in too (a rebound website never has the unit's cookie),
+  // so it can't read what a guest may see. Signed-in devices may read by any name, but not over
+  // the tunnel, where the address alone decides.
+  if (!this->host_ok_(request) && (request->method() != HTTP_GET || tunnel || this->session_of_(request) < 0))
+    return true;
   if (tunnel) {  // a paired phone over Tailcat: family access, whatever cookie it sends
     const_cast<CaravanAuth *>(this)->tunnel_seen_(key);
     return this->needed_(request) > LEVEL_CONTROL;
   }
   // A new unit with no admin password yet: the hotspot's own page answers, so its Wi-Fi can be set.
-  if (!this->store_.has_pw && request->method() == HTTP_GET && this->hotspot_() && this->setup_open_()) return false;
+  if (!this->store_.has_pw && request->method() == HTTP_GET && this->hotspot_() && this->setup_open_() &&
+      !this->tailnet_peer_(request))
+    return false;
   int s = this->session_of_(request);
   Level need = this->needed_(request);
   if (this->level_of_(s, this->tailnet_peer_(request)) >= need) {
@@ -432,7 +435,7 @@ void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::st
 // Wrong passwords are counted per device (by its address), so one guest guessing can't lock the
 // owner out. Eight devices are tracked; a new one takes the slot idle longest. A budget for the
 // whole unit (unit_tries_left_) stops a guesser who rotates through many addresses. A device that
-// is signed in, or has signed in correctly since the unit started, is not held up by that budget,
+// is signed in as admin, or has signed in as admin since the unit started, is not held up by that budget,
 // so a guesser can't keep the owner out; its own per-device count still applies. A new address
 // never takes the slot of such a device while another slot will do.
 // The device's whole address. IPv6 addresses are kept whole, so no one can pick an address that
@@ -472,19 +475,16 @@ CaravanAuth::Tries *CaravanAuth::tries_(AsyncWebServerRequest *req) {
     if (!t.known && t.lock_until == 0 && (pick == nullptr || now - t.last > now - pick->last)) pick = &t;
   }
   if (pick == nullptr) {
-    // Every other slot locked: the new device takes the locked slot that unlocks first, lock
-    // and count and all, so a new address doesn't clear anyone's lock.
+    // Every other slot locked: the new device takes the locked slot that unlocks first, with a
+    // fresh count, so a guesser holding every slot can't hand their lock to the owner. The unit
+    // budget still limits a guesser who rotates addresses.
     for (auto &t : this->tries_list_)
-      if (!t.known && t.lock_until != 0 && (pick == nullptr || (int32_t) (t.lock_until - pick->lock_until) < 0)) pick = &t;
-    if (pick != nullptr) {
-      memcpy(pick->addr, addr, 16);
-      pick->last = now | 1;
-      return pick;
+      if (!t.known && (pick == nullptr || (int32_t) (t.lock_until - pick->lock_until) < 0)) pick = &t;
+    if (pick == nullptr) {  // only known devices' slots left: the one idle longest makes way
+      pick = &this->tries_list_[0];
+      for (auto &t : this->tries_list_)
+        if (now - t.last > now - pick->last) pick = &t;
     }
-    // Only known devices' slots left: the one idle longest makes way.
-    pick = &this->tries_list_[0];
-    for (auto &t : this->tries_list_)
-      if (now - t.last > now - pick->last) pick = &t;
   }
   *pick = Tries{};
   memcpy(pick->addr, addr, 16);
@@ -512,7 +512,7 @@ bool CaravanAuth::locked_(AsyncWebServerRequest *req) {
   uint32_t now = millis(), wait = 0;
   if (t->lock_until != 0) {
     wait = t->lock_until - now;  // lock_live() in tries_() cleared it if it has run out
-  } else if (!t->known && this->session_of_(req) < 0 && !this->unit_tries_left_(now, &wait)) {
+  } else if (!t->known && !this->admin_session_(req) && !this->unit_tries_left_(now, &wait)) {
     ESP_LOGW(TAG, "Sign-in paused: too many wrong tries on this unit");
   } else {
     return false;
@@ -534,11 +534,15 @@ void CaravanAuth::failed_(AsyncWebServerRequest *req) {
   ESP_LOGW(TAG, "Sign-in failed (%u in a row from this device, %u left for the unit)", t->fails,
            (unsigned) this->unit_tries_);
 }
-void CaravanAuth::passed_(AsyncWebServerRequest *req) {
+bool CaravanAuth::admin_session_(AsyncWebServerRequest *req) const {
+  int s = this->session_of_(req);
+  return s >= 0 && this->store_.sessions[s].role == ROLE_ADMIN;
+}
+void CaravanAuth::passed_(AsyncWebServerRequest *req, bool admin) {
   Tries *t = this->tries_(req);
   t->fails = 0;
   t->lock_until = 0;
-  t->known = true;
+  if (admin) t->known = true;
 }
 
 // The admin password (or a session signed in with a backup code) for changes that replace a
@@ -590,7 +594,7 @@ void CaravanAuth::login_(AsyncWebServerRequest *req) {
                                             : "{\"error\":\"Wrong password.\"}");
     return;
   }
-  this->passed_(req);
+  this->passed_(req, role == ROLE_ADMIN);
   int s = this->session_of_(req);  // signing in again on this device replaces its old sign-in
   if (s >= 0 && this->store_.sessions[s].role != ROLE_KIOSK) memset(&this->store_.sessions[s], 0, sizeof(Session));
   std::string tok = this->new_session_(role);
@@ -650,11 +654,11 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   if (url.compare(0, 8, "/app/v1/") == 0) { this->app_(req, url, tunnel); return; }
   this->body_.clear();  // a JSON body is only read by /app/v1/pair
   this->body_over_ = false;
-  if (!this->host_ok_(req) && (req->method() != HTTP_GET || (!tunnel && this->session_of_(req) < 0))) {
+  std::lock_guard<std::mutex> lock(this->mu_);
+  if (!this->host_ok_(req) && (req->method() != HTTP_GET || tunnel || this->session_of_(req) < 0)) {
     this->send_json_(req, 403, "{\"error\":\"Open this page by the unit's address or openarc.local.\"}");
     return;
   }
-  std::lock_guard<std::mutex> lock(this->mu_);
   // A paired phone over Tailcat gets family access from its key, never more, cookie or not.
   int s = tunnel ? -1 : this->session_of_(req);
   Level lv = tunnel ? LEVEL_CONTROL : this->level_of_(s, this->tailnet_peer_(req));
@@ -687,7 +691,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
       return;
     }
     if (lv == LEVEL_NONE && !this->store_.has_pw) {
-      this->send_json_(req, 401, "{\"error\":\"Setup has closed. Restart the unit, then set it up within 30 minutes.\"}");
+      this->send_json_(req, 401, "{\"error\":\"Setup is closed. Restart the unit, then set it up on the van Wi-Fi or its hotspot within 30 minutes.\"}");
       return;
     }
     if (lv == LEVEL_NONE) { this->send_json_(req, 401, "{\"error\":\"Sign in first.\"}"); return; }
@@ -870,7 +874,7 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font
 @media(prefers-color-scheme:dark){body{background:#1f1813;color:#f4efe9}}div{max-width:380px;text-align:center}
 </style></head><body><div><h1>Restart to set up</h1><p>This unit has no admin password yet. To keep a stranger from setting one,
 setup is open only for 30 minutes after the unit starts.</p><p>Unplug the unit, plug it back in, then open this page again and
-set the admin password.</p></div></body></html>)HTML";
+set the admin password.</p><p>Over Tailscale, setup never opens: use the van Wi-Fi or the unit's hotspot.</p></div></body></html>)HTML";
 
 void CaravanAuth::setup_closed_page_(AsyncWebServerRequest *req) {
   httpd_req_t *r = *req;

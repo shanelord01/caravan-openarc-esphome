@@ -18,7 +18,7 @@
 # the only one that can push, applies the same versions again from scratch and builds nothing.
 #
 # It opens an issue instead of releasing when:
-#   - an upstream Tailscale change conflicts with this project's patches (the others still go ahead)
+#   - a new Tailscale release is out, to be reviewed and applied by hand (the others still go ahead)
 #   - a build fails (nothing is pushed)
 #   - the branch has firmware changes that are not released yet (the updates are committed, but
 #     releasing is left to a person, so unfinished work is not shipped)
@@ -48,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: read
     outputs:
       esphome: ${{ steps.up.outputs.esphome }}
       webtools: ${{ steps.up.outputs.webtools }}
@@ -64,14 +65,25 @@ jobs:
 
       - name: Look for updates
         id: up
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -u
           mkdir -p out; : > out/notes.md; : > out/problems.md
           ver='^v?[0-9]+\.[0-9]+\.[0-9]+$'
 
           old_ts=$(cat components/tailscale/UPSTREAM_VERSION)
-          read -r new_ts new_sha <<< "$(python3 .github/scripts/tailscale_update.py latest --min-age-days 3)" || true
-          if [ -n "${new_ts:-}" ]; then
+          new_ts="" new_sha=""
+          if lt=$(python3 .github/scripts/tailscale_update.py latest --min-age-days 3 2> out/ts.log); then
+            read -r new_ts new_sha <<< "$lt" || true
+          else
+            { echo "### Could not check for Tailscale releases"; echo; echo '```'; cat out/ts.log; echo '```'; echo; } >> out/problems.md
+          fi
+          # Reported once: a release already named in the open issue isn't reported again.
+          if [ -n "$new_ts" ] && gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$new_ts is out\" in:body,comments" --json number --jq '.[0].number' | grep -q .; then
+            new_ts=""
+          fi
+          if [ -n "$new_ts" ]; then
             {
               echo "### Tailscale $old_ts to $new_ts is out: review it before applying"
               echo

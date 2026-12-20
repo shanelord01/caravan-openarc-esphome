@@ -39,6 +39,9 @@ esphome:
             if (armed) {
               ESP_LOGI("openarc", "Home Assistant can add this unit during the next hour");
             } else {
+              // Close the API port (no client can have connected yet) and stop its loop, so
+              // Home Assistant is refused at once instead of hanging.
+              api::global_api_server->on_shutdown();
               api::global_api_server->disable_loop();
               ESP_LOGI("openarc", "Home Assistant: no key, not listening. Settings, This unit, Add to Home Assistant");
             }
