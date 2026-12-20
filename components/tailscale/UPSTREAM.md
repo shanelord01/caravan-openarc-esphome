@@ -3,10 +3,9 @@
 Copied from https://github.com/shanelord01/esphome-tailcat at commit
 `b67c2ac0d2351496f6b78ef450fb2cbff32ff086` (2026-12-20), MIT licensed
 (`licenses/esphome-tailcat-LICENSE`, and `licenses/esphome-tailscale-LICENSE` for the
-esphome-tailscale code it is built on). That commit is on the `microlink-upstream` branch
-(esphome-tailcat pull request 5), which moves microlink to CamM2325's current release. It is not
-on esphome-tailcat's main branch yet. Go back to the previous vendored copy (Csontikka's
-esphome-tailscale v0.5.38) if that move fails its hardware test.
+esphome-tailscale code it is built on). The first copy came from the `microlink-upstream` branch
+(esphome-tailcat pull request 5), which moves microlink to CamM2325's current release. Until that
+branch is merged into main, `tailscale_update.py` reports and applies nothing.
 
 The bundled libraries live at the repository root in `microlink/`, where this component's
 `__init__.py` expects them (`<repo>/microlink/components/microlink`):
@@ -45,6 +44,14 @@ Marked `redarc-rbus-esphome:` in the code.
   Reconnect is pressed or it is switched on again (the count lives in RAM that survives a reset).
 - `tailscale.h`: the VPN Enabled switch keeps its state across restarts (upstream always started
   on).
+- `__init__.py`: TLS and the certificate bundle are requested outright.
+- `microlink.c`, `microlink_destroy()`: the packet filter (one global) is only reset when no other
+  instance exists, so a late teardown of an old instance cannot wipe a new one's policy.
+- `ml_tailcat.c`, `ml_wg_mgr.c`: removing a Tailcat client also drops its pending path probes.
+
+CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
+A tailnet whose policy does not let Home Assistant reach the unit stops working until the policy
+allows it.
 
 The earlier copy also moved microlink's task stacks into PSRAM. That was for the ESP32-C5 build of
 the R-Bus bridge, which has about 38 KB of internal RAM free; the ESP32-S3 boards here have far

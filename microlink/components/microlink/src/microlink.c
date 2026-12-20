@@ -986,7 +986,14 @@ void microlink_destroy(microlink_t *ml) {
     }
 
     microlink_stop(ml);
-    ml_filter_reset();
+    /* redarc-rbus-esphome: the packet filter is one global. A late destroy of an old instance
+     * (its stop overran and a new one was started) must not wipe the new instance's policy and
+     * address, which it would not push again. Reset only when no other context exists. */
+    bool alone;
+    portENTER_CRITICAL(&s_orphan_mux);
+    alone = s_live_contexts <= 1;
+    portEXIT_CRITICAL(&s_orphan_mux);
+    if (alone) ml_filter_reset();
 
     /* Free anything parked by an earlier teardown that has drained since. */
     ml_reap_orphans();

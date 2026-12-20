@@ -97,3 +97,5 @@ bool ml_tailcat_is_id(uint32_t vpn_ip);
 int ml_tailcat_reserved_slots(const microlink_t *ml);
 /* Each wg_mgr loop: after the allow list changed, remove clients no longer on it. */
 void ml_tailcat_wg_tick(microlink_t *ml);
+/* redarc-rbus-esphome: in ml_wg_mgr.c; wg_mgr task only. */
+void ml_wg_forget_probes(int idx);

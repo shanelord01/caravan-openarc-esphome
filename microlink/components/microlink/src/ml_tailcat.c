@@ -365,6 +365,7 @@ void ml_tailcat_wg_tick(microlink_t *ml) {
         if (ml->wg_netif && p->wg_peer_index >= 0) {
             wireguardif_remove_peer((struct netif *)ml->wg_netif, (u8_t)p->wg_peer_index);
         }
+        ml_wg_forget_probes(i);   /* redarc-rbus-esphome: no late pong for a reused slot */
         ml_tailcat_keys_lock(ml);
         p->active = false;
         p->wg_peer_index = -1;

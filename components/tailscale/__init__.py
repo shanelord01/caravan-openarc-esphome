@@ -267,6 +267,10 @@ async def to_code(config):
     # excludes by default to save compile time: re-enable it. (TLS uses the
     # mbedtls certificate bundle already enabled below.)
     include_builtin_idf_component("esp_http_client")
+    # redarc-rbus-esphome: ask for TLS and the bundle outright (the control plane, DERP and the
+    # Tailcat map all verify certificates) instead of relying on esp_http_client pulling them in.
+    request_tls()
+    require_certificate_bundle()
 
     # microlink sizes the static `ml_peer_t peers[ML_MAX_PEERS]` array at compile
     # time from CONFIG_ML_MAX_PEERS (default 16), and microlink_init() clamps the

@@ -1300,6 +1300,16 @@ notify:
     return idx;
 }
 
+/* redarc-rbus-esphome: drop the pending probes of a peer slot (wg_mgr task only), for
+ * ml_tailcat_wg_tick, which removes Tailcat clients without remove_peer_idx. */
+void ml_wg_forget_probes(int idx) {
+    for (int i = 0; i < MAX_PENDING_PROBES; i++) {
+        if (pending_probes[i].active && pending_probes[i].peer_index == idx) {
+            pending_probes[i].active = false;
+        }
+    }
+}
+
 /* Fully forget a peer: WireGuard slot, NVS cache entry, pending probes. */
 static void remove_peer_idx(microlink_t *ml, int idx) {
     ml_peer_t *p = &ml->peers[idx];

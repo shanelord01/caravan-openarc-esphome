@@ -36,7 +36,7 @@ PATHS = ["components/tailscale", "microlink/components"]
 # This project's changes to the vendored code (see UPSTREAM.md). An upstream update must not drop
 # any of them. Each entry: file, text that must be present, what it protects.
 PATCHES = [
-    ("components/tailscale/__init__.py", "redarc-rbus-esphome: auth_key stays optional",
+    ("components/tailscale/tailscale.cpp", "if (!this->has_auth_key() && !this->tailcat_) {",
      "auth key optional (entered on the page, kept on the unit)"),
     ("components/tailscale/__init__.py", 'add_idf_sdkconfig_option("CONFIG_ML_ENABLE_CONFIG_HTTPD", False)',
      "unauthenticated microlink config server kept out of the firmware"),
@@ -50,6 +50,10 @@ PATCHES = [
      "VPN Enabled switch keeps its state across restarts"),
     ("microlink/components/microlink/src/ml_tailcat.c", "esp_err_t microlink_tailcat_set_allow(",
      "Tailcat allow list that changes at run time (phone pairing)"),
+    ("microlink/components/microlink/src/ml_wg_mgr.c", "ml_tailcat_wg_tick(ml);",
+     "a phone removed from the allow list loses its tunnel straight away"),
+    ("microlink/components/microlink/src/microlink.c", "if (alone) ml_filter_reset();",
+     "a late teardown of an old instance keeps the new one's packet filter"),
     ("components/tailscale/tailscale.cpp", "bool TailscaleComponent::tailcat_client_for_addr(",
      "Tailcat client lookup used by the page's sign-in"),
     ("firmware/caravan-tailscale.yaml", "netcheck_override: true",
@@ -86,7 +90,10 @@ def cmd_latest(args):
         return
     # Only when the branch has something the vendored copy lacks (not when it is behind it).
     cmp = gh_json(f"https://api.github.com/repos/{UPSTREAM}/compare/{vendored()}...{sha}")
-    if cmp["status"] in ("ahead", "diverged"):
+    # "diverged" means the vendored commit is off the branch (an unmerged pull request): applying
+    # would revert that work, so it is not reported. Changes outside the vendored paths are not either.
+    if cmp["status"] == "ahead" and any(
+            f["filename"].startswith(tuple(p + "/" for p in PATHS)) for f in cmp.get("files", [])):
         print(sha)
 
 
@@ -127,6 +134,11 @@ def cmd_apply(args):
         # Only a commit on the branch: a commit from an unmerged pull request is refused.
         if run("git", "merge-base", "--is-ancestor", new, f"origin/{BRANCH}", cwd=up, check=False).returncode:
             print(f"{new} is not on {UPSTREAM} {BRANCH}: refusing")
+            return 1
+        # The new commit has to contain the vendored one, or the diff would revert its changes.
+        if run("git", "merge-base", "--is-ancestor", old, new, cwd=up, check=False).returncode:
+            print(f"{new} does not contain the vendored commit {old}: refusing. Merge that work into "
+                  f"{BRANCH} first, or vendor afresh by hand")
             return 1
         # Only files vendored here, plus files upstream added in this range.
         status = run("git", "diff", "--name-status", old, new, "--", *PATHS, cwd=up).stdout.split("\n")
