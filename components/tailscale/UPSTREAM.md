@@ -1,11 +1,10 @@
 # Tailscale component (vendored)
 
 Copied from https://github.com/shanelord01/esphome-tailcat at commit
-`b67c2ac0d2351496f6b78ef450fb2cbff32ff086` (2026-12-20), MIT licensed
+`5f6ec82ac02fbfe3a7f93948283d97f58fe6a5f2` (2026-12-21), MIT licensed
 (`licenses/esphome-tailcat-LICENSE`, and `licenses/esphome-tailscale-LICENSE` for the
-esphome-tailscale code it is built on). The first copy came from the `microlink-upstream` branch
-(esphome-tailcat pull request 5), which moves microlink to CamM2325's current release. Until that
-branch is merged into main, `tailscale_update.py` reports and applies nothing.
+esphome-tailscale code it is built on). That is esphome-tailcat's main after pull request 5, which
+moved microlink to CamM2325's current release and the build to ESP-IDF 6.1.1.
 
 The bundled libraries live at the repository root in `microlink/`, where this component's
 `__init__.py` expects them (`<repo>/microlink/components/microlink`):
@@ -45,9 +44,6 @@ Marked `redarc-rbus-esphome:` in the code.
 - `tailscale.h`: the VPN Enabled switch keeps its state across restarts (upstream always started
   on).
 - `__init__.py`: TLS and the certificate bundle are requested outright.
-- `microlink.c`: the packet filter (one global) belongs to the newest instance. It is reset when an
-  instance is made and when its owner is destroyed, so a late teardown of an old instance cannot
-  wipe a new one's policy.
 - `ml_tailcat.c`, `ml_wg_mgr.c`: removing a Tailcat client also drops its pending path probes.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.

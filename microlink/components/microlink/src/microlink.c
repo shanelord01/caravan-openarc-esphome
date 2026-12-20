@@ -201,8 +201,6 @@ static portMUX_TYPE s_orphan_mux = portMUX_INITIALIZER_UNLOCKED;
 /* Contexts allocated and not yet freed (including parked ones). The peer
  * NVS cache is process-wide and is closed when the last one goes. */
 static int s_live_contexts;
-/* redarc-rbus-esphome: the context the global packet filter belongs to (the newest one). */
-static const microlink_t *s_filter_owner;
 
 uint32_t ml_tasks_alive(const microlink_t *ml) {
     if (!ml) return 0;
@@ -548,9 +546,7 @@ microlink_t *microlink_init(const microlink_config_t *config) {
     /* From here on, failures go through ml_release(), which undoes this. */
     portENTER_CRITICAL(&s_orphan_mux);
     s_live_contexts++;
-    s_filter_owner = ml;   /* redarc-rbus-esphome */
     portEXIT_CRITICAL(&s_orphan_mux);
-    ml_filter_reset();     /* redarc-rbus-esphome: no rules or address left from an earlier instance */
 
     /* Initialize peer NVS cache */
     ml_peer_nvs_init();
@@ -658,6 +654,10 @@ microlink_t *microlink_init(const microlink_config_t *config) {
     }
 
     ESP_LOGI(TAG, "MicroLink v2 initialized (max_peers=%d)", ml->config.max_peers);
+    /* esphome-tailcat: the filter is one per device and belongs to the newest instance. A new
+     * one starts it empty (closed until its own map arrives), and an older instance torn down
+     * later leaves it alone (ml_filter_claim, ml_filter.h). */
+    ml_filter_claim(ml);
     return ml;
 }
 
@@ -990,15 +990,7 @@ void microlink_destroy(microlink_t *ml) {
     }
 
     microlink_stop(ml);
-    /* redarc-rbus-esphome: the packet filter is one global. A late destroy of an old instance
-     * (its stop overran and a new one was started) must not wipe the new instance's policy and
-     * address, which it would not push again. Only the filter's owner resets it. */
-    bool owner;
-    portENTER_CRITICAL(&s_orphan_mux);
-    owner = (s_filter_owner == ml);
-    if (owner) s_filter_owner = NULL;
-    portEXIT_CRITICAL(&s_orphan_mux);
-    if (owner) ml_filter_reset();
+    ml_filter_release(ml);   /* esphome-tailcat: never a newer instance's filter */
 
     /* Free anything parked by an earlier teardown that has drained since. */
     ml_reap_orphans();
@@ -1056,7 +1048,9 @@ bool microlink_restart_requested(const microlink_t *ml) {   /* esphome-tailcat *
 }
 
 uint8_t microlink_get_ctrl_nomem_streak(const microlink_t *ml) {   /* esphome-tailcat */
-    return ml ? ml->ctrl_nomem_streak : 0;
+    /* Counted only without PSRAM, as before the rebase: with PSRAM the heap has room to recover. */
+    if (!ml || heap_caps_get_total_size(MALLOC_CAP_SPIRAM) != 0) return 0;
+    return ml->ctrl_nomem_streak;
 }
 
 bool microlink_map_stale(const microlink_t *ml) {   /* esphome-tailcat */

@@ -355,16 +355,20 @@ static void wg_netif_bring_up_in_tcpip(void *arg) {
     netif_set_link_up(ctx->netif);
     if (ctx->tc_ip6) {
         /* esphome-tailcat: Tailcat's tunnel address (a static /128, PREFERRED at once: no
-         * link to run duplicate address detection on) and the IPv6 route hook's netif. Set
-         * directly, as below: netif_ip6_addr_set_state() would run esp_netif's callback,
-         * which takes netif->state for an esp_netif. */
+         * link to run duplicate address detection on) and the IPv6 route hook's netif.
+         * It goes in slot 0, written directly:
+         * - ESP-IDF's default IPv6 input hook (CONFIG_LWIP_HOOK_IP6_INPUT_DEFAULT) drops
+         *   every IPv6 packet on a netif whose slot 0 is empty, and netif_add_ip6_address()
+         *   never uses slot 0 for an address that is not link-local.
+         * - netif_ip6_addr_set_state() would run esp_netif's callback, which in builds
+         *   without PPP or bridge support takes netif->state for an esp_netif.
+         * Any later address (below) then takes slot 1 or up. */
         ip6_addr_t a;
         memset(&a, 0, sizeof(a));
         memcpy(a.addr, ctx->tc_ip6, 16);
-        s8_t i = -1;
-        if (netif_add_ip6_address(ctx->netif, &a, &i) == ERR_OK && i >= 0) {
-            ctx->netif->ip6_addr_state[i] = IP6_ADDR_PREFERRED;
-        }
+        ip6_addr_clear_zone(&a);
+        ip_addr_copy_from_ip6(ctx->netif->ip6_addr[0], a);
+        ctx->netif->ip6_addr_state[0] = IP6_ADDR_PREFERRED;
         ml_tailcat_set_route_netif(ctx->netif);
     }
 #if IP_NAPT
@@ -576,14 +580,15 @@ static bool wg_filter_rx_cb(void *ctx, const uint8_t *pkt, size_t len) {
     microlink_t *ml = (microlink_t *)ctx;
     uint32_t self = ml->vpn_ip;
     bool v6 = ml->has_vpn_ip6;
+    if (!ml_filter_owned_by(ml)) return false;   /* esphome-tailcat: an older instance's packet */
     if (self != ml->filter_local_ip || v6 != ml->filter_local_ip6) {
-        ml_filter_set_local(self, ml->routes, ml->route_count);
+        ml_filter_set_local_owned(ml, self, ml->routes, ml->route_count);
 #ifdef CONFIG_ML_ROUTER_IPV6
         /* IPv6 is only set up on the WG netif when we forward it */
         if (v6fwd_active(ml)) {
-            ml_filter_set_local6(ml->vpn_ip6, exit_node(ml), ml->routes6, ml->route6_count);
+            ml_filter_set_local6_owned(ml, ml->vpn_ip6, exit_node(ml), ml->routes6, ml->route6_count);
         } else {
-            ml_filter_set_local6(NULL, false, NULL, 0);
+            ml_filter_set_local6_owned(ml, NULL, false, NULL, 0);
         }
 #endif
         ml->filter_local_ip = self;
@@ -593,8 +598,7 @@ static bool wg_filter_rx_cb(void *ctx, const uint8_t *pkt, size_t len) {
 }
 
 static void wg_filter_tx_cb(void *ctx, const uint8_t *pkt, size_t len) {
-    (void)ctx;
-    ml_filter_note_outbound(pkt, len, (uint32_t)ml_get_time_ms());
+    ml_filter_note_outbound_owned(ctx, pkt, len, (uint32_t)ml_get_time_ms());   /* esphome-tailcat */
 }
 
 static esp_err_t wg_init_interface(microlink_t *ml) {

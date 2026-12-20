@@ -52,8 +52,6 @@ PATCHES = [
      "Tailcat allow list that changes at run time (phone pairing)"),
     ("microlink/components/microlink/src/ml_wg_mgr.c", "ml_tailcat_wg_tick(ml);",
      "a phone removed from the allow list loses its tunnel straight away"),
-    ("microlink/components/microlink/src/microlink.c", "if (owner) ml_filter_reset();",
-     "a late teardown of an old instance keeps the new one's packet filter"),
     ("components/tailscale/tailscale.cpp", "bool TailscaleComponent::tailcat_client_for_addr(",
      "Tailcat client lookup used by the page's sign-in"),
     ("firmware/caravan-tailscale.yaml", "netcheck_override: true",
