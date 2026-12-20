@@ -13,13 +13,13 @@ Can someone hack into the van's REDARC system through this? This page explains w
 | Layer | What it does |
 |---|---|
 | Van Wi-Fi password | Someone has to join the van's Wi-Fi before they can even see the page |
-| Admin password | Needed for Wi-Fi, connection, pairing, switch setup, remote access, updates and passwords. Set it straight away: until it is set, anyone who reaches the page can set it. |
-| Who can use this page | Anyone, View only or Nobody for people on the Wi-Fi who haven't signed in |
+| Admin password | Needed for Wi-Fi, connection, pairing, switch setup, remote access, updates and passwords. Set it straight away: until it is set, anyone who reaches the page can set it. A unit with no admin password only takes one in the first 30 minutes after it starts. |
+| Who can use this page | Anyone, View only or Nobody for people on the Wi-Fi who haven't signed in. Over Tailscale on the unit and on the setup hotspot, everyone has to sign in. |
 | Access password | Optional, for family and friends: they can switch, not change settings |
-| Wrong passwords | After 5 wrong tries from one phone or computer, that device waits 30 seconds, doubling up to 15 minutes. Other devices can still sign in. After 20 wrong tries across all devices, the whole unit allows one more try a minute. |
-| Home Assistant key | Home Assistant connects with its own encryption key. A unit with no key only accepts one during the first hour after it starts. |
+| Wrong passwords | After 5 wrong tries from one phone or computer, that device waits 30 seconds, doubling up to 15 minutes. After 20 wrong tries across all devices, devices that haven't signed in since the unit started get one more try a minute. A device that is signed in, or signed in correctly since the unit started, isn't held up by that. |
+| Home Assistant key | Home Assistant connects with its own encryption key. A unit with no key doesn't listen for Home Assistant at all. An admin presses Add to Home Assistant on the page, and the unit then accepts a key for the first hour after it restarts. |
 | Updates | Come only from this project's releases on GitHub, over https, checked for a broken download before installing. The firmware isn't signed, so this trusts GitHub and the project's GitHub account. There is no way to upload firmware over the network. |
-| Tailscale | Encrypted from your phone to the van, and only devices signed into your Tailscale account can connect |
+| Tailscale | Encrypted from your phone to the van, and only devices on your tailnet can connect. The unit doesn't apply your tailnet's access rules, so every device on the tailnet can reach it and has to sign in. |
 
 Passwords are stored on the unit as salted hashes, not as the password itself. A signed-in device keeps a random token in a cookie that scripts on other pages can't read.
 
@@ -35,7 +35,7 @@ Passwords are stored on the unit as salted hashes, not as the password itself. A
 ## Things to know
 
 - **The page itself isn't encrypted.** On the van Wi-Fi, the page uses plain `http://`, because a small unit on a private network can't get a security certificate. Someone already on your van Wi-Fi could in theory see what the page sends, including a password as you type it. That's why the Wi-Fi password matters. Over Tailscale, everything is encrypted.
-- **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while the van's router is off, it opens the "Openarc Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. After that, nobody on the hotspot can see or switch anything without signing in. They can still see the unit's name, version and hardware address, and Home Assistant's first-hour key window (above) is open to them too.
+- **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while the van's router is off, it opens the "Openarc Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. After that, nobody on the hotspot can see or switch anything without signing in. They can still see the unit's name, version and hardware address, and if an admin has just pressed Add to Home Assistant, that hour's key window (above) is open to them too.
 - **The Tailscale key is stored on the unit.** Anyone who takes the unit could read it from the chip. Use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it goes missing.
 - **Someone with the unit in their hands** can reinstall it over USB. Physical security is the van's locks.
 

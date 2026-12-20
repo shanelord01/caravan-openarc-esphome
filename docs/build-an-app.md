@@ -110,7 +110,7 @@ Entity paths are ESPHome's: `/<domain>/<name>` with the entity's name, URL encod
 
 Post form fields as `application/x-www-form-urlencoded`. Send a `Content-Length` on every POST, 0 for an empty body: without it the unit answers `411`. A request that isn't allowed gets `401` (sign in first) or `403` with a JSON `error` to show the user.
 
-POSTs are refused when the `Host` header names another website. An IP address, a single-word name, or a name ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net` is fine. Apps that send no `Origin` header pass the cross-site check.
+POSTs, and reads from a device that isn't signed in, are refused when the `Host` header names another website. An IP address, a single-word name, or a name ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box`, `.router` or `.ts.net` is fine. Apps that send no `Origin` header pass the cross-site check.
 
 ### What family access can change
 

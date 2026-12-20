@@ -55,7 +55,7 @@ To make a new set, tap **New codes** next to **Backup codes** on the **Admin** c
 
 1. Find the button on the unit: the front face of an AtomS3 Lite, the button on the front of an AtomS3R, or the BOOT button on a Freenove board.
 2. Hold it for 10 seconds, then let go. No light shows that it worked: open the page to check. On an AtomS3R, the screen counts down and says when to let go.
-3. Both passwords, the backup codes, kiosks and every sign-in are cleared. Open the page and set a new admin password.
+3. Both passwords, the backup codes, kiosks and every sign-in are cleared. Open the page and set a new admin password within 30 minutes. After that, the unit won't take one until it restarts.
 
 Anyone in the van can do this, so keep the unit somewhere out of reach of visitors.
 
@@ -66,4 +66,4 @@ For the whole picture, including remote access and a van stored away from home, 
 The passwords protect the page. They do not cover:
 
 - **Home Assistant.** Home Assistant uses its own key, set when you add the unit. Add it to Home Assistant within an hour of plugging it in. After that, a unit with no key refuses new connections until it is restarted. See [Home Assistant](home-assistant.md).
-- **The setup hotspot.** The "Openarc Setup" hotspot opens whenever the unit can't reach a Wi-Fi network it knows. Once the admin password is set, anyone who joins it gets the sign-in page: sign in as admin to choose a new network. "Who can use this page" doesn't apply there, so guests get nothing on the hotspot.
+- **The setup hotspot.** The "Openarc Setup" hotspot opens whenever the unit can't reach a Wi-Fi network it knows. Once the admin password is set, anyone who joins it gets the sign-in page: sign in as admin to choose a new network. "Who can use this page" doesn't apply there, so guests get nothing on the hotspot. The same goes for Tailscale on the unit ([remote access](remote-access.md), option C).
