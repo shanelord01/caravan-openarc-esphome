@@ -150,15 +150,17 @@ binary_sensor:
             id(scr_page) = ORDER[k % 6];
           } else if (held >= 1000 && held <= 3000) {
             // On the aircon page: turn it off, or on in the mode it last ran in. Like the page's
-            // power button, only with a live link to the display and mains or the inverter on.
+            // power button: off always, on only with a live link to the display and mains or the
+            // inverter on.
             // Not while the setup QR covers every page: the aircon page isn't showing then.
             auto *wc = wifi::global_wifi_component;
             bool setup_qr = !wc->has_sta() && wc->is_ap_active() && !wc->is_connected();
             bool ac_page = id(scr_page) == 5 && !setup_qr && id(aircon_enabled).state &&
                            id(van_template).state.rfind("Zone RV", 0) == 0;
             if (!ac_page) id(scr_page) = 0;
-            else if (!id(scr_was_dark) && id(link_status).state == "Streaming" &&
-                     ((id(ac_active).has_state() && id(ac_active).state) || id(module3_output10).state))
+            else if (!id(scr_was_dark) && (id(aircon).mode != climate::CLIMATE_MODE_OFF ||
+                     (id(link_status).state == "Streaming" &&
+                      ((id(ac_active).has_state() && id(ac_active).state) || id(module3_output10).state))))
               id(aircon).toggle();
           }
       - script.execute: screen_backlight
@@ -769,9 +771,9 @@ display:
         // What a long press would do, or why it can't.
         bool link = id(link_status).state == "Streaming";
         bool power = (id(ac_active).has_state() && id(ac_active).state) || id(module3_output10).state;
-        it.print(64, 108, id(f_small), link && power ? DIM : AMB, TextAlign::TOP_CENTER,
-                 !link ? "Display not connected" : !power ? "No mains or inverter"
-                 : run ? "Hold to turn off" : "Hold to turn on");
+        it.print(64, 108, id(f_small), run || (link && power) ? DIM : AMB, TextAlign::TOP_CENTER,
+                 run ? "Hold to turn off" : !link ? "Display not connected" : !power ? "No mains or inverter"
+                 : "Hold to turn on");
       } else {
         header("OPEN THE PAGE", true);
         auto *w = wifi::global_wifi_component;

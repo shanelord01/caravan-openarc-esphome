@@ -27,6 +27,21 @@ esphome:
     - priority: -200
       then:
         - component.update: last_restart
+    # Right after the API has started and loaded its saved key (priority 200): a unit with no Home
+    # Assistant key doesn't listen for Home Assistant at all, unless an admin pressed "Add to Home
+    # Assistant" on the page just before this start. Then the key can be set for an hour.
+    - priority: 199
+      then:
+        - lambda: |-
+            const bool armed = id(ha_window_armed);
+            id(ha_window_armed) = false;  // one start only
+            if (api::global_api_server == nullptr || api::global_api_server->get_noise_ctx().has_psk()) return;
+            if (armed) {
+              ESP_LOGI("openarc", "Home Assistant can add this unit during the next hour");
+            } else {
+              api::global_api_server->disable_loop();
+              ESP_LOGI("openarc", "Home Assistant: no key, not listening. Settings, This unit, Add to Home Assistant");
+            }
     # Right after Wi-Fi has loaded the network saved during setup (priority 250): put the networks
     # saved on the page in front of it, highest priority first. The setup network stays last.
     - priority: 249
@@ -93,9 +108,11 @@ api:
   # Don't restart when Home Assistant is away (it usually is, in a caravan).
   reboot_timeout: 0s
 
-# Home Assistant can add the unit (and set its key) during the first hour after it starts.
-# After that, a unit with no key refuses Home Assistant and, if it has never joined a network,
-# the setup hotspot closes: restart the unit to open the window again. A unit that has joined a
+# A unit with no Home Assistant key doesn't listen for Home Assistant (see on_boot), so nobody
+# on the Wi-Fi, the hotspot or the tailnet can claim the API port. "Add to Home Assistant" on the
+# page restarts the unit with the port open: Home Assistant can then add the unit (and set its
+# key) during the first hour. After that, a unit with no key refuses Home Assistant and, if it
+# has never joined a network, the setup hotspot closes: restart the unit to open the window again. A unit that has joined a
 # network opens the hotspot whenever its networks are out of reach; caravan_auth then asks for
 # the admin password (once one is set) before anything there answers.
 provisioning:
@@ -184,6 +201,11 @@ ble_client:
     id: redarc_display
 
 globals:
+  # Set by "Add to Home Assistant": the next start lets Home Assistant set its key for an hour.
+  - id: ha_window_armed
+    type: bool
+    restore_value: true
+    initial_value: "false"
   # Names reads the periodic check has tried since boot: capped, so a van that never answers
   # doesn't lose its telemetry to a read at every check.
   - id: name_reads
@@ -355,6 +377,14 @@ button:
     entity_category: config
     on_press:
       - component.update: firmware_update
+  - platform: template
+    name: "Add to Home Assistant"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          id(ha_window_armed) = true;
+          crash_report::note_restart("Add to Home Assistant");
+          App.safe_reboot();
   - platform: template
     name: "Restart"
     device_class: restart
