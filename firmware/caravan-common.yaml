@@ -103,7 +103,8 @@ provisioning:
 
 ota:
   # No upload port on the network: new firmware comes only from this project's releases on
-  # GitHub (signed by https, checked against the manifest's md5), or over USB.
+  # GitHub, or over USB. https proves the download came from GitHub, and the md5 in the manifest
+  # catches a broken download. The image itself is not signed.
   # Updates from GitHub: Settings, Firmware on the page, or the update entity in Home Assistant.
   - platform: http_request
     id: github_ota

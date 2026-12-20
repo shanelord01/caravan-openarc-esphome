@@ -15,7 +15,7 @@ The page has three kinds of access. You set them up in Settings, **Sign-in and a
 You choose the admin password during setup. Settings other than the colours and light or dark need it.
 
 - On your own phone, open Settings and use **Sign in as admin**. Admin sign-in lasts 15 minutes after your last change, then the page goes back to switching only until you sign in again.
-- On the **Admin** card, **Admin password**, **Change** signs other admins out of admin. Everyone else stays signed in.
+- On the **Admin** card, **Admin password**, **Change** signs out every other device that was signed in as admin. Everyone else stays signed in.
 
 ## Who can use the page
 

@@ -4,8 +4,8 @@ Can someone hack into the van's REDARC system through this? This page explains w
 
 ## What the unit can and can't do
 
-- **It only switches.** It turns on and off what RedVision already lets you switch: lights, pumps, the fridge circuit and so on, and reads the battery, charging and tanks. It can't change how your REDARC system is set up, its charging settings or the display's own settings.
-- **It isn't on the internet by itself.** The page only works on the van's Wi-Fi. There is no cloud account, no outside server and no app to sign in to. To reach it from away, you add Tailscale, a private network that only your own devices can join (see [remote access](remote-access.md)).
+- **Mostly, it switches.** It turns on and off what RedVision already lets you switch: lights, pumps, the fridge circuit and so on, and reads the battery, charging and tanks. An admin can also change some charger settings. It can't change how your REDARC system is wired or set up, or the display's own settings.
+- **It isn't on the internet by itself.** The page only works on the van's Wi-Fi. There is no cloud account and no app to sign in to. To reach it from away, you add Tailscale, a private network that only your own devices can join (see [remote access](remote-access.md)). The AtomS3R build can also use Openarc Remote, which goes through a tailcat.dev relay. The relay passes encrypted traffic between the unit and your paired phones and can't read it.
 - **It talks to the display over Bluetooth, paired once.** Pairing needs the 6-digit code shown on the display, so it can't be done from outside the van.
 
 ## What protects it
@@ -13,12 +13,12 @@ Can someone hack into the van's REDARC system through this? This page explains w
 | Layer | What it does |
 |---|---|
 | Van Wi-Fi password | Someone has to join the van's Wi-Fi before they can even see the page |
-| Admin password | Needed for Wi-Fi, connection, pairing, switch setup, remote access, updates and passwords. Set during setup. |
+| Admin password | Needed for Wi-Fi, connection, pairing, switch setup, remote access, updates and passwords. Set it straight away: until it is set, anyone who reaches the page can set it. |
 | Who can use this page | Anyone, View only or Nobody for people on the Wi-Fi who haven't signed in |
 | Access password | Optional, for family and friends: they can switch, not change settings |
-| Wrong passwords | After 5 wrong tries from one phone or computer, that device waits 30 seconds, doubling up to 15 minutes. Other devices can still sign in. |
+| Wrong passwords | After 5 wrong tries from one phone or computer, that device waits 30 seconds, doubling up to 15 minutes. Other devices can still sign in. After 20 wrong tries across all devices, the whole unit allows one more try a minute. |
 | Home Assistant key | Home Assistant connects with its own encryption key. A unit with no key only accepts one during the first hour after it starts. |
-| Updates | Come only from this project's releases on GitHub, over https, checked before installing. There is no way to upload firmware over the network. |
+| Updates | Come only from this project's releases on GitHub, over https, checked for a broken download before installing. The firmware isn't signed, so this trusts GitHub and the project's GitHub account. There is no way to upload firmware over the network. |
 | Tailscale | Encrypted from your phone to the van, and only devices signed into your Tailscale account can connect |
 
 Passwords are stored on the unit as salted hashes, not as the password itself. A signed-in device keeps a random token in a cookie that scripts on other pages can't read.
@@ -35,7 +35,7 @@ Passwords are stored on the unit as salted hashes, not as the password itself. A
 ## Things to know
 
 - **The page itself isn't encrypted.** On the van Wi-Fi, the page uses plain `http://`, because a small unit on a private network can't get a security certificate. Someone already on your van Wi-Fi could in theory see what the page sends, including a password as you type it. That's why the Wi-Fi password matters. Over Tailscale, everything is encrypted.
-- **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while the van's router is off, it opens the "Openarc Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. Nobody on the hotspot can see or switch anything without signing in.
+- **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while the van's router is off, it opens the "Openarc Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. After that, nobody on the hotspot can see or switch anything without signing in. They can still see the unit's name, version and hardware address, and Home Assistant's first-hour key window (above) is open to them too.
 - **The Tailscale key is stored on the unit.** Anyone who takes the unit could read it from the chip. Use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it goes missing.
 - **Someone with the unit in their hands** can reinstall it over USB. Physical security is the van's locks.
 
