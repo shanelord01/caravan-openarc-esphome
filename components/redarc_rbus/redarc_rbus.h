@@ -46,6 +46,22 @@ namespace redarc_rbus {
 
 namespace espbt = esphome::esp32_ble_tracker;
 
+// Deadlines on millis(), which wraps every 49.7 days. 0 means "no deadline". A signed compare
+// against 0, or against a deadline left set for 24.8 days, reads as still in the future, so
+// deadline_pending() treats 0 as none and clears a deadline once it has passed.
+inline uint32_t deadline_after(uint32_t now, uint32_t ms) {
+  const uint32_t t = now + ms;
+  return t != 0 ? t : 1;
+}
+inline bool deadline_pending(uint32_t &until, uint32_t now) {
+  if (until == 0)
+    return false;
+  if ((int32_t) (now - until) < 0)
+    return true;
+  until = 0;
+  return false;
+}
+
 // REDARC custom GATT service "09022015-...-524544415243" (UUID tail = ASCII "REDARC").
 //   char ...8001 = telemetry NOTIFY source (and init write)
 //   char ...8002 = filter / gateway control writes
