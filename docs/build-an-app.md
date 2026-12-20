@@ -1,0 +1,164 @@
+# Build your own app
+
+How a phone app talks to the unit: pairing, the web API and live updates, and what each reading means. Openarc Remote uses this interface, and any other app can too. This page is under the MIT licence, like the rest of this repository.
+
+The unit is ESPHome firmware, so most of the API is ESPHome's own [web server API](https://esphome.io/web-api/). This page covers what the unit adds to it.
+
+## Two ways in
+
+| Route | Who it's for | Access |
+|---|---|---|
+| The van Wi-Fi, at the unit's address or `openarc.local` | Any phone or computer on the van's network | Whatever the sign-in gives it, like the page (see [access](sign-in.md)) |
+| Remote access through [Tailcat](https://tailcat.dev) | Phones paired with the unit | Family access: see everything, switch outputs and lights, run the aircon. No settings |
+
+Through Tailcat a paired phone needs no password. On the van Wi-Fi it is like any other device. The unit knows it by its Tailcat key, whatever cookie it sends, and never gives it admin.
+
+Remote access needs a unit with remote access turned on (the AtomS3R, or a Freenove board built from `caravan-freenove-tailcat.yaml`) and a Tailcat client in your app. The unit's side of Tailcat is described in [esphome-tailcat](https://github.com/shanelord01/esphome-tailcat/blob/main/docs/tailcat.md).
+
+## Pairing
+
+Pairing happens on the van Wi-Fi, and the van's admin approves each phone.
+
+1. The admin opens Settings, **Network and remote access**, and taps **Pair a phone** on the Openarc Remote card. The page shows a QR code that lasts 5 minutes.
+2. The app scans it and reads the link.
+3. The app checks the unit with `GET /app/v1/info`, then asks to pair with `POST /app/v1/pair`.
+4. Both the app and the page show the same check code, like `3F9-A21`. The admin checks they match and taps **Approve**.
+5. The app sees `approved` and connects to the unit through Tailcat.
+
+### The QR code
+
+The QR code holds a link:
+
+```
+openarc-remote://pair#<payload>
+```
+
+The payload is base64url (no padding) of a JSON object:
+
+| Field | What it is |
+|---|---|
+| `v` | Always `1` |
+| `a` | The unit's Tailcat address. It holds a pre-shared key, so keep it like a password |
+| `c` | The one-time code: 22 characters, used once, gone after 5 minutes |
+| `n` | The unit's name |
+| `l` | The unit's address on the van Wi-Fi, such as `192.168.4.20` |
+
+### GET /app/v1/info
+
+Open to anyone on the van Wi-Fi. A unit without remote access answers `404`.
+
+```json
+{"unit": "a0:b1:c2:d3:e4:f5", "name": "Openarc", "firmware": "1.09.00", "api": 1, "key": "1A2B3C4D5E6F7A8B"}
+```
+
+`key` is the first 8 bytes of SHA-256 of the unit's Tailcat public key, in upper case hex. Decode the address from the QR code (`tc`, then base64url CBOR), hash its `p` the same way, and pair only if the two match. If `key` is empty or different, don't send the code: you may be talking to another device. It is empty while remote access isn't running. `api` is the version of this interface.
+
+### POST /app/v1/pair
+
+Send JSON with `Content-Type: application/json`, at most 1 KB:
+
+```json
+{"v": 1, "code": "<c from the QR code>", "public_key": "nodekey:<64 hex characters>", "name": "Sam's iPhone"}
+```
+
+`public_key` is your app's Tailcat node key. `name` is 1 to 64 characters, shown to the admin.
+
+| Answer | Meaning |
+|---|---|
+| `202 {"request": "<16 hex>", "check": "3F9-A21", "expires_in": 300}` | Waiting for the admin. Show the check code |
+| `400` | The request isn't valid |
+| `403` | Sent through Tailcat. Pairing is on the van Wi-Fi only |
+| `410` | The code is wrong, used or expired. Ask for a new QR code |
+| `429` with `wait` | Too many wrong codes from this phone, or four requests are open. Try again after `wait` seconds |
+
+Every error answer is JSON with an `error` to show.
+
+The check code is SHA-256 of the 32 raw bytes of your node key, first 3 bytes in upper case hex, split `XXX-XXX`. Work it out in the app and show that, so the admin compares two codes made on different devices.
+
+A wrong code while a QR code is open counts as a wrong password try, with the same wait (see [security](security.md)).
+
+### GET /app/v1/pair/{request}
+
+Poll every second or two until the answer changes.
+
+```json
+{"status": "pending"}
+```
+
+`status` is `pending`, `approved`, `rejected` or `expired`. A request not answered in 5 minutes expires. The answer can be read for at least a minute after it is given, up to 5 minutes, then the request returns `404`.
+
+Once approved, your app's key is allowed in and the unit answers it through Tailcat. The unit keeps 8 phones. With 8 paired, the admin must remove one before approving. Pairing the same key again replaces its entry.
+
+### Losing access
+
+The admin can remove one phone in Settings, or reset remote access, which gives the unit a new address and drops every phone. Either way the unit stops answering that key. Your app should then offer to pair again.
+
+## Reading and switching
+
+Through Tailcat, the unit's address is `fd7a:115c:a1e0::/48` followed by the first 10 bytes of its Tailcat WireGuard public key (`p` in its address), in brackets in a URL: `http://[fd7a:115c:a1e0:...]/`. On the van Wi-Fi, use `l` from the QR code, or `openarc.local`.
+
+Entity paths are ESPHome's: `/<domain>/<name>` with the entity's name, URL encoded.
+
+| Request | What it does |
+|---|---|
+| `GET /sensor/Battery%20Voltage` | One reading: `{"id": "sensor/Battery Voltage", "value": 12.84, "state": "12.840 V"}` |
+| `POST /switch/Module%201%20Output%203/turn_on` | Also `turn_off` and `toggle` |
+| `POST /number/Module%201%20Output%206%20Brightness/set` with body `value=40` | A dimmable light's brightness, 1 to 100 |
+| `POST /climate/Air%20Conditioner/set` with body `mode=COOL` or `target_temperature=24` | The aircon, where the van has one |
+| `POST /button/Check%20Now/press` | Read the display now, when it isn't kept connected |
+| `GET /events` | Live updates (below) |
+
+Post form fields as `application/x-www-form-urlencoded`. Send a `Content-Length` on every POST, 0 for an empty body: without it the unit answers `411`. A request that isn't allowed gets `401` (sign in first) or `403` with a JSON `error` to show the user.
+
+POSTs are refused when the `Host` header names another website. An IP address, a single-word name, or a name ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net` is fine. Apps that send no `Origin` header pass the cross-site check.
+
+### What family access can change
+
+Switching an output, `All Lights`, a light's brightness, the aircon, `Check Now`, `Page Theme` and `Page Mode`. Everything else, such as `Display Connection`, `Battery Type` or `Restart`, needs the admin, signed in on the van Wi-Fi.
+
+### Signing in on the van Wi-Fi
+
+An app that isn't paired can sign in like the page: `POST /auth/login` with `password=<password>` (add `keep=0` for a sign-in that ends when the app closes). The unit sets a cookie. Send it back with each request. `GET /auth/state` says where you stand:
+
+```json
+{"set": true, "access": true, "guest": "view", "signed_in": true, "role": "user", "level": 2, "admin": false, "codes": 8, "recovered": false}
+```
+
+`level` is 0 (nothing), 1 (view), 2 (switch) or 3 (admin). An admin sign-in drops to 2 after 15 minutes without an admin change. A wrong password gets `401`, and too many get `429` with `wait`.
+
+## Live updates
+
+`GET /events` is a server-sent event stream.
+
+| Event | Data |
+|---|---|
+| `state` | JSON for one entity, as `GET` returns it, each time it changes. The first ones after connecting give every entity, with its `name`, `entity_category` and `uom` |
+| `ping` | Every 10 seconds. If nothing arrives for 30 seconds, the stream is dead: reconnect |
+| `log` | The unit's log lines. Ignore them |
+
+Ignore any other event.
+
+A phone loses the stream when it sleeps or changes network. Reconnect when the app comes back to the front.
+
+## What the readings mean
+
+The list of entities and what each one is: [Home Assistant, what you get](home-assistant.md#what-you-get). Only the entities a van has appear: if `/sensor/Module%202%20Tank%201` gives `404`, that tank isn't there.
+
+Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Battery Current` and `Battery Power` are negative while the battery discharges. A sensor the unit has no reading for yet has `value` null and `state` `NA`.
+
+### Text readings
+
+| Entity | Format |
+|---|---|
+| `Charging Stage` | One of: Not Charging, Desulphation, Soft Start, Boost, Absorption, Battery Test, Equalise, Float, Maintenance, Recovery, Charge Back, Limp Mode (Battery Not Configured) |
+| `Active Faults` | `None`, or faults joined with `; `, each as `Title (0x0210)` |
+| `Battery Hourly Log` | Comma separated, newest first. %, one an hour, about 24 hours. 250 means the battery was calibrating |
+| `Battery Daily Lowest Log`, `Battery Daily Highest Log` | As above, one a day, about 30 days |
+| `Solar Hourly Log`, `Solar Daily Log` | Comma separated, newest first, Wh per hour or per day |
+| `Switch Names` | `48.15=Fridge; 48.16=Water pump`: the name RedVision gives each output, by `node.channel` |
+| `Channel Map` | `Module 1 Output 3=48.15;Module 1 Tank 1=48.1`: the `node.channel` behind each output and tank entity |
+| `Module Types` | `48=Rogue;49=Prime`, or `IO module` for a type not known yet: the type of each IO module, by node |
+| `Fixed Channels` | `48.12 49.14`: outputs the system holds on or off itself, so switching them does nothing. `none` if there are none |
+| `Learned Loads` | `base=0.40;1.3=1.80/12;2.6=4.10/5f;`: the load with nothing switched on, then by `module.output` the amps each output draws and how many times it was measured. `f` marks a load that cycles by itself, like a fridge ([how it works](loads.md)) |
+
+To show an output with its RedVision name, look up its `node.channel` in `Channel Map`, then that in `Switch Names`.

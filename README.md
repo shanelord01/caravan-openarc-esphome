@@ -60,6 +60,7 @@ Then, if you want:
 - **[Add it to Home Assistant](docs/home-assistant.md)**
 - **[Check the van from anywhere with Tailscale](docs/remote-access.md)**
 - **[Read about security](docs/security.md)**, especially if the van is stored away from home
+- **[Build your own app](docs/build-an-app.md)** for the unit: pairing, the API and what each reading means
 
 Every feature is explained with screenshots in the **[wiki](https://github.com/shanelord01/caravan-openarc-esphome/wiki)**. Questions and van templates go in **[Discussions](https://github.com/shanelord01/caravan-openarc-esphome/discussions)**.
 
