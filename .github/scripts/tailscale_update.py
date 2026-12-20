@@ -105,15 +105,40 @@ def show(repo, rev, path):
                           capture_output=True).stdout
 
 
+# Phone-home code this project removed. An update must not bring it back under another name.
+FORBIDDEN_TEXT = ["workers.dev", "X-Tlm-Key", "TAILSCALE_TELEMETRY_URL"]
+
+
+def forbidden():
+    found = []
+    for top in PATHS:
+        for d, _, names in os.walk(os.path.join(ROOT, top)):
+            for n in names:
+                p = os.path.join(d, n)
+                rel = os.path.relpath(p, ROOT)
+                if "telemetry" in n.lower():
+                    found.append(f"{rel} (telemetry file)")
+                    continue
+                try:
+                    text = open(p, encoding="utf-8", errors="ignore").read()
+                except OSError:
+                    continue
+                found += [f"{rel} ({t})" for t in FORBIDDEN_TEXT if t in text]
+    return found
+
+
 def cmd_check(_args=None):
     bad = 0
+    for f in forbidden():
+        print(f"REMOVED CODE IS BACK: {f}")
+        bad += 1
     for path, needle, what in PATCHES:
         p = os.path.join(ROOT, path)
         if not os.path.exists(p) or needle not in open(p).read():
             print(f"MISSING: {what} ({path})")
             bad += 1
     if bad:
-        print(f"{bad} of this project's patches are missing")
+        print(f"{bad} problem(s): a patch of this project is missing or removed code is back")
         return 1
     print(f"All {len(PATCHES)} patches present")
     return 0
