@@ -550,7 +550,7 @@ void CaravanAuth::passed_(AsyncWebServerRequest *req, bool admin) {
   Tries *t = this->tries_(req);
   t->fails = 0;
   t->lock_until = 0;
-  if (admin) t->known = true;
+  t->known = admin;  // a family sign-in from this address ends its admin trust
 }
 
 // The admin password (or a session signed in with a backup code) for changes that replace a
