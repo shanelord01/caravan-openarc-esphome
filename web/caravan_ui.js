@@ -965,8 +965,8 @@
     // As the handheld remote: dry runs on low fan, and Auto fan is only in cool and heat.
     if (o.m !== 'DRY') h += '<p class="lab">Fan</p>' + seg('fan_mode', AC_FANS.filter(function (x) { return x[0] !== 'AUTO' || /^(OFF|COOL|HEAT)$/.test(o.m); }), o.ac.fan);
     if (o.m === 'COOL' || o.m === 'HEAT') h += '<p class="lab">Sleep</p>' + seg('preset', [['SLEEP', 'On'], ['NONE', 'Off']], o.ac.preset === 'SLEEP' ? 'SLEEP' : 'NONE');
-    // With no mains and the inverter off, every control greys out, Turn off too: the aircon has no power.
-    var pw = dis;
+    // Turn off always works while it runs: an Off frame needs neither 240 V nor the display link.
+    var pw = o.on ? '' : dis;
     return h + '<div class="row"><button class="b' + (o.on ? ' warn' : ' acc') + '" data-act="acset" data-n="mode=' + (o.on ? 'OFF' : acLast) + '"' + pw + '>' +
       ic('power', 18) + (o.on ? 'Turn off' : 'Turn on') + '</button><button class="b" data-act="acclose">Done</button></div></div>';
   }
