@@ -18,8 +18,9 @@ project is affiliated with or endorses this code.
 
 ## Changes made here
 
-- `__init__.py`: `disable_telemetry` defaults to `true` (upstream sends anonymous usage events
-  to a Cloudflare Worker unless you turn it off).
+- `telemetry.cpp`, `telemetry.h` and their calls are removed (upstream sends anonymous usage
+  events to a Cloudflare Worker unless you turn it off). `disable_telemetry` is still accepted, and
+  ignored, so existing YAML keeps validating.
 - `__init__.py`, `tailscale.h`, `tailscale.cpp`: `auth_key` is optional. With no key in the YAML
   or saved on the device the client does not start and the setup hint says to enter one; saving a
   key (the `VPN Auth Key Override` text entity) starts it as before.

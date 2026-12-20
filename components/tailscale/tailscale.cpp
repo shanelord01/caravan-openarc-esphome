@@ -1,7 +1,6 @@
 #include "tailscale.h"
 #include <mutex>
 #include <cstring>
-#include "telemetry.h"
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include "esphome/core/defines.h"
@@ -409,10 +408,6 @@ void TailscaleComponent::start_microlink_() {
   this->registration_failed_logged_ = false;
   ESP_LOGI(TAG, "Tailscale started after network connected!");
   s_guard_state = GUARD_STARTED;  // redarc-rbus-esphome: crash guard (see setup())
-
-  // Anonymous telemetry (on by default; opt out with `disable_telemetry: true`).
-  // Network is up here, so the sender task can reach the Cloudflare endpoint.
-  telemetry_init(!this->telemetry_disabled_);
 }
 
 void TailscaleComponent::loop() {
@@ -757,7 +752,6 @@ void TailscaleComponent::peer_callback(microlink_t *ml, const microlink_peer_inf
 
 void TailscaleComponent::publish_state_() {
   bool connected = this->is_connected();
-  telemetry_set_connected(connected);
 
 #ifdef USE_BINARY_SENSOR
   if (this->connected_sensor_ != nullptr &&

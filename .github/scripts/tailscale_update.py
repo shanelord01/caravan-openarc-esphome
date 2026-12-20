@@ -33,8 +33,8 @@ PATHS = ["components/tailscale", "microlink/components"]
 PATCHES = [
     ("components/tailscale/__init__.py", 'cv.Optional(CONF_AUTH_KEY, default="")',
      "auth key optional (entered on the page, kept on the unit)"),
-    ("components/tailscale/__init__.py", "cv.Optional(CONF_DISABLE_TELEMETRY, default=True)",
-     "telemetry off by default"),
+    ("components/tailscale/__init__.py", "upstream's telemetry sender is removed",
+     "upstream's telemetry sender removed"),
     ("components/tailscale/__init__.py", 'add_idf_sdkconfig_option("CONFIG_ML_ENABLE_CONFIG_HTTPD", False)',
      "unauthenticated microlink config server kept out of the firmware"),
     ("microlink/components/microlink/src/ml_coord.c", "const bool key_tls = ml->use_tls || default_saas;",

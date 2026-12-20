@@ -9,7 +9,6 @@ from esphome.components.esp32 import (
     add_idf_component,
     add_idf_sdkconfig_option,
     include_builtin_idf_component,
-    request_http_client,
     request_tls,
     require_certificate_bundle,
 )
@@ -145,8 +144,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_HOSTNAME, default=""): cv.string,
             cv.Optional(CONF_MAX_PEERS, default=16): cv.int_range(min=1, max=64),
             cv.Optional(CONF_LOGIN_SERVER, default=""): cv.string,
-            # redarc-rbus-esphome: telemetry is off unless `disable_telemetry: false` is set (upstream: on).
-            cv.Optional(CONF_DISABLE_TELEMETRY, default=True): cv.boolean,
+            # redarc-rbus-esphome: upstream's telemetry sender is removed. The option is still
+            # accepted, and ignored, so existing YAML keeps validating.
+            cv.Optional(CONF_DISABLE_TELEMETRY): cv.boolean,
             # Measure every DERP region and adopt the fastest one instead of the
             # built-in default (region 4). Off by default: a home-region
             # change has to be announced to every peer, so it is disruptive. The
@@ -227,16 +227,10 @@ async def to_code(config):
         # in microlink's ml_tailcat.c.
         add_idf_sdkconfig_option("CONFIG_LWIP_HOOK_IP6_ROUTE_CUSTOM", True)
 
-    cg.add(var.set_telemetry_disabled(config[CONF_DISABLE_TELEMETRY]))
     cg.add(var.set_ipn_version(config[CONF_IPN_VERSION]))
-    # redarc-rbus-esphome: the telemetry sender (and the esp_http_client it needs, ~tens of KB of
-    # flash) is only compiled in when `disable_telemetry: false` is set.
-    if not config[CONF_DISABLE_TELEMETRY]:
-        cg.add_define("USE_TAILSCALE_TELEMETRY")
-        request_http_client()
     # The client talks TLS itself (esp-tls for the control server and the key fetch, mbedTLS for
     # DERP) and verifies certificates against the bundle. ESPHome compiles the mbedTLS TLS stack
-    # out unless something asks for it; the telemetry HTTP client used to do that by accident.
+    # out unless something asks for it.
     request_tls()
     require_certificate_bundle()
 
