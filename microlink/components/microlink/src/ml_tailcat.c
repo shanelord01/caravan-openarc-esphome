@@ -383,6 +383,30 @@ void ml_tailcat_wg_tick(microlink_t *ml) {
     while (ml->peer_count > 0 && !ml->peers[ml->peer_count - 1].active) ml->peer_count--;
 }
 
+bool ml_tailcat_accept_endpoints(microlink_t *ml, int idx, const ml_rx_packet_t *pkt,
+                                 const uint8_t *entries, int n) {
+    ml_peer_t *p = &ml->peers[idx];
+    if (p->kind != ML_PEER_KIND_TAILCAT) return true;
+    /* Clients only send it over the relay, which names the sender. A copy replayed over UDP must
+     * not bring an old list back. */
+    if (!pkt->via_derp || !ml_tc_key_equal(pkt->src_pubkey, p->public_key)) {
+        ML_DIAG("Address list from %s ignored: it did not come from the phone over the relay", p->hostname);
+        return false;
+    }
+    if (ml_at_socket_is_ready()) return true;   /* the caller takes no addresses on cellular */
+    int kept = 0;
+    for (int i = 0; i < p->endpoint_count && i < ML_MAX_ENDPOINTS; i++) {
+        if (p->endpoints[i].is_ipv6 ||
+            !ml_tc_cmm_offers(entries, n, p->endpoints[i].ip, p->endpoints[i].port)) continue;
+        p->endpoints[kept++] = p->endpoints[i];
+    }
+    if (kept < p->endpoint_count) {
+        ML_DIAG("New address list from %s: %d old addresses dropped", p->hostname, p->endpoint_count - kept);
+    }
+    p->endpoint_count = kept;
+    return true;
+}
+
 uint32_t ml_tailcat_alloc_id(microlink_t *ml) {
     /* 131k meows from new clients: give up until restart rather than wrap. */
     if (!ml->tc || ml->tc->next_id >= ~ML_TC_ID_MASK) return 0;

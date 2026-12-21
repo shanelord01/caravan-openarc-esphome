@@ -76,6 +76,11 @@ Marked `redarc-rbus-esphome:` in the code.
   again, after 5 s and then up to every 60 s (`tc_redial_tick`). Before, an outage longer than those
   tries left the Tailcat relay down until a restart, a region move or a VPN reconnect, while the
   tailnet relay came back through its coordination loop.
+- `ml_tailcat.c`, `ml_wg_mgr.c`: a Tailcat client's address list (CallMeMaybe) replaces the one before it
+  (`ml_tailcat_accept_endpoints`), and is taken only from the client's own key over the relay. Each start of
+  the phone app uses a new port, and old addresses were never dropped, so two starts filled the 8 slots and
+  later ones stayed on the relay. Tailnet peers are handled as before. Host test:
+  `test/tailcat_endpoints_test.c`.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
 A tailnet whose policy does not let Home Assistant reach the unit stops working until the policy
