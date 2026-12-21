@@ -1,7 +1,7 @@
 # Openarc Remote (beta): the unit also runs Tailcat, so phones paired on the page reach it from
 # anywhere with the Openarc Remote app, with no Tailscale account. Tailcat picks the nearest
-# tailcat.dev relay region once and keeps it. Phones are paired on the page (Settings, Remote
-# access, Openarc Remote); no client key is built in, and a paired phone can see and switch but
+# tailcat.dev relay region once and keeps it. Phones are paired on the page (Settings,
+# Connection, Openarc Remote); no client key is built in, and a paired phone can see and switch but
 # not change settings.
 #
 # Needs PSRAM and caravan-tailscale.yaml (merged into its tailscale: block).

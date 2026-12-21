@@ -44,7 +44,7 @@ The split appears on the home page once the unit has learned at least one switch
 
 To teach it quickly:
 
-1. In Settings, **RedVision display**, set the connection to **Stay connected**. The unit only learns while it's connected to the display, so it can't learn between checks if it's set to check periodically.
+1. In Settings, **Display**, set the connection to **Stay connected**. The unit only learns while it's connected to the display, so it can't learn between checks if it's set to check periodically.
 2. Turn things on and off one at a time. Leave each one on for at least **6 seconds**, and wait about 6 seconds before the next. The unit needs a few seconds of steady load either side of a change to measure it.
 3. Do each switch two or three times.
 

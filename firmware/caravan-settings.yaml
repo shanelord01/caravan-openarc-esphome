@@ -1,4 +1,4 @@
-# RedVision charger settings for the page's Advanced settings, sent the way the display sends
+# RedVision charger settings for the RedVision settings on the page, sent the way the display sends
 # them, and the storage profile. Included by every board file.
 select:
   - platform: redarc_rbus

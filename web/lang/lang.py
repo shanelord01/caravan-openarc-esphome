@@ -35,14 +35,12 @@ PATTERNS = [
     (r'^\d+ tablet$', '{n} tablet'),
     (r'^\d+ of \d+ left$', '{n} of {total} left'),
     (r'^\d+% charging$', '{n}% charging'),
-    (r'^Access password off, \d+ kiosk$', 'Access password off, {n} kiosk'),
     (r'^Display saved: .*$', 'Display saved: {address}'),
     (r'^Paired display: .*$', 'Paired display: {address}'),
     (r'^Read \d+ names\.$', 'Read {n} names.'),
     (r'^Status: Connected, address .*$', 'Status: Connected, address {address}'),
     (r'^The unit has learned what \d+ switches draw\.$', 'The unit has learned what {n} switches draw.'),
     (r'^Version dev\. (.*)$', 'Version {version}. Up to date. Checks twice a day.'),
-    (r'^Version dev$', 'Version {version}'),
     (r'^Status: .*$', 'Status: {status}'),
     (r'^Display seen nearby: .*$', 'Display seen nearby: {name}'),
     (r'^Auth key: .*$', 'Auth key: {source}'),
@@ -52,9 +50,9 @@ PATTERNS = [
     (r'^\d+ times$', '{n} times'),
 ]
 # Messages built from parts in caravan_ui.js, which the demo does not show.
-EXTRA = ['Nothing to show on this unit.', '{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
+EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
          'Put back how it was. The unit restarts to apply the dimming.', 'Saved {file}',
-         '{name} low', '{name} template', 'Language', 'English',
+         '{name} low', 'Screen', 'Streaming', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.']
 
 

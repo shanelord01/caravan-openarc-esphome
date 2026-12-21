@@ -30,7 +30,7 @@ If your caravan router already runs Tailscale (for example a Teltonika RUTX50), 
 
 Unplug the unit and take it to the van.
 
-> If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, **Network and remote access**.
+> If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, **Connection**.
 
 ## Set up Wi-Fi with the hotspot
 
@@ -62,9 +62,9 @@ A short setup opens by itself:
 1. **Welcome.**
 2. **Find your display.** On the RedVision display, open **Settings**, **Bluetooth**, and get ready to read the 6-digit code. Close the RedVision app on nearby phones and tablets. The unit looks for RedVision displays nearby. Tap yours.
 3. **Pair.** Keep the display on **Settings**, **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
-4. **Your switches.** The unit reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the unit can't switch them.
+4. **Your switches.** The unit reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Your van**, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the unit can't switch them.
 5. **Connection.** Choose how the unit shares the display with the RedVision phone app. **Check periodically** suits most people.
-6. **Admin password.** Choose the admin password and save your backup codes. Do this within 30 minutes of plugging the unit in: after that, a unit with no admin password shows "Restart to set up" until you unplug it and plug it back in. This stops a stranger in Wi-Fi range from setting it first. Afterwards, the **Who can use this page** card in Settings, **Sign-in and access**, sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
+6. **Admin password.** Choose the admin password and save your backup codes. Do this within 30 minutes of plugging the unit in: after that, a unit with no admin password shows "Restart to set up" until you unplug it and plug it back in. This stops a stranger in Wi-Fi range from setting it first. Afterwards, the **Who can use this page** card in Settings, **Access**, sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
 7. **All done.**
 
 **Finish later** leaves the setup for now. It opens again next time you load the page.

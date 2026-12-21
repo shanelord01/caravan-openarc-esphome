@@ -4,7 +4,7 @@ The page the unit serves (`web/caravan_ui.js`) is written in English. Each file 
 language: it pairs the page's English text with its translation. The release build puts every
 language into the page, so they work without internet.
 
-The page picks the language from the phone or computer. Settings, Appearance, Language overrides
+The page picks the language from the phone or computer. Settings, Display, Language overrides
 it for that device only. Text a language does not cover shows in English, so a half-finished
 translation still works.
 

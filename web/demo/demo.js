@@ -104,7 +104,8 @@
   add('text_sensor', 'Learned Loads', switchKeys.filter(function (k) { return DRAW[label[k]]; }).map(function (k) {
     return slotName(k).replace(/^Module (\d) Output (\d+)$/, '$1.$2') + '=' + DRAW[label[k]].toFixed(2) + '/' + (3 + k.length % 4) + (/fridge|freezer/i.test(label[k]) ? 'f' : '') + ';';
   }).join(''));
-  ['Read Switch Names', 'Pair Now', 'Check Now', 'Check for Update', 'Restart', 'Save Wi-Fi Networks', 'Relearn Loads']
+  ['Read Switch Names', 'Pair Now', 'Check Now', 'Check for Update', 'Restart', 'Save Wi-Fi Networks', 'Relearn Loads',
+    'Add to Home Assistant', 'VPN Reconnect']
     .forEach(function (n) { add('button', n, ''); });
   var SELECTS = {
     'Page Theme': [['Spring', 'Summer', 'Autumn', 'Winter'], 'Summer'],
@@ -118,7 +119,7 @@
   Object.keys(SELECTS).forEach(function (n) { add('select', n, saved.sel[n] || SELECTS[n][1]); });
   add('number', 'Pairing Code', 0, { uom: '' });
   add('number', 'Check Every', saved.num['Check Every'] !== undefined ? saved.num['Check Every'] : 5, { uom: 'min' });
-  // Advanced settings, at the values of a typical van.
+  // RedVision settings, at the values of a typical van.
   [['Battery Capacity', 400, 'Ah'], ['Battery Current Limit', 100, 'A'], ['Low SOC Alarm', 15, '%'], ['Low Voltage Alarm', 10.5, 'V', 1],
     ['Vehicle Current Limit', 50, 'A'], ['AC Current Limit', 10, 'A', 1], ['Storage AC Limit', 5, 'A', 1]].forEach(function (n) {
     add('number', n[0], saved.num[n[0]] !== undefined ? saved.num[n[0]] : n[1], { uom: n[2], dp: n[3] || 0 });
@@ -292,7 +293,10 @@
       setTimeout(function () { log('I', 'redarc_rbus', 'Channel label read finished: 99 channels'); push('text_sensor/Switch Names'); }, 3000);
     } else if (name === 'Check for Update') {
       setTimeout(function () { log('I', 'update', 'Version ' + VERSION + ' is the latest'); }, 800);
-    } else if (name === 'Restart') {
+    } else if (name === 'VPN Reconnect') {
+      set('binary_sensor/VPN Connected', false); set('text_sensor/VPN Setup Hint', 'Reconnecting...');
+      setTimeout(function () { set('text_sensor/VPN Setup Hint', ''); set('binary_sensor/VPN Connected', !!E['switch/VPN Enabled'].v); }, 3000);
+    } else if (name === 'Restart' || name === 'Add to Home Assistant') {
       log('I', 'app', 'Rebooting safely (the demo pretends)');
       streams.forEach(function (s) { (s.h.error || []).forEach(function (fn) { fn({}); }); });
       setTimeout(function () { streams.forEach(function (s) { (s.h.open || []).forEach(function (fn) { fn({}); }); }); pushAll(); }, 3000);
@@ -400,7 +404,7 @@
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
     var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
-    ['van', 'display', 'look', 'access', 'net', 'screen', 'storage', 'adv', 'unit', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
+    ['van', 'display', 'net', 'access', 'unit'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {
       if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus
       location.hash = hashes[i]; await wait(1500); grab();

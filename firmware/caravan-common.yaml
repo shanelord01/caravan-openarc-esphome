@@ -43,7 +43,7 @@ esphome:
               // Home Assistant is refused at once instead of hanging.
               api::global_api_server->on_shutdown();
               api::global_api_server->disable_loop();
-              ESP_LOGI("openarc", "Home Assistant: no key, not listening. Settings, This unit, Add to Home Assistant");
+              ESP_LOGI("openarc", "Home Assistant: no key, not listening. Settings, Access, Add to Home Assistant");
             }
     # Right after Wi-Fi has loaded the network saved during setup (priority 250): put the networks
     # saved on the page in front of it, highest priority first. The setup network stays last.
@@ -128,7 +128,7 @@ ota:
   # No upload port on the network: new firmware comes only from this project's releases on
   # GitHub, or over USB. https proves the download came from GitHub, and the md5 in the manifest
   # catches a broken download. The image itself is not signed.
-  # Updates from GitHub: Settings, Firmware on the page, or the update entity in Home Assistant.
+  # Updates from GitHub: Settings, This unit on the page, or the update entity in Home Assistant.
   - platform: http_request
     id: github_ota
 

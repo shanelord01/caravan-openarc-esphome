@@ -28,7 +28,7 @@ Press the screen to use the button under it.
 
 ## Settings
 
-An admin sets the screen in Settings, **Screen**: brightness, how soon it turns off, which pages show (the battery page always does), how soon it goes back to the battery page, and which way up it is. The default is upright with the USB cable out of the bottom.
+An admin sets the screen in Settings, **Display**, on the **Screen** card: brightness, how soon it turns off, which pages show (the battery page always does), how soon it goes back to the battery page, and which way up it is. The default is upright with the USB cable out of the bottom.
 
 Night mode dims the screen or turns it off at night. **When dark** goes by the solar panel, about 15 minutes after its voltage drops near zero, until first light. **Set hours** goes by the clock, between the hours you choose. Until the unit has the time from the internet, Set hours go by the solar panel too.
 
@@ -38,4 +38,4 @@ While the unit installs an update from GitHub, the screen shows **UPDATING**: fi
 
 ## Timezone
 
-Set hours need the unit's timezone. When an admin opens Settings, **Screen** and the unit has no timezone yet, the page sets it to that phone's or computer's. With **Set hours** chosen, Settings, **Screen** shows the unit's timezone, and a button to use your device's when they differ, for example after you travel to another state.
+Set hours need the unit's timezone. When an admin opens Settings, **Display** and the unit has no timezone yet, the page sets it to that phone's or computer's. With **Set hours** chosen, the **Screen** card shows the unit's timezone, and a button to use your device's when they differ, for example after you travel to another state.

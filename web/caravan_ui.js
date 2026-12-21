@@ -122,19 +122,25 @@
   var opts = {};          // select name -> options
   // The view named by the address, and for #settings/<page> the Settings page to open.
   function viewFromHash() {
-    var m = /^#settings\/(\w+)$/.exec(location.hash);
-    spage = m && SPAGES.some(function (p) { return p[0] === m[1]; }) ? m[1] : '';
+    var m = /^#settings\/(\w+)$/.exec(location.hash), p = m ? m[1] : '';
+    clearTimeout(goT); goT = 0;
+    goTo = own(OLDPAGES, p) ? OLDPAGES[p][1] : '';
+    if (own(OLDPAGES, p)) p = OLDPAGES[p][0];
+    if (goTo) goT = setTimeout(function () { goTo = ''; }, 4000);
+    spage = SPAGES.some(function (x) { return x[0] === p; }) ? p : '';
     if (spage || location.hash === '#signin') return 'settings';
     return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help', '#history': 'history', '#loads': 'loads', '#templates': 'customise' })[location.hash] || 'home';
   }
   // Settings pages: address, icon, title.
-  var SPAGES = [['van', 'list', 'Your van'], ['display', 'bt', 'RedVision display'], ['look', 'palette', 'Appearance'],
-    ['access', 'lock', 'Sign-in and access'], ['net', 'wifi', 'Network and remote access'], ['screen', 'tv', 'Screen'], ['storage', 'shield', 'Storage profile'], ['adv', 'battery', 'Advanced settings'],
-    ['unit', 'gear', 'This unit'], ['diag', 'text', 'Advanced diagnostics']];
+  var SPAGES = [['van', 'list', 'Your van'], ['display', 'tv', 'Display'], ['net', 'wifi', 'Connection'], ['access', 'lock', 'Access'], ['unit', 'gear', 'This unit']];
+  // Addresses that open part of a page, so links to the pages these once were keep working:
+  // the page, and the id of the part to scroll to.
+  var OLDPAGES = { look: ['display', ''], screen: ['display', 's-screen'], adv: ['van', 's-rv'], storage: ['van', 's-storage'], diag: ['unit', 's-diag'] };
   var spage = '';
+  var goTo = '', goT = 0;   // the part to scroll to once it is drawn, and the timer that gives up on it
   var view = viewFromHash();
   var edit = {};          // input id -> text typed but not yet saved
-  var adv = {};           // Advanced settings: entity id -> value changed but not applied yet
+  var adv = {};           // RedVision settings: entity id -> value changed but not applied yet
   var cust = null;        // switch customising in progress: key -> {n, i, s}
   var custTanks = [], custMoved = false;   // tank keys in page order, and whether the owner moved one
   var custBase = '';      // the switches as saved, to tell unsaved changes apart
@@ -1183,7 +1189,7 @@
       var cnt = names ? names.split('; ').filter(function (x) { return !GENERIC.test(x.split('=')[1] || '') && !/input|ignition|master|voltage|current|solenoid/i.test(x); }).length : 0;
       h += '<div class="hero">' + ic('list', 40) + '</div><h3>Your switches</h3>' +
         '<p>The unit reads your switch names from the display.</p>' +
-        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplWizard() + '<p class="mut">You can change these later in Settings, Switches.</p>' :
+        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplWizard() + '<p class="mut">You can change these later in Settings, Your van.</p>' :
           ok ? (nfail && Date.now() - namesAt > 45000 ? '<p class="warnt">No names came back. Try again.</p>' : '') + '<button class="b wide acc" data-act="readnames">Read names now</button><p class="mut">Takes about half a minute.</p>' :
             '<p class="mut">Waiting for the connection to the display...</p>');
     } else if (step === 4) {
@@ -1359,7 +1365,7 @@
       '<p><b>In the van only:</b> <code translate="no">http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
       '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere while the Tailscale app is on.</p>' +
       (vpn ? '<p><b>With Tailscale on this unit:</b> <code translate="no">http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
-        : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Remote access once it is connected.</p>') +
+        : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Connection once it is connected.</p>') +
       '<p class="mut">Start the address with <b>http://</b>, not https.</p></section>';
     h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
@@ -1367,7 +1373,7 @@
       '<b>Check periodically</b> (recommended) steps aside for the app. <b>Stay connected</b> makes switches instant but blocks the app. <b>Off</b> leaves the display to the app.</p>' +
       '<p class="mut">Switches only work while connected. Tap <b>Connect now</b> on the home page to connect straight away.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
-      '<p class="mut">Names come from RedVision. Change them in Settings, Switches. ' +
+      '<p class="mut">Names come from RedVision. Change them in Settings, Your van. ' +
       'Circuits RedVision runs itself aren\'t listed. <b>Option</b> marks circuits only some vans have.</p></section>';
     h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Access and passwords</h3>' +
       '<p class="mut">Settings need the admin password.</p>' +
@@ -1417,33 +1423,37 @@
         '<button class="b wide" data-act="view" data-n="customise">Switches and template</button></section>';
       h += loadsCard() + acCard();
       h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(txt(/active faults/i) || 'None') + '</p></section>';
+      var rv = advCards();
+      if (rv) h += '<h2 id="s-rv">RedVision settings</h2>' + rv;
     } else if (spage === 'display') {
-      h += displayCards();
-    } else if (spage === 'look') {
-      h += lookCard(true);
-    } else if (spage === 'access') {
-      h += accessCard();
+      h += lookCard(true) + screenCard() + '<h2>RedVision display</h2>' + displayCards();
     } else if (spage === 'net') {
-      h += (wifiCard() + vpnCard() + phonesCard()) || '<p class="mut">This unit has no network settings to change.</p>';
-    } else if (spage === 'screen') {
-      h += screenCard();
-    } else if (spage === 'storage') {
-      h += advCards(['storage']);
-    } else if (spage === 'adv') {
-      h += advCards(['battery', 'charger', 'night']);
-    } else if (spage === 'diag') {
-      h += diagCard();
+      h += (reconnectCard() + wifiCard() + phonesCard() + vpnCard()) || '<p class="mut">This unit has no network settings to change.</p>';
+    } else if (spage === 'access') {
+      h += accessCard() + haCard();
     } else if (spage === 'unit') {
-      h += updateCard() + crashCard();
-      h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
-      h += '<button class="b wide" data-act="view" data-n="help">' + ic('star', 18) + ' Help and tips</button>';
-      h += '<button class="b wide" data-act="wizagain">Run setup again</button>';
-      if (isAdmin() && find(/^add to home assistant$/i, 'button')) h += '<button class="b wide" data-act="haadd">' + ic('plug', 18) + ' Add to Home Assistant</button>';
-      if (isAdmin() && find(/^restart$/i, 'button')) h += '<button class="b wide" data-act="restart">' + ic('refresh', 18) + ' Restart the unit</button>';
+      h += restartCard() + updateCard();
+      h += '<div class="glass list snav">' + navRow('wizagain', '', 'check', 'Run setup again', 'Pairing, switches and passwords') +
+        navRow('view', 'help', 'star', 'Help and tips', 'Home screen, addresses and more') + '</div>';
+      h += diagCard();
     }
     return h + '</main>';
   }
-  // Advanced settings: RedVision charger settings. Changes wait on the page until Apply, which
+  function navRow(act, n, icon, name, note, warn) {
+    return '<button class="srow" data-act="' + act + '" data-n="' + n + '">' + ic(icon, 22) + '<div><b>' + name + '</b>' +
+      (note ? '<span' + (warn ? ' class="w"' : '') + '>' + esc(note) + '</span>' : '') + '</div>' + ic('next', 20) + '</button>';
+  }
+  function restartCard() {
+    if (!find(/^restart$/i, 'button')) return '';
+    return '<section class="glass card"><h3>' + ic('refresh', 20) + 'Restart</h3><p class="mut">The page is back in about 30 seconds.</p>' +
+      '<button class="b wide" data-act="restart">Restart the unit</button></section>';
+  }
+  function haCard() {
+    if (!find(/^add to home assistant$/i, 'button')) return '';
+    return '<section class="glass card"><h3>' + ic('plug', 20) + 'Home Assistant</h3><p class="mut">Restarts the unit, then gives you an hour to add it in Home Assistant.</p>' +
+      '<button class="b wide" data-act="haadd">Add to Home Assistant</button></section>';
+  }
+  // RedVision settings: battery, charger, night mode and storage. Changes wait on the page until Apply, which
   // lists them and asks first. Rows: [domain, name, label, step].
   var ADV = [
     ['battery', 'battery', 'Battery', 'Changing the type or capacity makes the battery recalibrate.', [
@@ -1485,14 +1495,12 @@
       (rows.length ? '<p class="lab">Always-on circuits, current state</p><ul>' + rows.join('') + '</ul>' : '') + '</details>';
   }
   function advVal(r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined ? adv[k] : advNow(r); }
-  function advCards(only) {
-    var h = '', any = false;
+  function advCards() {
+    var h = '';
     ADV.forEach(function (c) {
-      if (only.indexOf(c[0]) < 0) return;
       var rows = c[4].filter(function (r) { return advNow(r) !== null; });
       if (!rows.length) return;
-      any = true;
-      h += '<section class="glass card"><h3>' + ic(c[1], 20) + c[2] + '</h3>' + (c[3] ? '<p class="mut">' + c[3] + '</p>' : '');
+      h += '<section class="glass card"' + (c[0] === 'storage' ? ' id="s-storage"' : '') + '><h3>' + ic(c[1], 20) + c[2] + '</h3>' + (c[3] ? '<p class="mut">' + c[3] + '</p>' : '');
       rows.forEach(function (r) {
         var k = r[0] + '/' + r[1], v = advVal(r), e = ents[(r[0] === 'keep' ? 'text' : r[0]) + '/' + r[1]] || {}, uom = e.uom ? ' (' + esc(e.uom) + ')' : '';
         if (r[0] === 'keep') {
@@ -1516,7 +1524,7 @@
         h += '<p class="mut">The system doesn\'t report ' + (c[0] === 'night' ? 'these' : 'these limits') + '. They show the last value set here.</p>';
       h += '<button class="b wide" data-act="advapply" data-n="' + c[0] + '">Apply</button></section>';
     });
-    return any ? h : '<p class="mut">This unit has no RedVision settings to change.</p>';
+    return h;
   }
   function advApply(card) {
     var c = ADV.filter(function (x) { return x[0] === card; })[0];
@@ -1571,72 +1579,46 @@
     SPAGES.forEach(function (p) {
       var sub = spageNote(p[0]);
       if (sub === null) return;
-      h += '<button class="srow" data-act="view" data-n="settings/' + p[0] + '">' + ic(p[1], 22) + '<div><b>' + p[2] + '</b>' +
-        (sub ? '<span' + (sub.w ? ' class="w"' : '') + '>' + esc(sub.t) + '</span>' : '') + '</div>' + ic('next', 20) + '</button>';
+      h += navRow('view', 'settings/' + p[0], p[1], p[2], sub.t, sub.w);
     });
     return h + '</div></main>';
   }
-  // The line under a page's name on the front page: {t, w} with w set when it needs attention,
-  // '' for none, and null for a page this unit doesn't have.
+  // The line under a page's name on the front page: {t, w}, what needs attention (with w set) or
+  // what is on the page. Null for a page this unit doesn't have.
   function spageNote(p) {
     if (p === 'van') {
-      var f = txt(/active faults/i), t = curTpl().name;
+      var f = txt(/active faults/i);
       if (f && !/^none$/i.test(f)) return { t: 'Faults: ' + f, w: 1 };
-      return { t: !t ? 'No template chosen yet' : t === 'None' ? 'Names from RedVision' : t + ' template' };
+      if (find(/^battery type$/i, 'select') && calibrating()) return { t: 'Battery calibrating', w: 1 };
+      if (isOn(find(/^storage profile$/i, 'switch'))) return { t: 'Storage profile on' };
+      return { t: find(/^battery type$/i, 'select') ? 'Switches, battery, charger and storage' : 'Switches and template' };
     }
     if (p === 'display') {
       if (isOn(find(/pairing required/i, 'binary_sensor'))) return { t: 'The display is asking for a pairing code', w: 1 };
-      return { t: txt(/link status/i) || 'Status unknown' };
-    }
-    if (p === 'look') {
-      var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select');
-      if (!th && !md) return null;
-      return { t: [th && th.state, md && md.state].filter(Boolean).join(', ') };
-    }
-    if (p === 'access') {
-      if (!auth) return '';
-      if (!auth.set || auth.recovered) return { t: 'Set an admin password', w: 1 };
-      var k = (auth.kiosks || []).length;
-      return { t: 'Access password ' + (auth.access ? 'on' : 'off') + ', ' + (k ? k + ' kiosk' + (k > 1 ? 's' : '') : 'no kiosks') };
+      return { t: find(/^screen brightness$/i, 'number') ? 'Colours, screen and RedVision display' : 'Colours and RedVision display' };
     }
     if (p === 'net') {
-      var w = !!find(/^wi-fi 1 name$/i, 'text'), v = find(/vpn auth key override/i, 'text');
-      if (!w && !v) return null;
-      if (v) return { t: isOn(find(/^vpn connected$/i, 'binary_sensor')) ? 'Remote access connected' : 'Remote access not connected' };
-      return { t: 'Wi-Fi networks' };
+      var ven = find(/^vpn enabled$/i, 'switch');
+      if (find(/vpn auth key override/i, 'text') && !(ven && !isOn(ven)) && !isOn(find(/^vpn connected$/i, 'binary_sensor')) && !/^$|no auth key|tailcat only/i.test(txt(/vpn setup hint/i)))
+        return { t: 'Remote access not connected' };
+      if (find(/vpn auth key override/i, 'text')) return { t: 'Wi-Fi, remote access and reconnect' };
+      return find(/^wi-fi 1 name$/i, 'text') ? { t: 'Wi-Fi networks' } : null;
     }
-    if (p === 'screen') {
-      if (!find(/^screen brightness$/i, 'number')) return null;
-      return { t: txt(/^screen chip found$/i) || 'Brightness, pages and night' };
+    if (p === 'access') {
+      if (auth && (!auth.set || auth.recovered)) return { t: 'Set an admin password', w: 1 };
+      return { t: find(/^add to home assistant$/i, 'button') ? 'Passwords, kiosks and Home Assistant' : 'Passwords and kiosks' };
     }
-    if (p === 'adv') {
-      if (!find(/^battery type$/i, 'select')) return null;
-      if (calibrating()) return { t: 'Battery calibrating', w: 1 };
-      return { t: 'Battery, charger and night mode' };
-    }
-    if (p === 'storage') {
-      if (!find(/^storage profile$/i, 'switch')) return null;
-      return { t: isOn(find(/^storage profile$/i, 'switch')) ? 'On' : 'Lower AC limit and outputs off while stored' };
-    }
-    if (p === 'unit') {
-      var up = updInfo(), n = crash && crash.on ? (crash.crashes || []).length : 0;
-      if (up.ready) return { t: 'Version ' + up.latest + ' is ready to install', w: 1 };
-      if (n) return { t: n + (n > 1 ? ' crashes' : ' crash') + ' recorded', w: 1 };
-      return { t: up.cur ? 'Version ' + up.cur : 'Software, diagnostics and logs' };
-    }
-    if (p === 'diag') {
-      var vl = find(/^vpn detailed log$/i, 'switch');
-      if (!isAdmin() || (!crash && !vl)) return null;
-      var on = (crash && crash.on ? 1 : 0) + (vl && isOn(vl) ? 1 : 0);
-      return { t: on ? 'Extra records on' : vl ? 'Crash report and VPN detailed log' : 'Crash report' };
-    }
-    return '';
+    var up = updInfo(), n = crash && crash.on ? (crash.crashes || []).length : 0;
+    if (up.ready) return { t: 'Version ' + up.latest + ' is ready to install', w: 1 };
+    if (n) return { t: n + (n > 1 ? ' crashes' : ' crash') + ' recorded', w: 1 };
+    if (isOn(find(/^vpn detailed log$/i, 'switch'))) return { t: 'VPN detailed log is on' };
+    return { t: 'Restart, updates, help and diagnostics' };
   }
   function displayCards() {
     var mode = find(/connection$/i, 'select');
     var found = txt(/display found/i), mac = find(/display mac/i, 'text');
     var needPair = isOn(find(/pairing required/i, 'binary_sensor'));
-    var h = '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection</h3><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
+    var h = '<section class="glass card"><h3>' + ic('bt', 20) + 'Bluetooth connection</h3><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
     if (mode) {
       h += '<label>Connect to the display<select data-act="sel" data-n="' + esc(mode.name) + '">';
       (opts[mode.name] || [mode.state]).forEach(function (o) {
@@ -1656,47 +1638,31 @@
       '<input id="code" inputmode="numeric" maxlength="6" placeholder="123456" value="' + esc(codeVal) + '"></div>' +
       (found && mac && !mac.state ? '<button class="b wide" data-act="usefound">Use the display seen nearby</button>' : '') + '</section>';
   }
-  function crashCard() {
-    if (!crash) return '';
-    var h = '<section class="glass card"><h3>' + ic('text', 20) + 'Diagnostics</h3>';
-    var rs = crash.restarts || [];
-    if (rs.length) {
-      h += '<p class="mut">Why the unit started, newest first.</p>';
-      rs.forEach(function (r) { h += '<p>' + esc(restartLine(r)) + '</p>'; });
-    }
-    if (!crash.on) return h + '<p class="mut">The crash report is off. Turn it on in Advanced diagnostics to keep the last 3 crashes.</p>' +
-      '<button class="b wide" data-act="view" data-n="settings/diag">Advanced diagnostics</button></section>';
-    var cs = crash.crashes || [];
-    if (cs.length) {
-      cs.forEach(function (c) {
-        h += '<p class="warnt">The unit crashed' + (c.when ? ' around ' + esc(new Date(c.when * 1000).toLocaleString()) : '') + '.</p>' +
-          '<pre class="crash" translate="no">' + esc(c.text) + '</pre>';
-      });
-      h += '<p class="mut">Copy them, then paste into a new issue on the project\'s GitHub page.</p>';
-    } else {
-      h += '<p class="mut">The crash report is on. No crash since it was turned on or cleared.</p>';
-    }
-    h += '<div class="row"><button class="b" data-act="crashcopy">Copy</button><button class="b" data-act="crashclear">Clear</button></div>';
-    return h + '</section>';
+  // Diagnostics: any crashes, the log, the two extra records (off unless chasing a problem), and
+  // why the unit last started.
+  function diagRow(name, state, note, act, btn) {
+    return '<div class="acr" role="group" aria-label="' + name + '"><div><b>' + name + '</b>' + (state ? '<span>' + state + '</span>' : '') + '<span>' + note + '</span></div>' +
+      '<button class="b sm" data-act="' + act + '"' + (act === 'view' ? ' data-n="logs"' : '') + '>' + btn + '</button></div>';
   }
-  // Advanced diagnostics (admin only): extra records for chasing a problem, off unless needed.
   function diagCard() {
-    var vl = find(/^vpn detailed log$/i, 'switch');
-    var h = '<p class="mut">Extra records for chasing a problem. Leave them off otherwise.</p>';
-    if (crash) {
-      h += '<section class="glass card"><h3>Crash report</h3>' +
-        '<p>' + (crash.on ? 'The crash report is on.' : 'The crash report is off.') + '</p>' +
-        '<p class="mut">Keeps the last 3 crashes. They show under This unit, Diagnostics.</p>' +
-        '<button class="b wide" data-act="' + (crash.on ? 'crashoff' : 'crashon') + '">' + (crash.on ? 'Turn off' : 'Turn on') + '</button></section>';
+    var vl = find(/^vpn detailed log$/i, 'switch'), cs = crash && crash.on ? crash.crashes || [] : [], rs = crash ? crash.restarts || [] : [];
+    var h = '<section class="glass card" id="s-diag"><h3>' + ic('text', 20) + 'Diagnostics</h3>';
+    cs.forEach(function (c) {
+      h += '<p class="warnt">The unit crashed' + (c.when ? ' around ' + esc(new Date(c.when * 1000).toLocaleString()) : '') + '.</p>' +
+        '<pre class="crash" translate="no">' + esc(c.text) + '</pre>';
+    });
+    if (cs.length) h += '<p class="mut">Copy them, then paste into a new issue on the project\'s GitHub page.</p>';
+    h += diagRow('Logs', '', 'What the unit is doing right now.', 'view', 'View logs');
+    if (crash) h += diagRow('Crash report', crash.on ? 'On' : 'Off', crash.on && !cs.length ? 'No crash since it was turned on or cleared.' : 'Keeps the last 3 crashes.',
+      crash.on ? 'crashoff' : 'crashon', crash.on ? 'Turn off' : 'Turn on');
+    if (vl) h += diagRow('VPN detailed log', isOn(vl) ? 'On' : 'Off', 'Adds each step of remote access to the logs.', 'vpnlog', isOn(vl) ? 'Turn off' : 'Turn on');
+    if (crash || vl) h += '<p class="mut">' + (crash && vl ? 'Leave both off unless you are chasing a problem.' : 'Leave it off unless you are chasing a problem.') + '</p>';
+    if (rs.length) {
+      h += '<div class="acr"><b>Why the unit started, newest first</b></div>';
+      rs.forEach(function (r) { h += '<p class="mut">' + esc(restartLine(r, crash.on ? 'above' : '')) + '</p>'; });
     }
-    if (vl) {
-      h += '<section class="glass card"><h3>VPN detailed log</h3>' +
-        '<p>' + (isOn(vl) ? 'The VPN detailed log is on.' : 'The VPN detailed log is off.') + '</p>' +
-        '<p class="mut">Writes each step of remote access (Tailcat, relays and the tunnel) to the unit\'s log. Read it under This unit, View logs.</p>' +
-        '<button class="b wide" data-act="vpnlog">' + (isOn(vl) ? 'Turn off' : 'Turn on') + '</button></section>';
-    }
-    if (!crash && !vl) h += '<p class="mut">Nothing to show on this unit.</p>';
-    return h;
+    if (crash && crash.on) h += '<div class="row"><button class="b" data-act="crashcopy">Copy</button><button class="b" data-act="crashclear">Clear</button></div>';
+    return h + '</section>';
   }
   // Copies text. Browsers only allow the clipboard API on https, so on the unit's plain http page
   // it copies through a hidden text box instead.
@@ -1714,10 +1680,11 @@
     return ok ? Promise.resolve() : Promise.reject();
   }
   // One restart in words: when, why, and how long the unit had run before it.
-  function restartLine(r) {
+  // at: where its crash is shown, above or below.
+  function restartLine(r, at) {
     var t = r.when ? new Date(r.when * 1000).toLocaleString() : 'Time not known';
     return t + ': ' + r.why + (r.ran >= 0 ? ', after running ' + ranText(r.ran) : '') +
-      (r.free >= 0 ? '. Memory then: ' + r.free + ' KB free, largest block ' + r.big + ' KB' : '') + (r.crash ? ' (crash below)' : '');
+      (r.free >= 0 ? '. Memory then: ' + r.free + ' KB free, largest block ' + r.big + ' KB' : '') + (r.crash && at ? ' (crash ' + at + ')' : '');
   }
   function ranText(s) {
     if (s < 60) return s + 's';
@@ -1726,7 +1693,7 @@
     return Math.floor(s / 86400) + 'd ' + Math.floor(s / 3600) % 24 + 'h';
   }
   function crashText() {
-    var t = 'Restarts (' + (crash.board || '') + '):\n' + (crash.restarts || []).map(restartLine).join('\n');
+    var t = 'Restarts (' + (crash.board || '') + '):\n' + (crash.restarts || []).map(function (r) { return restartLine(r, 'below'); }).join('\n');
     (crash.crashes || []).forEach(function (c) {
       t += '\n\nCrash' + (c.when ? ' around ' + new Date(c.when * 1000).toISOString() : '') + ':\n' + c.text;
     });
@@ -1751,7 +1718,7 @@
     var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select'), t = admin ? find(/^page title$/i, 'text') : null;
     if (!th && !md && !t) return '';
     var cur = th && th.state ? String(th.state).toLowerCase() : 'autumn';
-    var h = '<section class="glass card"><h3>' + ic('palette', 20) + 'Look</h3>';
+    var h = '<section class="glass card"><h3>' + ic('palette', 20) + 'Appearance</h3>';
     if (t) h += '<label>Title<div class="row"><input id="ttl" maxlength="32" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '">' +
       '<button class="b" data-act="ttlsave">Save</button></div></label>';
     if (th) {
@@ -1908,19 +1875,26 @@
     return h + '<p class="mut">Saving restarts the unit. It is back in about a minute.</p>' +
       '<button class="b wide" data-act="wifisave">Save and restart</button></section>';
   }
+  // Drops the remote access link and makes it again, for Tailscale and Openarc Remote both.
+  function reconnectCard() {
+    if (!find(/vpn reconnect/i, 'button')) return '';
+    var en = find(/^vpn enabled$/i, 'switch'), off = en && !isOn(en), none = /no auth key/i.test(txt(/vpn setup hint/i));
+    return '<section class="glass card"><h3>' + ic('refresh', 20) + 'Reconnect</h3><p class="mut">' +
+      (off ? 'Remote access is off. Turn it on under Tailscale below.' : none ? 'Nothing to reconnect yet. Add a key under Tailscale below.' : 'Try this if a phone can\'t reach the unit from away. If it can\'t connect again, the unit restarts.') + '</p>' +
+      '<button class="b wide" data-act="vpnreconnect"' + (off || none ? ' disabled' : '') + '>Reconnect remote access</button></section>';
+  }
   function vpnCard() {
     var key = find(/vpn auth key override/i, 'text');
     if (!key) return '';
     var on = isOn(find(/^vpn connected$/i, 'binary_sensor')), en = find(/^vpn enabled$/i, 'switch');
     var ip = txt(/^vpn ip$/i), hint = txt(/vpn setup hint/i), src = txt(/vpn auth key source/i);
-    return '<section class="glass card"><h3>' + ic('shield', 20) + 'Remote access (Tailscale)</h3>' +
+    return '<section class="glass card"><h3>' + ic('shield', 20) + 'Tailscale</h3>' +
       '<p class="mut">Reach this page from anywhere on your Tailscale network. ' +
       'Make an auth key in the Tailscale admin console (Settings, Keys) and paste it here.</p>' +
       '<p class="mut">Status: ' + (on ? 'Connected' + (ip ? ', address ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
       (src ? '<p class="mut">Auth key: ' + esc(src) + '</p>' : '') +
       '<input id="vpnkey" type="password" autocomplete="off" placeholder="tskey-auth-..." value="' + esc(edit.vpnkey || '') + '">' +
       '<div class="row"><button class="b" data-act="vpnsave">Save key</button>' +
-      (!on && find(/vpn reconnect/i, 'button') ? '<button class="b" data-act="vpnreconnect">Reconnect</button>' : '') +
       (en ? '<button class="b" data-act="vpntoggle">' + (isOn(en) ? 'Turn off' : 'Turn on') + '</button>' : '') + '</div></section>';
   }
   // Openarc Remote: pair a phone with a one-time code (link and QR code), approve it by its check
@@ -2074,7 +2048,7 @@
         '>Shown</option><option value="off"' + (on ? '' : ' selected') + '>Hidden</option></select></label>';
     }
     var night = find(/^screen night mode$/i, 'select'), hours = find(/^screen night is$/i, 'select');
-    var h = '<section class="glass card"><h3>' + ic('tv', 20) + 'Screen</h3>' +
+    var h = '<section class="glass card" id="s-screen"><h3>' + ic('tv', 20) + 'Screen</h3>' +
       '<p class="mut">The screen on the unit. Tap for the next page, hold two seconds for the battery page.</p>' +
       numSel(/^screen brightness$/i, 'Brightness', 10, 100, 10, '%') +
       sel(/^screen off after$/i, 'Screen off after') +
@@ -2122,7 +2096,7 @@
     if (view === 'logs') schedule();
   }
   function logsView() {
-    var h = '<header>' + back('settings/unit') + '<div class="hd"><h1>Logs</h1></div><button class="b sm" data-act="logpause">' + (logPaused ? 'Resume' : 'Pause') + '</button>' +
+    var h = '<header>' + back('settings/diag') + '<div class="hd"><h1>Logs</h1></div><button class="b sm" data-act="logpause">' + (logPaused ? 'Resume' : 'Pause') + '</button>' +
       '<button class="b sm" data-act="logcopy">Copy</button></header><main class="glass logs">';
     if (!logs.length) h += '<p class="mut">Waiting for log lines. They show from when this page opened.</p>';
     logs.forEach(function (l) {
@@ -2149,6 +2123,9 @@
     root.innerHTML = html; root._last = html;
     trTree(root);
     window.scrollTo(0, y);
+    // Parts above it may still be loading, so it is held in place for a moment.
+    var part = goTo && view === 'settings' ? document.getElementById(goTo) : null;
+    if (part) part.scrollIntoView();
     m = root.querySelector('main.logs');
     if (m) m.scrollTop = !logPaused ? m.scrollHeight : top;
   }
@@ -2190,6 +2167,8 @@
   document.addEventListener('pointerup', dragEnd);
   document.addEventListener('pointercancel', dragEnd);
 
+  // Scrolling, tapping or typing ends a jump to part of a page.
+  ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, function () { goTo = ''; }, { passive: true }); });
   document.addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT' || b.disabled) return;
@@ -2215,7 +2194,11 @@
       if (rb && confirm('Restart the unit? The page is back in about 30 seconds.'))
         post('button', rb.name, 'press').then(function () { say('Restarting. Back in about 30 seconds.'); });
     }
-    else if (a === 'vpnreconnect') { var r2 = find(/vpn reconnect/i, 'button'); if (r2) post('button', r2.name, 'press').then(function () { say('Connecting to Tailscale...'); }); }
+    else if (a === 'vpnreconnect') {
+      var r2 = find(/vpn reconnect/i, 'button');
+      if (r2 && confirm('Reconnect remote access? Phones away from the van drop off until it is back.'))
+        post('button', r2.name, 'press').then(function () { say('Reconnecting remote access...'); }).catch(function () {});
+    }
     else if (a === 'settz') setTz().then(function () { say('Timezone set to this device\'s.'); }).catch(function () {});
     else if (a === 'scrshow') { var sb = find(/^screen show address$/i, 'button'); if (sb) post('button', sb.name, 'press').then(function () { say('The screen shows the address.'); }); }
     else if (a === 'vpntoggle') { var e2 = find(/^vpn enabled$/i, 'switch'); if (e2) post('switch', e2.name, 'toggle'); }
@@ -2536,6 +2519,7 @@
     'main.pg{max-width:680px;margin-left:auto;margin-right:auto}header:has(+main.pg){max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}' +
     '.snav{padding:2px 14px}.srow{display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:14px 2px;border:0;border-bottom:1px solid var(--edge);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
     '.srow:last-child{border:0}.srow>svg:first-child{color:var(--acc);flex:0 0 auto}.srow>svg:last-child{color:var(--mut);flex:0 0 auto}.srow div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}' +
+    '[id^=s-]{scroll-margin-top:16px}main.pg>.list:first-child{margin-top:0}.acr>.b.sm{white-space:nowrap}' +
     '.srow b{font-size:16px;font-weight:600}.srow span{color:var(--mut);font-size:14px}.srow span.w{color:var(--warn)}' +
     '.list{border-radius:24px;padding:6px 12px;margin:12px 0}.ci{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--edge)}.ci:last-child{border:0}' +
     '.mv{display:flex;flex-direction:column;flex:none;border:1px solid var(--edge);border-radius:12px;background:var(--glass);overflow:hidden}' +

@@ -1,6 +1,6 @@
 # Tailscale on the unit itself (AtomS3R build). The unit joins your tailnet as its own device,
 # so the page and Home Assistant can reach it from anywhere. Nothing happens until an auth key
-# is pasted on the page (Settings, Remote access). The key is kept on the unit, not in the
+# is pasted on the page (Settings, Connection). The key is kept on the unit, not in the
 # firmware. Use a tagged, pre-approved key: anyone holding the unit could read it from flash.
 #
 # Needs PSRAM: the AtomS3 Lite cannot fit it next to Bluetooth.
@@ -66,7 +66,7 @@ switch:
       restore_mode: RESTORE_DEFAULT_ON
       entity_category: config   # admin only on the page
     # The VPN's detailed log (Tailcat, relay and tunnel steps) in the unit's log. Off unless
-    # chasing a problem: Settings, Advanced diagnostics on the page.
+    # chasing a problem: Settings, This unit, Diagnostics on the page.
     debug_log:
       name: "VPN Detailed Log"
       restore_mode: RESTORE_DEFAULT_OFF

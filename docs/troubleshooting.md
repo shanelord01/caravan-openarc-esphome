@@ -12,7 +12,7 @@
 
 The hotspot only opens when none of the saved networks can be reached. If one still can, the unit stays on it. This happens when the van is parked in range of a network it already knows, such as your home Wi-Fi. Holding the unit's button clears the page's passwords, not the Wi-Fi.
 
-If the unit is still on a network you can reach, open the page and add the new network in Settings, **Network and remote access**, **Wi-Fi networks**.
+If the unit is still on a network you can reach, open the page and add the new network in Settings, **Connection**, **Wi-Fi networks**.
 
 Otherwise, set it over USB:
 
@@ -27,10 +27,10 @@ The unit joins it straight away. After a restart it prefers networks saved on th
 
 The unit talks to the RedVision display over Bluetooth, and the display can only talk to one device at a time.
 
-- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, **RedVision display**), the unit steps aside while the app is in use and comes back after.
+- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, **Display**), the unit steps aside while the app is in use and comes back after.
 - **Tap Connect now** on the home page to connect straight away.
 - **Too far away.** Move the unit closer to the display, with less metal in between. In Home Assistant, **BLE Signal** shows the strength: around -70 dBm or better is good.
-- **Needs pairing again.** If the page asks for pairing, open Settings, **RedVision display**, and follow the pairing steps there, or use **Run setup again**.
+- **Needs pairing again.** If the page asks for pairing, open Settings, **Display**, and follow the pairing steps there, or use **Run setup again**.
 
 ## A switch does nothing
 
@@ -44,7 +44,7 @@ Names come from your RedVision setup, or from the template you chose. Rename any
 
 ## A switch or tank is missing
 
-The unit finds them by reading RedVision. It counts an output as a switch when RedVision gives it a name of its own, so an output still called something like "Dimmable Output 7" is left out. Give it a name in RedVision, then tap **Read names from RedVision** in Settings, **Switches**. The unit saves what it finds and restarts, and the switch appears a minute later.
+The unit finds them by reading RedVision. It counts an output as a switch when RedVision gives it a name of its own, so an output still called something like "Dimmable Output 7" is left out. Give it a name in RedVision, then tap **Read names from RedVision** in Settings, **Your van**, **Switches and template**. The unit saves what it finds and restarts, and the switch appears a minute later.
 
 ## All Lights does nothing
 
@@ -70,9 +70,9 @@ Settings, **This unit**, has a **Diagnostics** card. It lists the unit's last 12
 | Task watchdog, Interrupt watchdog | The software stalled or froze and the chip restarted it. A task watchdog names the tasks that stalled |
 | Brownout | The supply voltage dropped too low |
 
-To keep the details of a crash, turn on the **Crash report** in Settings, **Advanced diagnostics** (admin only). The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. They show on the Diagnostics card. Tap **Copy** to copy the diagnostics together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
+To keep the details of a crash, turn on the **Crash report** in Settings, **This unit**, on the **Diagnostics** card. The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. They show at the top of the card. Tap **Copy** to copy the diagnostics together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
 
-On a board with Tailscale, **Advanced diagnostics** also has the **VPN detailed log**. It writes each step of remote access (Tailcat, relays and the tunnel) to the unit's log, for when the phone app or Tailscale can't reach the unit. Read it in **View logs**, and turn it off when you're done. It is off until you turn it on.
+On a board with Tailscale, the card also has the **VPN detailed log**. It writes each step of remote access (Tailcat, relays and the tunnel) to the unit's log, for when the phone app or Tailscale can't reach the unit. Read it in **View logs**, and turn it off when you're done. It is off until you turn it on.
 
 Under Diagnostic on the unit's device page, Home Assistant shows **Free Memory**, **Lowest Free Memory** and **Web Connections** (open connections to the page; one browser often holds two or three).
 
@@ -80,7 +80,7 @@ To read the addresses yourself, download the `.elf` file for your board and vers
 
 ## Remote access says "Paused"
 
-If the unit crashes 3 times in a row within a few minutes of Tailscale starting, it holds Tailscale back, so a crash that comes with it can't keep restarting the unit. Settings, **Remote access (Tailscale)**, then shows "Paused". It starts Tailscale again by itself once the unit has run 10 minutes without a crash. Tap **Reconnect** to start it sooner. Check **Diagnostics** for what crashed, and report it if it happens again.
+If the unit crashes 3 times in a row within a few minutes of Tailscale starting, it holds Tailscale back, so a crash that comes with it can't keep restarting the unit. Settings, **Connection**, then shows "Paused". It starts Tailscale again by itself once the unit has run 10 minutes without a crash. Tap **Reconnect remote access** at the top of that page to start it sooner. Check Settings, **This unit**, **Diagnostics** for what crashed, and report it if it happens again.
 
 ## The aircon misses commands
 

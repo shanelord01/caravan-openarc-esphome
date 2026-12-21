@@ -8,7 +8,7 @@ tanks itself. A template only changes how they look on the page.
 The page reads this folder on GitHub live, so a template added here shows on every unit within a
 few minutes, without a new release. Each release also builds the templates into the page, so the
 list still works in a van with no internet. Owners pick one at the top of the Switches page (Settings,
-Switches and template), which lists the templates that match their van first, with every brand
+Your van, Switches and template), which lists the templates that match their van first, with every brand
 and a search box a tap away. The setup shows the matching ones, with the rest a tap away.
 
 After a template is applied, the page asks "Working as intended?" with **Yes, keep it** and **Put
