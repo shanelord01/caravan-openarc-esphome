@@ -26,8 +26,8 @@ PH = re.compile(r'\{(\w+)\}')
 SAMPLE = re.compile(r'^(Module \d|Rogue \d|Water Tank \d|Grey Water$|Bed Light|Kitchen Light|Lounge Light|'
                     r'Toilet Light|External Lights|Ceiling Lights Master|Fresh Water Pump|Fridge$|Inverter$|'
                     r'Starlink$|GPS$|Apple TV$|Demo caravan|Zone RV|Lounge tablet|\w+ chart$|http|tskey|D4:|'
-                    r'\d\d/\d\d/\d{4})')
-NUMBER = re.compile(r'^[+\-]?[\d.,/:% ]+\s*(A|V|W|Wh|kWh|times|days ago|hours ago|on)?$')
+                    r'\d\d/\d\d/\d{4}|\d{1,2}:\d\d)')
+NUMBER = re.compile(r'^[+\-]?[\d.,/:% ]+\s*(A|Ah|V|W|Wh|kWh|times|days ago|hours ago|on)?$')
 
 # Text with a number or name in it, as a pattern: (what the demo shows, the key to use).
 PATTERNS = [
@@ -50,11 +50,15 @@ PATTERNS = [
     (r'^\d+ hours ago$', '{n} hours ago'),
     (r'^\d+ days ago$', '{n} days ago'),
     (r'^\d+ times$', '{n} times'),
+    (r'^\d+ switches learned$', '{n} switches learned'),
+    (r'^AC limit .* A$', 'AC limit {n} A'),
+    (r'^Off after .*$', 'Off after {time}'),
 ]
 # Messages built from parts in caravan_ui.js, which the demo does not show.
 EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
          'Put back how it was. The unit restarts to apply the dimming.', 'Saved {file}',
-         '{name} low', 'Screen', 'Streaming', 'Language', 'English',
+         '{name} low', '{name} template', '{n} switch learned', '{n} hidden', 'All shown', 'Always on', 'Off after {time}', '{n} phone paired',
+         '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.',
          'Highest {n}%', 'Lowest {n}%']
 

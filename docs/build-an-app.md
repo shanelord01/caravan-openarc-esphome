@@ -19,7 +19,7 @@ Remote access needs a unit with remote access turned on (the AtomS3R, or a Freen
 
 Pairing happens on the van Wi-Fi, and the van's admin approves each phone.
 
-1. The admin opens Settings, **Connection**, and taps **Pair a phone** on the Openarc Remote card. The page shows a QR code that lasts 5 minutes.
+1. The admin opens Settings, **Connection**, **Openarc Remote**, and taps **Pair a phone**. The page shows a QR code that lasts 5 minutes.
 2. The app scans it and reads the link.
 3. The app checks the unit with `GET /app/v1/info`, then asks to pair with `POST /app/v1/pair`.
 4. Both the app and the page show the same check code, like `3F9-A21`. The admin checks they match and taps **Approve**.
@@ -91,7 +91,7 @@ Once approved, your app's key is allowed in and the unit answers it through Tail
 
 ### Losing access
 
-The admin can remove one phone in Settings, **Connection**, or reset remote access, which gives the unit a new address and drops every phone. Either way the unit stops answering that key. Your app should then offer to pair again.
+The admin can remove one phone in Settings, **Connection**, **Openarc Remote**, or reset remote access, which gives the unit a new address and drops every phone. Either way the unit stops answering that key. Your app should then offer to pair again.
 
 ## Reading and switching
 

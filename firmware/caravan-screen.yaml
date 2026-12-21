@@ -15,7 +15,7 @@
 #
 # Two screen chips are fitted: ST7735 on units made from 14 May 2026, GC9107 before. Both
 # drivers are built in. At boot the unit reads the screen's ID (screen_detect.h) and starts only
-# the matching driver. Settings, Display, Screen chip can force one if the ID read ever fails.
+# the matching driver. Settings, Display, Rotation and chip can force one if the ID read ever fails.
 
 esphome:
   includes:

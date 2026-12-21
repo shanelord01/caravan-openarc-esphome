@@ -30,7 +30,7 @@ If your caravan router already runs Tailscale (for example a Teltonika RUTX50), 
 
 Unplug the unit and take it to the van.
 
-> If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, **Connection**.
+> If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, **Connection**, **Wi-Fi networks**.
 
 ## Set up Wi-Fi with the hotspot
 

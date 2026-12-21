@@ -123,21 +123,36 @@
   // The view named by the address, and for #settings/<page> the Settings page to open.
   function viewFromHash() {
     var m = /^#settings\/(\w+)$/.exec(location.hash), p = m ? m[1] : '';
-    clearTimeout(goT); goT = 0;
-    goTo = own(OLDPAGES, p) ? OLDPAGES[p][1] : '';
-    if (own(OLDPAGES, p)) p = OLDPAGES[p][0];
-    if (goTo) goT = setTimeout(function () { goTo = ''; }, 4000);
-    spage = SPAGES.some(function (x) { return x[0] === p; }) ? p : '';
+    if (own(OLDPAGES, p)) p = OLDPAGES[p];
+    spage = own(SUBS, p) || SPAGES.some(function (x) { return x[0] === p; }) ? p : '';
     if (spage || location.hash === '#signin') return 'settings';
     return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help', '#history': 'history', '#loads': 'loads', '#templates': 'customise' })[location.hash] || 'home';
   }
   // Settings pages: address, icon, title.
   var SPAGES = [['van', 'list', 'Your van'], ['display', 'tv', 'Display'], ['net', 'wifi', 'Connection'], ['access', 'lock', 'Access'], ['unit', 'gear', 'This unit']];
-  // Addresses that open part of a page, so links to the pages these once were keep working:
-  // the page, and the id of the part to scroll to.
-  var OLDPAGES = { look: ['display', ''], screen: ['display', 's-screen'], adv: ['van', 's-rv'], storage: ['van', 's-storage'], diag: ['unit', 's-diag'] };
+  // The settings behind a row on one of those pages: the page it is on, icon, title, the line under
+  // it there (rowNote) and its card. Each has an address of its own, such as #settings/battery.
+  var SUBS = {
+    loads: ['van', 'bolt', 'Loads', loadsCard],
+    aircon: ['van', 'aircon', 'Air conditioner', acCard],
+    battery: ['van', 'battery', 'Battery', advCard],
+    charger: ['van', 'bolt', 'Charger', advCard],
+    night: ['van', 'moon', 'Night mode', advCard],
+    storage: ['van', 'shield', 'Storage profile', advCard],
+    look: ['display', 'palette', 'Appearance', lookCard],
+    bright: ['display', 'sun', 'Brightness', brightCard],
+    pages: ['display', 'list', 'Pages', pagesCard],
+    chip: ['display', 'tv', 'Rotation and chip', chipCard],
+    bluetooth: ['display', 'bt', 'Bluetooth', btCard],
+    pairing: ['display', 'lock', 'Pairing', pairCard],
+    wifi: ['net', 'wifi', 'Wi-Fi networks', wifiCard],
+    phones: ['net', 'shield', 'Openarc Remote <span class="tag">Beta</span>', phonesCard],
+    tailscale: ['net', 'shield', 'Tailscale', vpnCard],
+    diag: ['unit', 'text', 'Diagnostics', diagCard]
+  };
+  // Addresses of pages that are now part of another one, so links to them keep working.
+  var OLDPAGES = { screen: 'display', adv: 'van' };
   var spage = '';
-  var goTo = '', goT = 0;   // the part to scroll to once it is drawn, and the timer that gives up on it
   var view = viewFromHash();
   var edit = {};          // input id -> text typed but not yet saved
   var adv = {};           // RedVision settings: entity id -> value changed but not applied yet
@@ -1056,7 +1071,7 @@
   }
   function authPost(path, body) {
     return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body || 'x=1', credentials: 'same-origin' })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save.'); return j; }); });
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var er = new Error(j.error || 'Could not save.'); er.status = r.status; throw er; } return j; }); });
   }
   function pwFields(needCurrent) {
     function f(id, ph, ac) { return '<input id="' + id + '" type="password" autocomplete="' + ac + '" placeholder="' + ph + '" value="' + esc(edit[id] || '') + '">'; }
@@ -1366,18 +1381,18 @@
     var en = find(/^air conditioner control$/i, 'switch');
     if (!en || !find(/^air conditioner$/i, 'climate') || curTpl().name.indexOf('Zone RV') !== 0) return '';
     var on = isOn(en);
-    return '<section class="glass card"><h3>' + ic('aircon', 20) + 'Air conditioner</h3>' +
+    return '<section class="glass card">' +
       '<p class="lab">Air conditioner control</p><div class="seg"><button class="' + (on ? 'sel' : '') + '" data-act="acenable" data-n="on"' + (isAdmin() ? '' : ' disabled') + '>Show</button>' +
       '<button class="' + (on ? '' : 'sel') + '" data-act="acenable" data-n="off"' + (isAdmin() ? '' : ' disabled') + '>Hide</button></div>' +
       '<p class="mut">The unit talks to the aircon by infrared, which has a very short range. Mount it right under the aircon, top edge pointing at it.</p></section>';
   }
-  // The Loads card on Settings, Your van: what has been learned, show or hide it on the home page,
+  // Settings, Your van, Loads: what has been learned, show or hide it on the home page,
   // and learn it all again.
   function loadsCard() {
     var sl = find(/^show load split$/i, 'switch'), nl = Object.keys(learnedLoads()).length;
     if (!sl && !nl) return '';
     var on = !sl || isOn(sl);
-    var h = '<section class="glass card"><h3>' + ic('bolt', 20) + 'Loads</h3><p class="mut">' +
+    var h = '<section class="glass card"><p class="mut">' +
       (nl ? 'The unit has learned what ' + nl + (nl > 1 ? ' switches draw.' : ' switch draws.') : 'Nothing learned yet.') +
       '</p>';
     if (sl) h += '<p class="lab">On the home page</p><div class="seg"><button class="' + (on ? 'sel' : '') + '" data-act="loadsshow" data-n="on">Show</button>' +
@@ -1403,7 +1418,7 @@
       '<p><b>In the van only:</b> <code translate="no">http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
       '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere while the Tailscale app is on.</p>' +
       (vpn ? '<p><b>With Tailscale on this unit:</b> <code translate="no">http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
-        : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Connection once it is connected.</p>') +
+        : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Connection, Tailscale once it is connected.</p>') +
       '<p class="mut">Start the address with <b>http://</b>, not https.</p></section>';
     h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
@@ -1411,7 +1426,7 @@
       '<b>Check periodically</b> (recommended) steps aside for the app. <b>Stay connected</b> makes switches instant but blocks the app. <b>Off</b> leaves the display to the app.</p>' +
       '<p class="mut">Switches only work while connected. Tap <b>Connect now</b> on the home page to connect straight away.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
-      '<p class="mut">Names come from RedVision. Change them in Settings, Your van. ' +
+      '<p class="mut">Names come from RedVision. Change them in Settings, Your van, Switches and template. ' +
       'Circuits RedVision runs itself aren\'t listed. <b>Option</b> marks circuits only some vans have.</p></section>';
     h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Access and passwords</h3>' +
       '<p class="mut">Settings need the admin password.</p>' +
@@ -1448,38 +1463,127 @@
   }
   function settings() {
     if (!isAdmin()) return settingsLimited();
+    if (own(SUBS, spage)) {
+      var sb = SUBS[spage];
+      return '<header>' + back('settings/' + sb[0]) + '<div class="hd"><h1>' + sb[2].replace(/ <span.*/, '') + '</h1></div></header><main class="pg">' +
+        (sb[3](spage) || '<p class="mut">Not on this unit, or still loading.</p>') + '</main>';
+    }
     var pg = SPAGES.filter(function (p) { return p[0] === spage; })[0];
     if (!pg) return settingsList();
     var h = '<header>' + back('settings') + '<div class="hd"><h1>' + pg[2] + '</h1></div></header><main class="pg">';
     if (spage === 'van') {
-      var ctpl = curTpl().name, cnew = newerTpl();
       if (!tpls) loadTemplates();
-      h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and template</h3>' + undoNote() + '<p class="mut">' +
-        (!ctpl ? 'No van template chosen yet.' : ctpl === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(ctpl) + '</b> template.') +
-        ' Change the template, names, icons and which switches show.</p>' +
-        (cnew ? '<p class="okt">A newer version of the ' + esc(cnew.name) + ' template is available.</p>' : '') +
-        '<button class="b wide" data-act="view" data-n="customise">Switches and template</button></section>';
-      h += loadsCard() + acCard();
-      h += '<section class="glass card"><h3>' + ic('shield', 20) + 'Faults</h3><p class="mut">' + esc(txt(/active faults/i) || 'None') + '</p></section>';
-      var rv = advCards();
-      if (rv) h += '<h2 id="s-rv">RedVision settings</h2>' + rv;
+      var ctpl = curTpl().name, f = txt(/active faults/i) || 'None', bad = !/^none$/i.test(f);
+      h += undoNote() + rows('', navRow('view', 'customise', 'list', 'Switches and template',
+        { t: newerTpl() ? 'Newer template available' : !ctpl ? 'No van template chosen yet' : ctpl === 'None' ? 'Names from RedVision' : ctpl + ' template' }) +
+        subRows(['loads', 'aircon']) +
+        '<div class="srow">' + ic('shield', 22) + '<div><b>Faults</b><span' + (bad ? ' class="w"' : '') + '>' + esc(f) + '</span></div></div>') +
+        rows('RedVision settings', subRows(['battery', 'charger', 'night', 'storage']));
     } else if (spage === 'display') {
-      h += lookCard(true) + screenCard() + '<h2>RedVision display</h2>' + displayCards();
+      h += rows('', subRows(['look'])) + rows('Screen on the unit', subRows(['bright', 'pages', 'chip'])) +
+        rows('RedVision display', subRows(['bluetooth', 'pairing']));
     } else if (spage === 'net') {
-      h += (reconnectCard() + wifiCard() + phonesCard() + vpnCard()) || '<p class="mut">This unit has no network settings to change.</p>';
+      h += (reconnectCard() + rows('', subRows(['wifi', 'phones', 'tailscale']))) || '<p class="mut">This unit has no network settings to change.</p>';
     } else if (spage === 'access') {
       h += accessCard() + haCard();
     } else if (spage === 'unit') {
-      h += restartCard() + updateCard();
-      h += '<div class="glass list snav">' + navRow('wizagain', '', 'check', 'Run setup again', 'Pairing, switches and passwords') +
-        navRow('view', 'help', 'star', 'Help and tips', 'Home screen, addresses and more') + '</div>';
-      h += diagCard();
+      h += restartCard() + updateCard() + rows('', subRows(['diag']) +
+        navRow('view', 'help', 'star', 'Help and tips', { t: 'Home screen, addresses and more' }) +
+        navRow('wizagain', '', 'check', 'Run setup again', { t: 'Pairing, switches and passwords' }));
     }
     return h + '</main>';
   }
-  function navRow(act, n, icon, name, note, warn) {
+  // A list of rows, with a heading over it. Nothing when this unit has none of them.
+  function rows(title, h) { return h ? (title ? '<h2>' + title + '</h2>' : '') + '<div class="glass list snav">' + h + '</div>' : ''; }
+  function subRows(ks) {
+    return ks.map(function (k) { var t = rowNote(k); return t ? navRow('view', 'settings/' + k, SUBS[k][1], SUBS[k][2], t) : ''; }).join('');
+  }
+  // The line under a row, from its parts. Each part is its own piece of text, so each is translated.
+  function parts(a, own) {
+    a = a.filter(Boolean);
+    if (!a.length) return { t: 'Not read yet' };
+    return { h: a.map(function (x) { return '<i' + (own ? ' translate="no"' : '') + '>' + esc(x) + '</i>'; }).join(own ? ', ' : ' \u00b7 ') };
+  }
+  // What a row's settings are set to now: {t} text or {h} HTML, with w set when it needs attention.
+  // Null when this unit doesn't have them.
+  function rowNote(k) {
+    var card = ADV.filter(function (c) { return c[0] === k; })[0], e;
+    if (card) {
+      var has = card[2].filter(function (x) { return advNow(x) !== null; });
+      if (!has.length) return null;
+      if (advChanged(card).length) return { t: 'Changes not applied yet', w: 1 };
+      var v = function (d, n) { return advNow([d, n]) || ''; }, a;
+      if (k === 'battery') a = [v('select', 'Battery Type'), v('number', 'Battery Capacity') && v('number', 'Battery Capacity') + ' Ah'];
+      else if (k === 'charger') a = [v('select', 'System Mode'), v('number', 'AC Current Limit') && 'AC limit ' + v('number', 'AC Current Limit') + ' A'];
+      else if (k === 'night') a = [v('select', 'Night Mode'), v('select', 'Night Mode') === 'On' && v('time', 'Night Mode Start') && v('time', 'Night Mode End') && clock(v('time', 'Night Mode Start')) + ' - ' + clock(v('time', 'Night Mode End'))];
+      else a = [v('switch', 'Storage Profile')];
+      return a.some(Boolean) ? parts(a) : { t: k === 'night' ? 'Not set yet' : 'Not read yet' };
+    }
+    if (k === 'loads') {
+      var nl = Object.keys(learnedLoads()).length;
+      if (!nl && !find(/^show load split$/i, 'switch')) return null;
+      var ls = find(/^show load split$/i, 'switch');
+      return parts([ls && !isOn(ls) && 'Hidden', nl ? nl + (nl > 1 ? ' switches learned' : ' switch learned') : 'Nothing learned yet']);
+    }
+    if (k === 'aircon') return acCard() ? { t: isOn(find(/^air conditioner control$/i, 'switch')) ? 'Shown' : 'Hidden' } : null;
+    if (k === 'look') {
+      var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select');
+      return th || md || find(/^page title$/i, 'text') ? parts([th && th.state, md && md.state]) : null;
+    }
+    if (k === 'bright') {
+      e = find(/^screen brightness$/i, 'number');
+      if (!e) return null;
+      var off = find(/^screen off after$/i, 'select'), o = off && off.state;
+      return parts([isFinite(parseFloat(e.value)) && parseFloat(e.value) + '%', o && (o === 'Never' ? 'Always on' : 'Off after ' + o)]);
+    }
+    if (k === 'pages') {
+      var ps = ['charging', 'tanks', 'connections', 'address'].map(function (p) { return find(new RegExp('^screen ' + p + ' page$', 'i'), 'switch'); }).filter(Boolean);
+      var hid = ps.filter(function (p) { return !isOn(p); }).length;
+      return ps.length ? { t: hid ? hid + ' hidden' : 'All shown' } : null;
+    }
+    if (k === 'chip') {
+      var ro = find(/^screen rotation$/i, 'select'), ch = find(/^screen chip$/i, 'select');
+      return ro || ch ? parts([ro && ro.state, ch && ch.state]) : null;
+    }
+    if (k === 'bluetooth') { e = find(/connection$/i, 'select'); return parts([txt(/link status/i) || 'Status unknown', e && e.state]); }
+    if (k === 'pairing') {
+      if (isOn(find(/pairing required/i, 'binary_sensor'))) return { t: 'The display is asking for a pairing code', w: 1 };
+      e = find(/display mac/i, 'text');
+      return { t: !e ? 'Pair with the display' : e.state ? 'Display saved' : 'Not paired yet' };
+    }
+    if (k === 'wifi') {
+      if (!find(/^wi-fi 1 name$/i, 'text')) return null;
+      var nets = [1, 2, 3].map(function (i) { var w = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'); return w && w.state; }).filter(Boolean);
+      return nets.length ? parts(nets, true) : { t: 'No networks saved' };
+    }
+    if (k === 'phones') {
+      freshPair();
+      if (!pair) return null;
+      var n = (pair.phones || []).length;
+      if ((pair.pending || []).length) return { t: 'A phone wants to pair', w: 1 };
+      return { t: pair.code ? 'Waiting for a phone to pair' : n ? n + (n > 1 ? ' phones paired' : ' phone paired') : 'No phones paired' };
+    }
+    if (k === 'tailscale') {
+      if (!find(/vpn auth key override/i, 'text')) return null;
+      var hint = txt(/vpn setup hint/i);
+      e = find(/^vpn enabled$/i, 'switch');
+      return { t: e && !isOn(e) ? 'Off' : isOn(find(/^vpn connected$/i, 'binary_sensor')) ? 'Connected' : /^$|no auth key|tailcat only/i.test(hint) ? 'Not set up' : /paused/i.test(hint) ? 'Paused' : 'Not connected' };
+    }
+    if (k === 'diag') return diagNote() || { t: 'Logs, crash report and restarts' };
+    return null;
+  }
+  // A time such as 20:00 the way this device writes it.
+  function clock(t) { var p = t.split(':'); return new Date(2000, 0, 1, +p[0], +p[1]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  // Crashes or an extra record left on. Null when there is nothing to say.
+  function diagNote() {
+    var n = crash && crash.on ? (crash.crashes || []).length : 0;
+    if (n) return { t: n + (n > 1 ? ' crashes' : ' crash') + ' recorded', w: 1 };
+    return isOn(find(/^vpn detailed log$/i, 'switch')) ? { t: 'VPN detailed log is on' } : null;
+  }
+  // note: {t} text or {h} HTML, with w set for a warning.
+  function navRow(act, n, icon, name, note) {
     return '<button class="srow" data-act="' + act + '" data-n="' + n + '">' + ic(icon, 22) + '<div><b>' + name + '</b>' +
-      (note ? '<span' + (warn ? ' class="w"' : '') + '>' + esc(note) + '</span>' : '') + '</div>' + ic('next', 20) + '</button>';
+      '<span' + (note.w ? ' class="w"' : '') + '>' + (note.h || esc(note.t || '')) + '</span></div>' + ic('next', 20) + '</button>';
   }
   function restartCard() {
     if (!find(/^restart$/i, 'button')) return '';
@@ -1492,18 +1596,18 @@
       '<button class="b wide" data-act="haadd">Add to Home Assistant</button></section>';
   }
   // RedVision settings: battery, charger, night mode and storage. Changes wait on the page until Apply, which
-  // lists them and asks first. Rows: [domain, name, label, step].
+  // lists them and asks first. Each: key in SUBS, note, rows of [domain, name, label, step].
   var ADV = [
-    ['battery', 'battery', 'Battery', 'Changing the type or capacity makes the battery recalibrate.', [
+    ['battery', 'Changing the type or capacity makes the battery recalibrate.', [
       ['select', 'Battery Type', 'Type'], ['number', 'Battery Capacity', 'Capacity', 5],
       ['number', 'Battery Current Limit', 'Current limit', 1], ['number', 'Low SOC Alarm', 'Low SOC alarm', 1],
       ['number', 'Low Voltage Alarm', 'Low voltage alarm', 0.1]]],
-    ['charger', 'bolt', 'Charger', '', [
+    ['charger', '', [
       ['select', 'System Mode', 'System mode'], ['select', 'Vehicle Ignition Input', 'Vehicle ignition input'],
       ['number', 'Vehicle Current Limit', 'Vehicle current limit', 1], ['number', 'AC Current Limit', 'AC current limit', 0.5]]],
-    ['night', 'moon', 'Night mode', 'Turns the electrical system fan off between these times. Charging may slow.', [
+    ['night', 'Turns the electrical system fan off between these times. Charging may slow.', [
       ['select', 'Night Mode', 'Night mode'], ['time', 'Night Mode Start', 'Start'], ['time', 'Night Mode End', 'End']]],
-    ['storage', 'shield', 'Storage profile', 'Lowers the AC limit and turns off every output not ticked. Off puts both back.', [
+    ['storage', 'Lowers the AC limit and turns off every output not ticked. Off puts both back.', [
       ['switch', 'Storage Profile', 'Storage profile'], ['number', 'Storage AC Limit', 'Storage AC limit', 0.5], ['keep', 'Storage Keep On', 'Stay on in storage']]]];
   var ADV_RECAL = /^battery (type|capacity)$/i;
   var ADV_NOREAD = /^(vehicle current limit|ac current limit|night mode( start| end)?)$/i;
@@ -1533,12 +1637,12 @@
       (rows.length ? '<p class="lab">Always-on circuits, current state</p><ul>' + rows.join('') + '</ul>' : '') + '</details>';
   }
   function advVal(r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined ? adv[k] : advNow(r); }
-  function advCards() {
+  function advCard(k) {
     var h = '';
-    ADV.forEach(function (c) {
-      var rows = c[4].filter(function (r) { return advNow(r) !== null; });
+    ADV.filter(function (c) { return c[0] === k; }).forEach(function (c) {
+      var rows = c[2].filter(function (r) { return advNow(r) !== null; });
       if (!rows.length) return;
-      h += '<section class="glass card"' + (c[0] === 'storage' ? ' id="s-storage"' : '') + '><h3>' + ic(c[1], 20) + c[2] + '</h3>' + (c[3] ? '<p class="mut">' + c[3] + '</p>' : '');
+      h += '<section class="glass card">' + (c[1] ? '<p class="mut">' + c[1] + '</p>' : '');
       rows.forEach(function (r) {
         var k = r[0] + '/' + r[1], v = advVal(r), e = ents[(r[0] === 'keep' ? 'text' : r[0]) + '/' + r[1]] || {}, uom = e.uom ? ' (' + esc(e.uom) + ')' : '';
         if (r[0] === 'keep') {
@@ -1564,21 +1668,27 @@
     });
     return h;
   }
+  // The rows of a card changed on this page and not applied yet.
+  function advChanged(c) {
+    return c[2].filter(function (r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined && adv[k] !== advNow(r) && (adv[k] !== '' || r[0] === 'keep'); });
+  }
   function advApply(card) {
     var c = ADV.filter(function (x) { return x[0] === card; })[0];
     if (!c) return;
-    var ch = c[4].filter(function (r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined && adv[k] !== advNow(r) && (adv[k] !== '' || r[0] === 'keep'); });
+    var ch = advChanged(c);
+    var filled = [];   // values added here that nobody changed, dropped again if this stops short
     if (!ch.length) { say('Nothing has changed.'); return; }
     if (card === 'storage' && adv['switch/Storage Profile'] === 'On' && !advNow(['number', 'AC Current Limit'])) {
       say('Set the AC current limit under Charger first.'); return;
     }
     if (card === 'night') {   // sent together, so the page always knows all three
-      ch = c[4].filter(function (r) { return advNow(r) !== null; });
+      ch = c[2].filter(function (r) { return advNow(r) !== null; });
       if (ch.some(function (r) { return !advVal(r); })) { say('Set night mode and both times first.'); return; }
-      ch.forEach(function (r) { var k = r[0] + '/' + r[1]; if (adv[k] === undefined) adv[k] = advNow(r); });
+      ch.forEach(function (r) { var k = r[0] + '/' + r[1]; if (adv[k] === undefined) { adv[k] = advNow(r); filled.push(k); } });
     }
-    if (!linkOk()) { say('Connect to the display first.'); return; }
-    if (String(adv['keep/Storage Keep On'] || '').length > 255) { say('Too many outputs ticked to stay on.'); return; }
+    function drop() { filled.forEach(function (k) { delete adv[k]; }); }
+    if (!linkOk()) { drop(); say('Connect to the display first.'); return; }
+    if (card === 'storage' && String(adv['keep/Storage Keep On'] || '').length > 255) { say('Too many outputs ticked to stay on.'); return; }
     var names = {};
     keepOuts().forEach(function (x) { names[x.key] = x.name; });
     function keepList(s) { return s ? s.split(' ').map(function (k) { return names[k] || k; }).join(', ') : 'none'; }
@@ -1591,7 +1701,7 @@
       msg += '\n\nThe battery monitor will reset its charge reading and show Calibrating until the battery is next fully charged.';
     if (ch.some(function (r) { return r[1] === 'System Mode' && adv['select/System Mode'] === 'Storage'; }))
       msg += '\n\nStorage mode is for parking for weeks. It turns every output off, fridge included. Touring does not turn them back on.';
-    if (!confirm(msg)) return;
+    if (!confirm(msg)) { drop(); return; }
     // Switches last, so the storage profile goes on with its new keep-on list and limit.
     ch = ch.filter(function (r) { return r[0] !== 'switch'; }).concat(ch.filter(function (r) { return r[0] === 'switch'; }));
     var p = Promise.resolve();
@@ -1605,7 +1715,7 @@
         return post('number', r[1], 'set', '?value=' + encodeURIComponent(v));
       }).then(function () { delete adv[k]; });
     });
-    p.then(function () { say('Sent. Each value updates once the system accepts it.'); schedule(); }).catch(function () { schedule(); });
+    p.then(function () { say('Sent. Each value updates once the system accepts it.'); schedule(); }).catch(function () { drop(); schedule(); });
   }
   // The Settings front page: one row for each page, with what needs attention on it.
   function settingsList() {
@@ -1617,7 +1727,7 @@
     SPAGES.forEach(function (p) {
       var sub = spageNote(p[0]);
       if (sub === null) return;
-      h += navRow('view', 'settings/' + p[0], p[1], p[2], sub.t, sub.w);
+      h += navRow('view', 'settings/' + p[0], p[1], p[2], sub);
     });
     return h + '</div></main>';
   }
@@ -1646,17 +1756,14 @@
       if (auth && (!auth.set || auth.recovered)) return { t: 'Set an admin password', w: 1 };
       return { t: find(/^add to home assistant$/i, 'button') ? 'Passwords, kiosks and Home Assistant' : 'Passwords and kiosks' };
     }
-    var up = updInfo(), n = crash && crash.on ? (crash.crashes || []).length : 0;
+    var up = updInfo(), dn = diagNote();
     if (up.ready) return { t: 'Version ' + up.latest + ' is ready to install', w: 1 };
-    if (n) return { t: n + (n > 1 ? ' crashes' : ' crash') + ' recorded', w: 1 };
-    if (isOn(find(/^vpn detailed log$/i, 'switch'))) return { t: 'VPN detailed log is on' };
+    if (dn) return dn;
     return { t: 'Restart, updates, help and diagnostics' };
   }
-  function displayCards() {
+  function btCard() {
     var mode = find(/connection$/i, 'select');
-    var found = txt(/display found/i), mac = find(/display mac/i, 'text');
-    var needPair = isOn(find(/pairing required/i, 'binary_sensor'));
-    var h = '<section class="glass card"><h3>' + ic('bt', 20) + 'Bluetooth connection</h3><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
+    var h = '<section class="glass card"><p class="mut">Status: ' + esc(txt(/link status/i) || 'unknown') + '</p>';
     if (mode) {
       h += '<label>Connect to the display<select data-act="sel" data-n="' + esc(mode.name) + '">';
       (opts[mode.name] || [mode.state]).forEach(function (o) {
@@ -1665,8 +1772,12 @@
       h += '</select></label><p class="mut">The display talks to one device at a time. ' +
         '"Check periodically" steps aside for the phone app. "Stay connected" makes switches instant but blocks the app.</p>';
     }
-    h += '<button class="b" data-act="checknow">Connect now</button></section>';
-    return h + '<section class="glass card"><h3>' + ic('lock', 20) + 'Pair with the display</h3>' +
+    return h + '<button class="b wide" data-act="checknow">Connect now</button></section>';
+  }
+  function pairCard() {
+    var found = txt(/display found/i), mac = find(/display mac/i, 'text');
+    var needPair = isOn(find(/pairing required/i, 'binary_sensor'));
+    return '<section class="glass card">' +
       '<p class="mut">Only needed once. On the display, open Settings, Bluetooth.</p>' +
       '<p class="mut">Display seen nearby: ' + esc(found || 'none yet') + '</p>' +
       (mac ? '<p class="mut">Paired display: ' + esc(mac.state || 'none') + '</p>' : '') +
@@ -1684,7 +1795,7 @@
   }
   function diagCard() {
     var vl = find(/^vpn detailed log$/i, 'switch'), cs = crash && crash.on ? crash.crashes || [] : [], rs = crash ? crash.restarts || [] : [];
-    var h = '<section class="glass card" id="s-diag"><h3>' + ic('text', 20) + 'Diagnostics</h3>';
+    var h = '<section class="glass card">';
     cs.forEach(function (c) {
       h += '<p class="warnt">The unit crashed' + (c.when ? ' around ' + esc(new Date(c.when * 1000).toLocaleString()) : '') + '.</p>' +
         '<pre class="crash" translate="no">' + esc(c.text) + '</pre>';
@@ -1756,7 +1867,7 @@
     var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select'), t = admin ? find(/^page title$/i, 'text') : null;
     if (!th && !md && !t) return '';
     var cur = th && th.state ? String(th.state).toLowerCase() : 'autumn';
-    var h = '<section class="glass card"><h3>' + ic('palette', 20) + 'Appearance</h3>';
+    var h = '<section class="glass card">' + (admin ? '' : '<h3>' + ic('palette', 20) + 'Appearance</h3>');
     if (t) h += '<label>Title<div class="row"><input id="ttl" maxlength="32" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '">' +
       '<button class="b" data-act="ttlsave">Save</button></div></label>';
     if (th) {
@@ -1899,7 +2010,7 @@
 
   function wifiCard() {
     if (!find(/^wi-fi 1 name$/i, 'text')) return '';
-    var h = '<section class="glass card"><h3>' + ic('wifi', 20) + 'Wi-Fi networks</h3><p class="mut">The unit joins the first network it finds, from the top. ' +
+    var h = '<section class="glass card"><p class="mut">The unit joins the first network it finds, from the top. ' +
       'The setup network is always last. If none is in range, it starts an "Openarc Setup" hotspot.</p>';
     for (var i = 1; i <= 3; i++) {
       var ne = find(new RegExp('^wi-fi ' + i + ' name$', 'i'), 'text'), saved = ne && ne.state;
@@ -1926,7 +2037,7 @@
     if (!key) return '';
     var on = isOn(find(/^vpn connected$/i, 'binary_sensor')), en = find(/^vpn enabled$/i, 'switch');
     var ip = txt(/^vpn ip$/i), hint = txt(/vpn setup hint/i), src = txt(/vpn auth key source/i);
-    return '<section class="glass card"><h3>' + ic('shield', 20) + 'Tailscale</h3>' +
+    return '<section class="glass card">' +
       '<p class="mut">Reach this page from anywhere on your Tailscale network. ' +
       'Make an auth key in the Tailscale admin console (Settings, Keys) and paste it here.</p>' +
       '<p class="mut">Status: ' + (on ? 'Connected' + (ip ? ', address ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
@@ -1947,7 +2058,12 @@
       if (!j.code) pairLink = null;
       else pairEnds = Date.now() + j.expires_in * 1000;
       schedule();
-    }, function () { pair = false; pairBusy = false; schedule(); });
+    }, function (e) {
+      // A failed request leaves what is on show, a code or a waiting phone included, for the next try.
+      if (!pair) pair = false;
+      else if (e && (e.status === 401 || e.status === 403)) loadAuth();   // the admin sign-in may have timed out
+      pairBusy = false; schedule();
+    });
   }
   function qrSvg(q) {
     if (!q || !q.size) return '';
@@ -1964,11 +2080,12 @@
       '<rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
   }
   function when(t) { return t ? new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+  function freshPair() { if (pair === null || Date.now() - pairAt > (pair ? 15000 : 30000)) loadPair(); }   // on each visit
   function phonesCard() {
     if (!isAdmin()) return '';
-    if (pair === null || Date.now() - pairAt > (pair ? 15000 : 30000)) loadPair();  // fresh on each visit
+    freshPair();
     if (!pair) return '';
-    var h = '<section class="glass card"><h3>' + ic('shield', 20) + 'Openarc Remote <span class="tag">Beta</span></h3>' +
+    var h = '<section class="glass card">' +
       '<p class="mut">Phones paired here reach this unit from anywhere with the Openarc Remote app. They can switch things but not change settings.</p>';
     var left = Math.max(0, Math.round((pairEnds - Date.now()) / 1000));
     if (pair.code && pairLink) {
@@ -2004,11 +2121,11 @@
   }
   // While a code or a request is open, the card follows the unit every 3 seconds.
   setInterval(function () {
-    if (view === 'settings' && spage === 'net' && pair && (pair.code || (pair.pending || []).length)) loadPair();
+    if (view === 'settings' && isAdmin() && (spage === 'net' || spage === 'phones') && pair && (pair.code || (pair.pending || []).length)) loadPair();
     else if (pair && pair.code) schedule();
   }, 3000);
 
-  // AtomS3R only: the screen's settings. Other boards have none of these entities, so no card.
+  // AtomS3R only: the screen's settings. Other boards have none of these entities, so no rows for them.
   // This browser's timezone as the unit's "Timezone" text: "Name|std|dst|M.w.d.secs|M.w.d.secs",
   // offsets in seconds positive west of UTC as in POSIX. The DST rules come from the two offset
   // changes this year; times are local wall time before each change.
@@ -2058,57 +2175,59 @@
     var e = find(/^timezone$/i, 'text');
     return e ? post('text', e.name, 'set', '?value=' + encodeURIComponent(browserTz())) : Promise.reject(new Error('no timezone'));
   }
-  function screenCard() {
-    var br = find(/^screen brightness$/i, 'number');
-    if (!br) return '';
+  function scrSel(rx, label) {
+    var e = find(rx, 'select');
+    if (!e) return '';
+    var h = '<label>' + label + '<select data-act="sel" data-n="' + esc(e.name) + '">';
+    (opts[e.name] || [e.state]).forEach(function (o) { h += '<option value="' + esc(o) + '"' + (o === e.state ? ' selected' : '') + '>' + esc(o) + '</option>'; });
+    return h + '</select></label>';
+  }
+  function scrNum(rx, label, from, to, step, unit) {
+    var e = find(rx, 'number');
+    if (!e) return '';
+    var cur = typeof e.value === 'number' ? e.value : parseFloat(e.state), h = '<label>' + label + '<select data-act="numsel" data-n="' + esc(e.name) + '">';
+    for (var v = from; v <= to; v += step) h += '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + v + unit + '</option>';
+    return h + '</select></label>';
+  }
+  function scrPage(rx, label) {
+    var e = find(rx, 'switch');
+    if (!e) return '';
+    var on = isOn(e);
+    return '<label>' + label + '<select data-act="swsel" data-n="' + esc(e.name) + '"><option value="on"' + (on ? ' selected' : '') +
+      '>Shown</option><option value="off"' + (on ? '' : ' selected') + '>Hidden</option></select></label>';
+  }
+  function brightCard() {
+    if (!find(/^screen brightness$/i, 'number')) return '';
     var tze = find(/^timezone$/i, 'text');
-    // A unit with no timezone takes this browser's the first time an admin opens the settings.
+    // A unit with no timezone takes this browser's the first time an admin opens these settings.
     if (tze && !tze.state && !tzTried && isAdmin()) { tzTried = true; setTimeout(function () { setTz().catch(function () {}); }, 0); }
-    function sel(rx, label) {
-      var e = find(rx, 'select');
-      if (!e) return '';
-      var h = '<label>' + label + '<select data-act="sel" data-n="' + esc(e.name) + '">';
-      (opts[e.name] || [e.state]).forEach(function (o) { h += '<option value="' + esc(o) + '"' + (o === e.state ? ' selected' : '') + '>' + esc(o) + '</option>'; });
-      return h + '</select></label>';
-    }
-    function numSel(rx, label, from, to, step, unit) {
-      var e = find(rx, 'number');
-      if (!e) return '';
-      var cur = typeof e.value === 'number' ? e.value : parseFloat(e.state), h = '<label>' + label + '<select data-act="numsel" data-n="' + esc(e.name) + '">';
-      for (var v = from; v <= to; v += step) h += '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + v + unit + '</option>';
-      return h + '</select></label>';
-    }
-    function page(rx, label) {
-      var e = find(rx, 'switch');
-      if (!e) return '';
-      var on = isOn(e);
-      return '<label>' + label + '<select data-act="swsel" data-n="' + esc(e.name) + '"><option value="on"' + (on ? ' selected' : '') +
-        '>Shown</option><option value="off"' + (on ? '' : ' selected') + '>Hidden</option></select></label>';
-    }
     var night = find(/^screen night mode$/i, 'select'), hours = find(/^screen night is$/i, 'select');
-    var h = '<section class="glass card" id="s-screen"><h3>' + ic('tv', 20) + 'Screen</h3>' +
-      '<p class="mut">The screen on the unit. Tap for the next page, hold two seconds for the battery page.</p>' +
-      numSel(/^screen brightness$/i, 'Brightness', 10, 100, 10, '%') +
-      sel(/^screen off after$/i, 'Screen off after') +
-      sel(/^screen night mode$/i, 'At night');
+    var h = '<section class="glass card">' +
+      scrNum(/^screen brightness$/i, 'Brightness', 10, 100, 10, '%') +
+      scrSel(/^screen off after$/i, 'Screen off after') +
+      scrSel(/^screen night mode$/i, 'At night');
     if (night && night.state !== 'Off') {
-      h += sel(/^screen night is$/i, 'Night is');
+      h += scrSel(/^screen night is$/i, 'Night is');
       if (hours && hours.state === 'Set hours')
-        h += '<div class="row">' + numSel(/^screen night starts$/i, 'From', 0, 23, 1, ':00') + numSel(/^screen night ends$/i, 'Until', 0, 23, 1, ':00') + '</div>' +
+        h += '<div class="row">' + scrNum(/^screen night starts$/i, 'From', 0, 23, 1, ':00') + scrNum(/^screen night ends$/i, 'Until', 0, 23, 1, ':00') + '</div>' +
           '<p class="mut">Set hours need the time from the internet. Until then, night starts when the solar panel goes dark.</p>' +
           tzRow();
       else h += '<p class="mut">Night starts 15 minutes after the solar panel goes dark, and ends when it wakes in the morning.</p>';
     }
-    h += sel(/^screen home page after$/i, 'Back to the battery page after') +
-      sel(/^screen rotation$/i, 'Rotation') +
-      sel(/^screen chip$/i, 'Screen chip') +
-      '<p class="mut">Auto reads the chip at start-up' + (txt(/^screen chip found$/i) ? ': ' + esc(txt(/^screen chip found$/i)) : '') +
-      '. Choose one only if the screen stays blank or garbled. Changing it restarts the unit.</p>' +
-      '<p class="lab">Pages</p>' +
-      page(/^screen charging page$/i, 'Charging') + page(/^screen tanks page$/i, 'Tanks') +
-      page(/^screen connections page$/i, 'Connections') + page(/^screen address page$/i, 'Address and QR code') +
-      (find(/^screen show address$/i, 'button') && isOn(find(/^screen address page$/i, 'switch')) ? '<button class="b wide" data-act="scrshow">Show the address on the screen</button>' : '');
     return h + '</section>';
+  }
+  function pagesCard() {
+    var h = scrPage(/^screen charging page$/i, 'Charging') + scrPage(/^screen tanks page$/i, 'Tanks') +
+      scrPage(/^screen connections page$/i, 'Connections') + scrPage(/^screen address page$/i, 'Address and QR code') +
+      scrSel(/^screen home page after$/i, 'Back to the battery page after');
+    return h && '<section class="glass card"><p class="mut">Tap the screen for the next page, or hold two seconds for the battery page.</p>' + h +
+      (find(/^screen show address$/i, 'button') && isOn(find(/^screen address page$/i, 'switch')) ? '<button class="b wide" data-act="scrshow">Show the address on the screen</button>' : '') + '</section>';
+  }
+  function chipCard() {
+    var c = scrSel(/^screen chip$/i, 'Screen chip'), h = scrSel(/^screen rotation$/i, 'Rotation') + c;
+    return h && '<section class="glass card">' + h +
+      (c ? '<p class="mut">Auto reads the chip at start-up' + (txt(/^screen chip found$/i) ? ': ' + esc(txt(/^screen chip found$/i)) : '') +
+      '. Choose one only if the screen stays blank or garbled. Changing it restarts the unit.</p>' : '') + '</section>';
   }
   function saveWifi() {
     var jobs = [];
@@ -2161,9 +2280,6 @@
     root.innerHTML = html; root._last = html;
     trTree(root);
     window.scrollTo(0, y);
-    // Parts above it may still be loading, so it is held in place for a moment.
-    var part = goTo && view === 'settings' ? document.getElementById(goTo) : null;
-    if (part) part.scrollIntoView();
     m = root.querySelector('main.logs');
     if (m) m.scrollTop = !logPaused ? m.scrollHeight : top;
   }
@@ -2205,8 +2321,6 @@
   document.addEventListener('pointerup', dragEnd);
   document.addEventListener('pointercancel', dragEnd);
 
-  // Scrolling, tapping or typing ends a jump to part of a page.
-  ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, function () { goTo = ''; }, { passive: true }); });
   document.addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT' || b.disabled) return;
@@ -2554,10 +2668,10 @@
     '.lrow .dot{width:10px;height:10px;border-radius:3px;background:var(--acc);flex:0 0 auto}.bfoot .hl{margin-top:8px}' +
     '.lrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--edge)}.lrow:last-child{border:0}.lrow>svg{color:var(--lc,var(--acc));flex:0 0 auto}' +
     '.lrow span{flex:1;min-width:0}.lrow small{color:var(--mut)}.lrow em{font-style:normal;color:var(--mut);font-size:13px;min-width:52px;text-align:right}.lrow em.w{min-width:0}.lrow.mut span{color:var(--mut)}' +
-    'main.pg{max-width:680px;margin-left:auto;margin-right:auto}header:has(+main.pg){max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}' +
+    'main.pg{max-width:680px;margin-left:auto;margin-right:auto}header:has(+main.pg){max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}main.pg>.card>.mut:first-child,main.pg>.card>.lab:first-child,main.pg>.card>label:first-child,main.pg>.card>.acr:first-child{margin-top:0}main.pg>.card>.acr:first-child{border-top:0;padding-top:0}' +
     '.snav{padding:2px 14px}.srow{display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:14px 2px;border:0;border-bottom:1px solid var(--edge);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
     '.srow:last-child{border:0}.srow>svg:first-child{color:var(--acc);flex:0 0 auto}.srow>svg:last-child{color:var(--mut);flex:0 0 auto}.srow div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}' +
-    '[id^=s-]{scroll-margin-top:16px}main.pg>.list:first-child{margin-top:0}.acr>.b.sm{white-space:nowrap}' +
+    '@media(max-width:350px){header:has(+main.pg) h1{font-size:22px}}.srow i{font-style:normal}div.srow{cursor:default}main.pg>.list:first-child{margin-top:0}.acr>.b.sm{white-space:nowrap}' +
     '.srow b{font-size:16px;font-weight:600}.srow span{color:var(--mut);font-size:14px}.srow span.w{color:var(--warn)}' +
     '.list{border-radius:24px;padding:6px 12px;margin:12px 0}.ci{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--edge)}.ci:last-child{border:0}' +
     '.mv{display:flex;flex-direction:column;flex:none;border:1px solid var(--edge);border-radius:12px;background:var(--glass);overflow:hidden}' +

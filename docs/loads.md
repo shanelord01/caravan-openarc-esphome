@@ -44,7 +44,7 @@ The split appears on the home page once the unit has learned at least one switch
 
 To teach it quickly:
 
-1. In Settings, **Display**, set the connection to **Stay connected**. The unit only learns while it's connected to the display, so it can't learn between checks if it's set to check periodically.
+1. In Settings, **Display**, **Bluetooth**, set the connection to **Stay connected**. The unit only learns while it's connected to the display, so it can't learn between checks if it's set to check periodically.
 2. Turn things on and off one at a time. Leave each one on for at least **6 seconds**, and wait about 6 seconds before the next. The unit needs a few seconds of steady load either side of a change to measure it.
 3. Do each switch two or three times.
 
@@ -64,15 +64,15 @@ Watts are worked out from the amps and the battery voltage.
 
 ## Show, hide or start again
 
-In Settings, **Your van**, the **Loads** card shows how many switches the unit has learned. It also has:
+Settings, **Your van**, **Loads** shows how many switches the unit has learned. It also has:
 
 - **Show** or **Hide**, to keep the split off the home page. Loads then goes back to a plain figure.
 - **More detail**, which opens the Loads page.
 - **Learn again**, which forgets what each switch draws and starts learning from scratch. Use it after you change lights or appliances. The energy totals in Home Assistant are kept.
 
-Only the admin sees this card.
+Only the admin sees this page.
 
-<p align="center"><img src="images/loads-settings.png" width="300" alt="The Loads card in Settings, Your van"></p>
+<p align="center"><img src="images/loads-settings.png" width="300" alt="Loads in Settings, Your van"></p>
 
 ## In Home Assistant
 

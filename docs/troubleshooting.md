@@ -27,10 +27,10 @@ The unit joins it straight away. After a restart it prefers networks saved on th
 
 The unit talks to the RedVision display over Bluetooth, and the display can only talk to one device at a time.
 
-- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, **Display**), the unit steps aside while the app is in use and comes back after.
+- **The RedVision phone app is open.** Close it. With **Check periodically** (Settings, **Display**, **Bluetooth**), the unit steps aside while the app is in use and comes back after.
 - **Tap Connect now** on the home page to connect straight away.
 - **Too far away.** Move the unit closer to the display, with less metal in between. In Home Assistant, **BLE Signal** shows the strength: around -70 dBm or better is good.
-- **Needs pairing again.** If the page asks for pairing, open Settings, **Display**, and follow the pairing steps there, or use **Run setup again**.
+- **Needs pairing again.** If the page asks for pairing, open Settings, **Display**, **Pairing**, and follow the steps there, or use **Run setup again**.
 
 ## A switch does nothing
 
@@ -60,7 +60,7 @@ A unit that hasn't been added to Home Assistant accepts it only during the first
 
 ## The unit keeps restarting
 
-Settings, **This unit**, has a **Diagnostics** card. It lists the unit's last 12 starts, newest first, each with when it started, why, how long it had run before, and how much memory was free just before. Home Assistant's **Last Restart** sensor shows the newest one.
+Settings, **This unit**, **Diagnostics** lists the unit's last 12 starts, newest first, each with when it started, why, how long it had run before, and how much memory was free just before. Home Assistant's **Last Restart** sensor shows the newest one.
 
 | Reason | What it means |
 |---|---|
@@ -70,9 +70,9 @@ Settings, **This unit**, has a **Diagnostics** card. It lists the unit's last 12
 | Task watchdog, Interrupt watchdog | The software stalled or froze and the chip restarted it. A task watchdog names the tasks that stalled |
 | Brownout | The supply voltage dropped too low |
 
-To keep the details of a crash, turn on the **Crash report** in Settings, **This unit**, on the **Diagnostics** card. The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. They show at the top of the card. Tap **Copy** to copy the diagnostics together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
+To keep the details of a crash, turn on the **Crash report** in Settings, **This unit**, **Diagnostics**. The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. They show at the top of the page. Tap **Copy** to copy the diagnostics together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
 
-On a board with Tailscale, the card also has the **VPN detailed log**. It writes each step of remote access (Tailcat, relays and the tunnel) to the unit's log, for when the phone app or Tailscale can't reach the unit. Read it in **View logs**, and turn it off when you're done. It is off until you turn it on.
+On a board with Tailscale, the page also has the **VPN detailed log**. It writes each step of remote access (Tailcat, relays and the tunnel) to the unit's log, for when the phone app or Tailscale can't reach the unit. Read it in **View logs**, and turn it off when you're done. It is off until you turn it on.
 
 Under Diagnostic on the unit's device page, Home Assistant shows **Free Memory**, **Lowest Free Memory** and **Web Connections** (open connections to the page; one browser often holds two or three).
 

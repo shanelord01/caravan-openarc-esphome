@@ -404,7 +404,8 @@
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
     var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
-    ['van', 'display', 'net', 'access', 'unit'].forEach(function (p) { hashes.push('#settings/' + p); });
+    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
+      'bluetooth', 'pairing', 'wifi', 'phones', 'tailscale', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {
       if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus
       location.hash = hashes[i]; await wait(1500); grab();

@@ -23,21 +23,21 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Battery:** charge level, voltage, current in and out, and charging stage.
 - **Charging:** whether mains, the car or solar is charging, and how much.
 - **History:** tap the battery to see its charge over the last 24 hours, its lowest and highest charge each day for a month, and solar each day and hour. The RedVision display keeps this history, so it covers times the page wasn't open.
-- **Loads:** tap Loads in the battery card to see what's drawing power now, split between the switches that are on and the rest. The unit learns what each switch draws when it turns on or off, and gives Home Assistant the energy each one uses for its Energy dashboard. Hide it in Settings, **Your van**. See [how Loads works](docs/loads.md).
+- **Loads:** tap Loads in the battery card to see what's drawing power now, split between the switches that are on and the rest. The unit learns what each switch draws when it turns on or off, and gives Home Assistant the energy each one uses for its Energy dashboard. Hide it in Settings, **Your van**, **Loads**. See [how Loads works](docs/loads.md).
 - **Water:** each tank's level, with a warning when water is low or grey water is nearly full. Tanks show in name order with grey water last, and you can change the order.
 - **Switches:** lights, pumps, fridge, inverter, Starlink and more, with the names you set in RedVision. Rename them, change icons, or hide ones you never use.
 - **Dimming:** mark the lights that dim in Settings, **Your van**, **Switches and template**. Their icon switches them on and off, and the rest of the tile opens a brightness slider. Home Assistant gets a brightness for each one.
 - **RedVision settings:** battery type and size, charge and current limits, alarms, Touring or Storage mode and night mode, under Settings, **Your van**. The page warns before a change that makes the battery recalibrate or turns outputs off.
 - **Storage profile:** for a parked van, lowers the AC current limit and turns off every output you haven't ticked to stay on. Turning it off puts them back.
 - **Screen (AtomS3R):** battery, charging, tanks and connections at a glance, and a QR code that opens the page. Night mode dims it or turns it off when the solar panel goes dark or between set hours. See [the screen](docs/screen.md).
-- **Air conditioner (Zone RV, AtomS3R):** the Webasto aircon in Zone RV vans, from the page, the unit's screen and Home Assistant. The AtomS3R sends to it by infrared, which reaches only with the unit right under the aircon. It's off until turned on in Settings, **Your van**. See [air conditioner](docs/aircon.md).
+- **Air conditioner (Zone RV, AtomS3R):** the Webasto aircon in Zone RV vans, from the page, the unit's screen and Home Assistant. The AtomS3R sends to it by infrared, which reaches only with the unit right under the aircon. It's off until turned on in Settings, **Your van**, **Air conditioner**. See [air conditioner](docs/aircon.md).
 - **Any screen:** one column on a phone, and on a tablet or computer the battery, charging and water sit beside the switches.
 - **Looks:** spring, summer, autumn and winter colours, in light or dark mode.
 - **Access:** an admin password for settings, with backup codes, an optional access password for family and friends, and kiosk mode for a tablet in the van.
 - **Updates:** the page tells you when a new version is out, and installs it with one tap.
 - **Home Assistant:** everything shows up in Home Assistant automatically.
 - **Remote access:** with Tailscale on your caravan router, or on the unit itself (AtomS3R or Freenove board).
-- **Diagnostics:** the unit lists its last 12 restarts and why each happened, and shows the newest in Home Assistant. Turn on the crash report in Settings, **This unit**, and it keeps its last 3 crashes too, even after a power cut, to send in a GitHub issue.
+- **Diagnostics:** the unit lists its last 12 restarts and why each happened, and shows the newest in Home Assistant. Turn on the crash report in Settings, **This unit**, **Diagnostics**, and it keeps its last 3 crashes too, even after a power cut, to send in a GitHub issue.
 
 ## What you need
 
