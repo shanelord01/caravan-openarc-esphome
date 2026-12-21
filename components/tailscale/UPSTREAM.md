@@ -72,6 +72,10 @@ Marked `redarc-rbus-esphome:` in the code.
 - `ml_derp.c`: a relay write may make no progress for 5 s (`ML_RELAY_WRITE_WAIT_MS`) before the
   link is dropped, instead of 500 ms. On a lossy mobile link a resent TCP segment often holds the
   send buffer full for over a second, and the short wait dropped working relay links.
+- `ml_tailcat.c`: a Tailcat relay connection still down after the relay task's three tries is dialled
+  again, after 5 s and then up to every 60 s (`tc_redial_tick`). Before, an outage longer than those
+  tries left the Tailcat relay down until a restart, a region move or a VPN reconnect, while the
+  tailnet relay came back through its coordination loop.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
 A tailnet whose policy does not let Home Assistant reach the unit stops working until the policy
