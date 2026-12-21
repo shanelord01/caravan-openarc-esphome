@@ -45,6 +45,9 @@ Marked `redarc-rbus-esphome:` in the code.
   on).
 - `__init__.py`: TLS and the certificate bundle are requested outright.
 - `ml_tailcat.c`, `ml_wg_mgr.c`: removing a Tailcat client also drops its pending path probes.
+- `wireguard-platform-esp32.c`: on the first boot after updating from firmware that kept
+  `wg_tai_base`, handshake stamps start a day above it (as that firmware did on each boot), so
+  peers do not drop the unit's handshakes as replays.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
 A tailnet whose policy does not let Home Assistant reach the unit stops working until the policy

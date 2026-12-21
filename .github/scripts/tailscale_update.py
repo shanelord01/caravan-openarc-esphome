@@ -56,6 +56,8 @@ PATCHES = [
      "a phone removed from the allow list loses its tunnel straight away"),
     ("components/tailscale/tailscale.cpp", "bool TailscaleComponent::tailcat_client_for_addr(",
      "Tailcat client lookup used by the page's sign-in"),
+    ("microlink/components/microlink/components/wireguard_lwip/src/wireguard-platform-esp32.c",
+     "ts_load_legacy_base", "handshake stamps start above the old firmware's saved base"),
     ("firmware/caravan-tailscale.yaml", "netcheck_override: true",
      "home relay picked by measured latency (upstream netcheck_override)"),
 ]
