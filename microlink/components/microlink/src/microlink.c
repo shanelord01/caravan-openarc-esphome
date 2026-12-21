@@ -16,6 +16,8 @@
 #include "esp_wifi.h"
 #include "esp_netif.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"        /* redarc-rbus-esphome: esp_ptr_external_ram */
+#include "freertos/idf_additions.h"  /* redarc-rbus-esphome: the WithCaps task and queue calls */
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "cJSON.h"
@@ -212,7 +214,140 @@ bool ml_shutdown_requested(const microlink_t *ml) {
     return (xEventGroupGetBits(ml->events) & ML_EVT_SHUTDOWN_REQUEST) != 0;
 }
 
+/* redarc-rbus-esphome: task stacks and queues in PSRAM.
+ *
+ * Internal RAM is what Wi-Fi, Bluetooth and the web server need, and these tasks' stacks are
+ * over 30 KB of it. With PSRAM, the tasks that never touch flash get their stack there
+ * (ml_task_create with psram true). Such a stack is freed by vTaskDeleteWithCaps(), which on the
+ * calling task itself needs a helper task, so a task ending with its stack in PSRAM parks
+ * instead (ml_task_exit) and a later start, stop or destroy frees it (ml_reap_parked). */
+#if CONFIG_SPIRAM && CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+#define ML_EXT_STACKS 1
+#else
+#define ML_EXT_STACKS 0
+#endif
+
+#if ML_EXT_STACKS
+#define ML_MAX_PARKED 16
+static struct { TaskHandle_t task; bool done; } s_parked[ML_MAX_PARKED];
+static portMUX_TYPE s_parked_mux = portMUX_INITIALIZER_UNLOCKED;
+#endif
+
+BaseType_t ml_task_create(TaskFunction_t fn, const char *name, uint32_t stack_bytes, void *arg,
+                          UBaseType_t prio, TaskHandle_t *handle, BaseType_t core, bool psram) {
+#if ML_EXT_STACKS
+    if (psram && heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= stack_bytes &&
+        xTaskCreatePinnedToCoreWithCaps(fn, name, stack_bytes, arg, prio, handle, core,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+        return pdPASS;
+    }
+#else
+    (void)psram;
+#endif
+    return xTaskCreatePinnedToCore(fn, name, stack_bytes, arg, prio, handle, core);
+}
+
+/* Frees the parked tasks that have finished parking. Safe from any task but a parked one. */
+static void ml_reap_parked(void) {
+#if ML_EXT_STACKS
+    /* A task that has dropped its alive bit may not have marked itself done yet: only a few
+     * instructions, but stop can see tasks_alive at 0 in between. Give it up to 100 ms, so its
+     * stack isn't left parked while the VPN stays off. */
+    for (int w = 0; w < 10; w++) {
+        bool pending = false;
+        portENTER_CRITICAL(&s_parked_mux);
+        for (int i = 0; i < ML_MAX_PARKED; i++)
+            if (s_parked[i].task && !__atomic_load_n(&s_parked[i].done, __ATOMIC_ACQUIRE)) pending = true;
+        portEXIT_CRITICAL(&s_parked_mux);
+        if (!pending) break;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    for (int i = 0; i < ML_MAX_PARKED; i++) {
+        TaskHandle_t t = NULL;
+        portENTER_CRITICAL(&s_parked_mux);
+        if (s_parked[i].task && __atomic_load_n(&s_parked[i].done, __ATOMIC_ACQUIRE)) {
+            t = s_parked[i].task;
+            s_parked[i].task = NULL;
+            s_parked[i].done = false;
+        }
+        portEXIT_CRITICAL(&s_parked_mux);
+        /* Waits until the task is off every core, then frees its TCB and stack. */
+        if (t) vTaskDeleteWithCaps(t);
+    }
+#endif
+}
+
+/* Queues are only used between tasks (never from an interrupt), so they can live in PSRAM. */
+QueueHandle_t ml_queue_create(UBaseType_t length, UBaseType_t item_size) {
+#if CONFIG_SPIRAM
+    QueueHandle_t q = xQueueCreateWithCaps(length, item_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (q) return q;
+#endif
+    return xQueueCreate(length, item_size);
+}
+
+void ml_queue_delete(QueueHandle_t q) {
+    if (!q) return;
+#if CONFIG_SPIRAM
+    if (esp_ptr_external_ram(q)) {
+        vQueueDeleteWithCaps(q);
+        return;
+    }
+#endif
+    vQueueDelete(q);
+}
+
+typedef struct {
+    void (*fn)(void *);
+    void *arg;
+    SemaphoreHandle_t done;
+} ml_flash_job_t;
+
+static void ml_flash_job_task(void *p) {
+    ml_flash_job_t *job = (ml_flash_job_t *)p;
+    job->fn(job->arg);
+    xSemaphoreGive(job->done);
+    vTaskDelete(NULL);
+}
+
+bool ml_flash_safe(void (*fn)(void *), void *arg) {
+#if ML_EXT_STACKS
+    if (esp_ptr_external_ram(pxTaskGetStackStart(NULL))) {
+        ml_flash_job_t job = { .fn = fn, .arg = arg, .done = xSemaphoreCreateBinary() };
+        if (!job.done) return false;
+        if (xTaskCreatePinnedToCore(ml_flash_job_task, "ml_flash", 4096, &job,
+                                    uxTaskPriorityGet(NULL), NULL, tskNO_AFFINITY) != pdPASS) {
+            vSemaphoreDelete(job.done);
+            return false;
+        }
+        xSemaphoreTake(job.done, portMAX_DELAY);
+        vSemaphoreDelete(job.done);
+        return true;
+    }
+#endif
+    fn(arg);
+    return true;
+}
+
 void ml_task_exit(microlink_t *ml, uint32_t task_bit) {
+#if ML_EXT_STACKS
+    /* redarc-rbus-esphome: a stack in PSRAM is listed before the bit drops, so whoever frees ml
+     * next can also free this task once it is parked. */
+    int slot = -1;
+    if (esp_ptr_external_ram(pxTaskGetStackStart(NULL))) {
+        portENTER_CRITICAL(&s_parked_mux);
+        for (int i = 0; i < ML_MAX_PARKED; i++) {
+            if (!s_parked[i].task) {
+                s_parked[i].task = xTaskGetCurrentTaskHandle();
+                s_parked[i].done = false;
+                slot = i;
+                break;
+            }
+        }
+        portEXIT_CRITICAL(&s_parked_mux);
+        if (slot < 0) ESP_LOGE(TAG, "No slot to park a task; its PSRAM stack is leaked");
+    }
+#endif
     if (ml) {
         if (task_bit & ML_TASK_BIT_NET_IO)  ml->net_io_task = NULL;
         if (task_bit & ML_TASK_BIT_DERP_TX) ml->derp_tx_task = NULL;
@@ -222,6 +357,13 @@ void ml_task_exit(microlink_t *ml, uint32_t task_bit) {
         /* From here on ml may be freed by another task at any moment. */
         __atomic_fetch_and(&ml->tasks_alive, ~task_bit, __ATOMIC_RELEASE);
     }
+#if ML_EXT_STACKS
+    if (esp_ptr_external_ram(pxTaskGetStackStart(NULL))) {
+        /* Nothing touched after this but the suspend: ml_reap_parked frees it from here on. */
+        if (slot >= 0) __atomic_store_n(&s_parked[slot].done, true, __ATOMIC_RELEASE);
+        for (;;) vTaskSuspend(NULL);
+    }
+#endif
     vTaskDelete(NULL);
     for (;;) { vTaskDelay(portMAX_DELAY); }  /* not reached */
 }
@@ -335,12 +477,12 @@ static void ml_release(microlink_t *ml) {
 
     ml_release_run_resources(ml);
 
-    if (ml->derp_tx_queue)     { vQueueDelete(ml->derp_tx_queue);     ml->derp_tx_queue = NULL; }
-    if (ml->disco_rx_queue)    { vQueueDelete(ml->disco_rx_queue);    ml->disco_rx_queue = NULL; }
-    if (ml->wg_rx_queue)       { vQueueDelete(ml->wg_rx_queue);       ml->wg_rx_queue = NULL; }
-    if (ml->stun_rx_queue)     { vQueueDelete(ml->stun_rx_queue);     ml->stun_rx_queue = NULL; }
-    if (ml->coord_cmd_queue)   { vQueueDelete(ml->coord_cmd_queue);   ml->coord_cmd_queue = NULL; }
-    if (ml->peer_update_queue) { vQueueDelete(ml->peer_update_queue); ml->peer_update_queue = NULL; }
+    if (ml->derp_tx_queue) { ml_queue_delete(ml->derp_tx_queue);     ml->derp_tx_queue = NULL; }
+    if (ml->disco_rx_queue) { ml_queue_delete(ml->disco_rx_queue);    ml->disco_rx_queue = NULL; }
+    if (ml->wg_rx_queue) { ml_queue_delete(ml->wg_rx_queue);       ml->wg_rx_queue = NULL; }
+    if (ml->stun_rx_queue) { ml_queue_delete(ml->stun_rx_queue);     ml->stun_rx_queue = NULL; }
+    if (ml->coord_cmd_queue) { ml_queue_delete(ml->coord_cmd_queue);   ml->coord_cmd_queue = NULL; }
+    if (ml->peer_update_queue) { ml_queue_delete(ml->peer_update_queue); ml->peer_update_queue = NULL; }
     if (ml->wg_wake)           { vSemaphoreDelete(ml->wg_wake);       ml->wg_wake = NULL; }
     ml_tailcat_deinit(ml);   /* esphome-tailcat: frees the Tailcat state, wipes its keys */
     if (ml->derp_wake_fd >= 0) { close(ml->derp_wake_fd);             ml->derp_wake_fd = -1; }
@@ -623,12 +765,13 @@ microlink_t *microlink_init(const microlink_config_t *config) {
     }
 
     /* Create queues */
-    ml->derp_tx_queue = xQueueCreate(ML_DERP_TX_QUEUE_DEPTH, sizeof(ml_derp_tx_item_t));
-    ml->disco_rx_queue = xQueueCreate(ML_DISCO_RX_QUEUE_DEPTH, sizeof(ml_rx_packet_t));
-    ml->wg_rx_queue = xQueueCreate(ML_WG_RX_QUEUE_DEPTH, sizeof(ml_rx_packet_t));
-    ml->stun_rx_queue = xQueueCreate(ML_STUN_RX_QUEUE_DEPTH, sizeof(ml_rx_packet_t));
-    ml->coord_cmd_queue = xQueueCreate(ML_COORD_CMD_QUEUE_DEPTH, sizeof(ml_coord_cmd_t));
-    ml->peer_update_queue = xQueueCreate(ML_PEER_UPDATE_QUEUE_DEPTH, sizeof(ml_peer_update_t *));
+    /* redarc-rbus-esphome: in PSRAM when there is some (ml_queue_create) */
+    ml->derp_tx_queue = ml_queue_create(ML_DERP_TX_QUEUE_DEPTH, sizeof(ml_derp_tx_item_t));
+    ml->disco_rx_queue = ml_queue_create(ML_DISCO_RX_QUEUE_DEPTH, sizeof(ml_rx_packet_t));
+    ml->wg_rx_queue = ml_queue_create(ML_WG_RX_QUEUE_DEPTH, sizeof(ml_rx_packet_t));
+    ml->stun_rx_queue = ml_queue_create(ML_STUN_RX_QUEUE_DEPTH, sizeof(ml_rx_packet_t));
+    ml->coord_cmd_queue = ml_queue_create(ML_COORD_CMD_QUEUE_DEPTH, sizeof(ml_coord_cmd_t));
+    ml->peer_update_queue = ml_queue_create(ML_PEER_UPDATE_QUEUE_DEPTH, sizeof(ml_peer_update_t *));
     ml->wg_wake = xSemaphoreCreateBinary();
 
     if (!ml->derp_tx_queue || !ml->disco_rx_queue || !ml->wg_rx_queue ||
@@ -673,6 +816,7 @@ esp_err_t microlink_start(microlink_t *ml) {
                       "(call microlink_stop() again)", names);
         return ESP_ERR_INVALID_STATE;
     }
+    ml_reap_parked();   /* redarc-rbus-esphome */
     if (ml->started) {
         ESP_LOGW(TAG, "Already started (state=%d)", ml->state);
         return ESP_ERR_INVALID_STATE;
@@ -761,18 +905,21 @@ skip_bsd_socket:
         UBaseType_t prio;
         BaseType_t core;
         uint32_t bit;
+        bool psram;   /* redarc-rbus-esphome: stack in PSRAM; never for a task that reaches flash */
     } tasks[] = {
-        { ml_net_io_task,  "ml_net_io",  ML_TASK_NET_IO_STACK,  ML_TASK_NET_IO_PRIO,  ML_TASK_NET_IO_CORE,  ML_TASK_BIT_NET_IO },
-        { ml_derp_tx_task, "ml_derp_tx", ML_TASK_DERP_TX_STACK, ML_TASK_DERP_TX_PRIO, ML_TASK_DERP_TX_CORE, ML_TASK_BIT_DERP_TX },
-        { ml_coord_task,   "ml_coord",   ML_TASK_COORD_STACK,   ML_TASK_COORD_PRIO,   ML_TASK_COORD_CORE,   ML_TASK_BIT_COORD },
-        { ml_wg_mgr_task,  "ml_wg_mgr",  ML_TASK_WG_MGR_STACK,  ML_TASK_WG_MGR_PRIO,  ML_TASK_WG_MGR_CORE,  ML_TASK_BIT_WG_MGR },
+        { ml_net_io_task,  "ml_net_io",  ML_TASK_NET_IO_STACK,  ML_TASK_NET_IO_PRIO,  ML_TASK_NET_IO_CORE,  ML_TASK_BIT_NET_IO,  true },
+        { ml_derp_tx_task, "ml_derp_tx", ML_TASK_DERP_TX_STACK, ML_TASK_DERP_TX_PRIO, ML_TASK_DERP_TX_CORE, ML_TASK_BIT_DERP_TX, true },
+        { ml_coord_task,   "ml_coord",   ML_TASK_COORD_STACK,   ML_TASK_COORD_PRIO,   ML_TASK_COORD_CORE,   ML_TASK_BIT_COORD,   true },
+        /* Internal: it saves peers (NVS) and starts handshakes, which save the WireGuard
+         * timestamp floor (NVS). */
+        { ml_wg_mgr_task,  "ml_wg_mgr",  ML_TASK_WG_MGR_STACK,  ML_TASK_WG_MGR_PRIO,  ML_TASK_WG_MGR_CORE,  ML_TASK_BIT_WG_MGR,  false },
     };
     TaskHandle_t *handles[] = { &ml->net_io_task, &ml->derp_tx_task, &ml->coord_task, &ml->wg_mgr_task };
 
     for (size_t i = 0; i < sizeof(tasks) / sizeof(tasks[0]); i++) {
         __atomic_fetch_or(&ml->tasks_alive, tasks[i].bit, __ATOMIC_RELEASE);
-        if (xTaskCreatePinnedToCore(tasks[i].fn, tasks[i].name, tasks[i].stack, ml,
-                                    tasks[i].prio, handles[i], tasks[i].core) != pdPASS) {
+        if (ml_task_create(tasks[i].fn, tasks[i].name, tasks[i].stack, ml,
+                           tasks[i].prio, handles[i], tasks[i].core, tasks[i].psram) != pdPASS) {
             __atomic_fetch_and(&ml->tasks_alive, ~tasks[i].bit, __ATOMIC_RELEASE);
             *handles[i] = NULL;
             ESP_LOGE(TAG, "Failed to create %s task (free internal=%u psram=%u); rolling back",
@@ -973,6 +1120,7 @@ esp_err_t microlink_stop(microlink_t *ml) {
     }
 
     ml_release_run_resources(ml);
+    ml_reap_parked();   /* redarc-rbus-esphome: the stacks of the tasks that just ended */
     ML_HEAP_TRACE("stop: run resources freed");
     ml->started = false;
     ml->state = ML_STATE_IDLE;
@@ -994,6 +1142,7 @@ void microlink_destroy(microlink_t *ml) {
 
     /* Free anything parked by an earlier teardown that has drained since. */
     ml_reap_orphans();
+    ml_reap_parked();   /* redarc-rbus-esphome */
 
     uint32_t alive = ml_tasks_alive(ml);
     if (alive) {

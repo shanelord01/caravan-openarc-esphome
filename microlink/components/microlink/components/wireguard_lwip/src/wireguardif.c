@@ -100,6 +100,14 @@ struct wg_peer_dest {
 
 #include "esp_log.h"
 
+// redarc-rbus-esphome: the linear copy of an outgoing packet goes in PSRAM first; internal RAM is
+// what Wi-Fi needs. Freed with mem_free(), which is free() here.
+#include "esp_heap_caps.h"
+static inline void *wg_out_buf(size_t len) {
+	void *p = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+	return p ? p : mem_malloc(len);
+}
+
 static const char *WG_TAG = "wg";
 
 // Per-packet / per-call trace. ESP_LOGV, so it is compiled out unless the
@@ -249,7 +257,7 @@ static err_t wireguardif_dest_output(struct netif *netif, struct pbuf *q, const 
 
 		if (derp_fn) {
 			// Linearize pbuf chain into contiguous buffer for DERP callback
-			uint8_t *data = (uint8_t *)mem_malloc(q->tot_len);
+			uint8_t *data = (uint8_t *)wg_out_buf(q->tot_len);
 			if (data) {
 				pbuf_copy_partial(q, data, q->tot_len, 0);
 				err_t result = derp_fn(dest->public_key, data, q->tot_len, __atomic_load_n(&device->derp_output_ctx, __ATOMIC_ACQUIRE));
@@ -277,7 +285,7 @@ static err_t wireguardif_dest_output(struct netif *netif, struct pbuf *q, const 
 		WG_DEBUG("[WG_OUT] Using magicsock callback");
 	
 		// Linearize pbuf chain and send via callback
-		uint8_t *data = (uint8_t *)mem_malloc(q->tot_len);
+		uint8_t *data = (uint8_t *)wg_out_buf(q->tot_len);
 		if (data) {
 			WG_DEBUG("[WG_OUT] mem_malloc OK, copying pbuf");
 		
@@ -319,7 +327,7 @@ static err_t wireguardif_device_output(struct wireguard_device *device, struct p
 
 	// In magicsock mode, use external UDP output callback
 	if (udp_fn) {
-		uint8_t *data = (uint8_t *)mem_malloc(q->tot_len);
+		uint8_t *data = (uint8_t *)wg_out_buf(q->tot_len);
 		if (data) {
 			pbuf_copy_partial(q, data, q->tot_len, 0);
 			uint32_t dest_ip = ip4_addr_get_u32(ip_2_ip4(ipaddr));

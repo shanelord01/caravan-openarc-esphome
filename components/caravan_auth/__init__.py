@@ -32,8 +32,9 @@ async def to_code(config):
     base = await cg.get_variable(config[web_server_base.CONF_WEB_SERVER_BASE_ID])
     var = cg.new_Pvariable(config[CONF_ID], base)
     await cg.register_component(var, config)
-    # More stack for the web server task: see __wrap_httpd_start in caravan_auth.cpp.
+    # Web server settings and its connection count: see __wrap_httpd_start in caravan_auth.cpp.
     cg.add_build_flag("-Wl,--wrap=httpd_start")
+    cg.add_build_flag("-Wl,--wrap=httpd_stop")
     if CONF_INITIAL_PASSWORD in config:
         cg.add(var.set_initial_password(config[CONF_INITIAL_PASSWORD]))
     # Phone pairing for Openarc Remote, on boards whose Tailscale component runs Tailcat.

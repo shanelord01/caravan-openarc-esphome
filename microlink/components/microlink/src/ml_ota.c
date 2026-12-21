@@ -47,12 +47,21 @@ void ml_ota_check_pending(void) {
     }
 }
 
-void ml_ota_confirm(void) {
+/* redarc-rbus-esphome: reads and writes the OTA state in flash, so it runs through
+ * ml_flash_safe() (the coord task that calls ml_ota_confirm may have its stack in PSRAM). */
+static void confirm_now(void *arg) {
+    (void)arg;
     if (!running_image_pending()) return;
     if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
         ESP_LOGI(TAG, "New firmware confirmed (connected to the tailnet)");
     }
     if (s_timer) esp_timer_stop(s_timer);
+}
+
+void ml_ota_confirm(void) {
+    if (!ml_flash_safe(confirm_now, NULL)) {
+        ESP_LOGW(TAG, "Could not check the firmware state now (out of memory); next connect retries");
+    }
 }
 
 #else

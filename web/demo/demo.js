@@ -151,6 +151,7 @@
   add('text_sensor', 'VPN Setup Hint', '');
   add('text_sensor', 'VPN Auth Key Source', 'Set on this page');
   add('switch', 'VPN Enabled', saved.sw['VPN Enabled'] !== undefined ? saved.sw['VPN Enabled'] : true);
+  add('switch', 'VPN Detailed Log', saved.sw['VPN Detailed Log'] !== undefined ? saved.sw['VPN Detailed Log'] : false);
   add('text', 'VPN Auth Key Override', '');
 
   function keyOf(name) {
@@ -399,7 +400,7 @@
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
     var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
-    ['van', 'display', 'look', 'access', 'net', 'screen', 'storage', 'adv', 'unit'].forEach(function (p) { hashes.push('#settings/' + p); });
+    ['van', 'display', 'look', 'access', 'net', 'screen', 'storage', 'adv', 'unit', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {
       if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus
       location.hash = hashes[i]; await wait(1500); grab();

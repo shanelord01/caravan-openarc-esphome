@@ -70,6 +70,9 @@ struct PhoneStore {
   Phone phones[PHONES];
 } __attribute__((packed));
 
+// Open connections to the page's web server; -1 before it starts (caravan_auth.cpp).
+int web_connections();
+
 class CaravanAuth : public AsyncWebHandler, public Component {
  public:
   explicit CaravanAuth(web_server_base::WebServerBase *base) : base_(base) {}

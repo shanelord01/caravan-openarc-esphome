@@ -133,7 +133,7 @@ esp_err_t ml_tailcat_init(microlink_t *ml) {
     tc_load_identity(tc);
     tc->next_id = 2;   /* as Tailcat: the server is 1, clients 2, 3, ... never reused */
 
-    tc->tx_queue = xQueueCreate(ML_DERP_TX_QUEUE_DEPTH, sizeof(ml_derp_tx_item_t));
+    tc->tx_queue = ml_queue_create(ML_DERP_TX_QUEUE_DEPTH, sizeof(ml_derp_tx_item_t));   /* redarc-rbus-esphome */
     tc->events = xEventGroupCreate();
     tc->keys_lock = xSemaphoreCreateMutex();
     if (!tc->tx_queue || !tc->events || !tc->keys_lock) goto fail_mem;
@@ -173,8 +173,9 @@ esp_err_t ml_tailcat_start(microlink_t *ml) {
     /* Same stack, priority and core as the tailnet relay's task. The bit goes up before
      * the create, as in microlink_start. */
     __atomic_fetch_or(&ml->tasks_alive, ML_TASK_BIT_TC_RELAY, __ATOMIC_RELEASE);
-    if (xTaskCreatePinnedToCore(ml_relay_io_task, "ml_tc_relay", ML_TASK_DERP_TX_STACK, &tc->relay,
-                                ML_TASK_DERP_TX_PRIO, NULL, ML_TASK_DERP_TX_CORE) != pdPASS) {
+    /* redarc-rbus-esphome: stack in PSRAM, as the tailnet relay's (it never reaches flash) */
+    if (ml_task_create(ml_relay_io_task, "ml_tc_relay", ML_TASK_DERP_TX_STACK, &tc->relay,
+                       ML_TASK_DERP_TX_PRIO, NULL, ML_TASK_DERP_TX_CORE, true) != pdPASS) {
         __atomic_fetch_and(&ml->tasks_alive, ~ML_TASK_BIT_TC_RELAY, __ATOMIC_RELEASE);
         return ESP_FAIL;
     }
@@ -194,7 +195,7 @@ void ml_tailcat_deinit(microlink_t *ml) {
         ml_relay_disconnect(&tc->relay);
     }
     if (tc->wake_fd >= 0) close(tc->wake_fd);
-    if (tc->tx_queue) vQueueDelete(tc->tx_queue);
+    if (tc->tx_queue) ml_queue_delete(tc->tx_queue);   /* redarc-rbus-esphome */
     if (tc->lock) vSemaphoreDelete(tc->lock);
     if (tc->keys_lock) vSemaphoreDelete(tc->keys_lock);
     if (tc->events) vEventGroupDelete(tc->events);

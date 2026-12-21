@@ -17,16 +17,43 @@
 #include "esphome/components/captive_portal/captive_portal.h"
 #endif
 
-// The web server's task sends page traffic itself. Over the VPN that send runs the whole path on
-// its stack (lwIP core locking): TCP/IP, WireGuard encryption, UDP/IP and the Wi-Fi driver. ESPHome
-// gives the task 4512 bytes, which overflowed. httpd_start is wrapped at link time to give it more.
+// httpd_start is wrapped at link time to change ESPHome's web server settings:
+// - More stack. The web server's task sends page traffic itself. Over the VPN that send runs the
+//   whole path on its stack (lwIP core locking): TCP/IP, WireGuard encryption, UDP/IP and the
+//   Wi-Fi driver. ESPHome gives the task 4512 bytes, which overflowed.
+// - TCP keep-alive, so a phone that went away without closing (out of range, app killed) is
+//   dropped within about 20 s instead of holding one of the few connections.
 static const size_t HTTPD_STACK = 8192;
+static httpd_handle_t s_httpd = nullptr;
 extern "C" esp_err_t __real_httpd_start(httpd_handle_t *handle, const httpd_config_t *config);
 extern "C" esp_err_t __wrap_httpd_start(httpd_handle_t *handle, const httpd_config_t *config) {
   httpd_config_t c = *config;
   if (c.stack_size < HTTPD_STACK) c.stack_size = HTTPD_STACK;
-  return __real_httpd_start(handle, &c);
+  c.keep_alive_enable = true;
+  c.keep_alive_idle = 5;
+  c.keep_alive_interval = 5;
+  c.keep_alive_count = 3;
+  esp_err_t err = __real_httpd_start(handle, &c);
+  if (err == ESP_OK && c.server_port == 80) s_httpd = *handle;   // the page's server, not one on another port
+  return err;
 }
+// Forgets the page's server when it stops, so the connection count never reads a freed server.
+extern "C" esp_err_t __real_httpd_stop(httpd_handle_t handle);
+extern "C" esp_err_t __wrap_httpd_stop(httpd_handle_t handle) {
+  if (handle != nullptr && handle == s_httpd) s_httpd = nullptr;
+  return __real_httpd_stop(handle);
+}
+
+namespace esphome::caravan_auth {
+// Open connections to the page's web server, for the "Web Connections" sensor. -1 before it starts.
+int web_connections() {
+  if (s_httpd == nullptr) return -1;
+  int fds[CONFIG_LWIP_MAX_SOCKETS];
+  size_t n = CONFIG_LWIP_MAX_SOCKETS;
+  if (httpd_get_client_list(s_httpd, &n, fds) != ESP_OK) return -1;
+  return (int) n;
+}
+}  // namespace esphome::caravan_auth
 
 namespace esphome::caravan_auth {
 

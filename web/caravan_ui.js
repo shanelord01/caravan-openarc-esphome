@@ -130,7 +130,7 @@
   // Settings pages: address, icon, title.
   var SPAGES = [['van', 'list', 'Your van'], ['display', 'bt', 'RedVision display'], ['look', 'palette', 'Appearance'],
     ['access', 'lock', 'Sign-in and access'], ['net', 'wifi', 'Network and remote access'], ['screen', 'tv', 'Screen'], ['storage', 'shield', 'Storage profile'], ['adv', 'battery', 'Advanced settings'],
-    ['unit', 'gear', 'This unit']];
+    ['unit', 'gear', 'This unit'], ['diag', 'text', 'Advanced diagnostics']];
   var spage = '';
   var view = viewFromHash();
   var edit = {};          // input id -> text typed but not yet saved
@@ -1431,6 +1431,8 @@
       h += advCards(['storage']);
     } else if (spage === 'adv') {
       h += advCards(['battery', 'charger', 'night']);
+    } else if (spage === 'diag') {
+      h += diagCard();
     } else if (spage === 'unit') {
       h += updateCard() + crashCard();
       h += '<button class="b wide" data-act="view" data-n="logs">' + ic('text', 18) + ' View logs</button>';
@@ -1622,6 +1624,12 @@
       if (n) return { t: n + (n > 1 ? ' crashes' : ' crash') + ' recorded', w: 1 };
       return { t: up.cur ? 'Version ' + up.cur : 'Software, diagnostics and logs' };
     }
+    if (p === 'diag') {
+      var vl = find(/^vpn detailed log$/i, 'switch');
+      if (!isAdmin() || (!crash && !vl)) return null;
+      var on = (crash && crash.on ? 1 : 0) + (vl && isOn(vl) ? 1 : 0);
+      return { t: on ? 'Extra records on' : vl ? 'Crash report and VPN detailed log' : 'Crash report' };
+    }
     return '';
   }
   function displayCards() {
@@ -1656,7 +1664,8 @@
       h += '<p class="mut">Why the unit started, newest first.</p>';
       rs.forEach(function (r) { h += '<p>' + esc(restartLine(r)) + '</p>'; });
     }
-    if (!crash.on) return h + '<p class="mut">The crash report is off. Turn it on to keep the last 3 crashes.</p><button class="b wide" data-act="crashon">Turn on</button></section>';
+    if (!crash.on) return h + '<p class="mut">The crash report is off. Turn it on in Advanced diagnostics to keep the last 3 crashes.</p>' +
+      '<button class="b wide" data-act="view" data-n="settings/diag">Advanced diagnostics</button></section>';
     var cs = crash.crashes || [];
     if (cs.length) {
       cs.forEach(function (c) {
@@ -1668,7 +1677,26 @@
       h += '<p class="mut">The crash report is on. No crash since it was turned on or cleared.</p>';
     }
     h += '<div class="row"><button class="b" data-act="crashcopy">Copy</button><button class="b" data-act="crashclear">Clear</button></div>';
-    return h + '<button class="b wide" data-act="crashoff">Turn off</button></section>';
+    return h + '</section>';
+  }
+  // Advanced diagnostics (admin only): extra records for chasing a problem, off unless needed.
+  function diagCard() {
+    var vl = find(/^vpn detailed log$/i, 'switch');
+    var h = '<p class="mut">Extra records for chasing a problem. Leave them off otherwise.</p>';
+    if (crash) {
+      h += '<section class="glass card"><h3>Crash report</h3>' +
+        '<p>' + (crash.on ? 'The crash report is on.' : 'The crash report is off.') + '</p>' +
+        '<p class="mut">Keeps the last 3 crashes. They show under This unit, Diagnostics.</p>' +
+        '<button class="b wide" data-act="' + (crash.on ? 'crashoff' : 'crashon') + '">' + (crash.on ? 'Turn off' : 'Turn on') + '</button></section>';
+    }
+    if (vl) {
+      h += '<section class="glass card"><h3>VPN detailed log</h3>' +
+        '<p>' + (isOn(vl) ? 'The VPN detailed log is on.' : 'The VPN detailed log is off.') + '</p>' +
+        '<p class="mut">Writes each step of remote access (Tailcat, relays and the tunnel) to the unit\'s log. Read it under This unit, View logs.</p>' +
+        '<button class="b wide" data-act="vpnlog">' + (isOn(vl) ? 'Turn off' : 'Turn on') + '</button></section>';
+    }
+    if (!crash && !vl) h += '<p class="mut">Nothing to show on this unit.</p>';
+    return h;
   }
   // Copies text. Browsers only allow the clipboard API on https, so on the unit's plain http page
   // it copies through a hidden text box instead.
@@ -2191,6 +2219,7 @@
     else if (a === 'settz') setTz().then(function () { say('Timezone set to this device\'s.'); }).catch(function () {});
     else if (a === 'scrshow') { var sb = find(/^screen show address$/i, 'button'); if (sb) post('button', sb.name, 'press').then(function () { say('The screen shows the address.'); }); }
     else if (a === 'vpntoggle') { var e2 = find(/^vpn enabled$/i, 'switch'); if (e2) post('switch', e2.name, 'toggle'); }
+    else if (a === 'vpnlog') { var e3 = find(/^vpn detailed log$/i, 'switch'); if (e3) post('switch', e3.name, 'toggle'); }
     else if (a === 'logpause') logPaused = !logPaused;
     else if (a === 'crashon') loadCrash('on', 'Crash report on.');
     else if (a === 'crashoff') loadCrash('off', 'Crash report off.');

@@ -52,7 +52,7 @@ PATTERNS = [
     (r'^\d+ times$', '{n} times'),
 ]
 # Messages built from parts in caravan_ui.js, which the demo does not show.
-EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
+EXTRA = ['Nothing to show on this unit.', '{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
          'Put back how it was. The unit restarts to apply the dimming.', 'Saved {file}',
          '{name} low', '{name} template', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.']

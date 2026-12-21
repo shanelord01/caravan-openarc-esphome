@@ -70,7 +70,11 @@ Settings, **This unit**, has a **Diagnostics** card. It lists the unit's last 12
 | Task watchdog, Interrupt watchdog | The software stalled or froze and the chip restarted it. A task watchdog names the tasks that stalled |
 | Brownout | The supply voltage dropped too low |
 
-Turn on the **Crash report** on the same card to keep the details of a crash. The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. Tap **Copy** to copy the diagnostics together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
+To keep the details of a crash, turn on the **Crash report** in Settings, **Advanced diagnostics** (admin only). The unit then keeps its last 3 crashes, each with where in the software it stopped, even after a power cut. They show on the Diagnostics card. Tap **Copy** to copy the diagnostics together, and paste them into a new issue on the project's GitHub page. **Clear** removes them once they have been sent. The crash report is off until you turn it on. The list of restarts is always kept.
+
+On a board with Tailscale, **Advanced diagnostics** also has the **VPN detailed log**. It writes each step of remote access (Tailcat, relays and the tunnel) to the unit's log, for when the phone app or Tailscale can't reach the unit. Read it in **View logs**, and turn it off when you're done. It is off until you turn it on.
+
+Under Diagnostic on the unit's device page, Home Assistant shows **Free Memory**, **Lowest Free Memory** and **Web Connections** (open connections to the page; one browser often holds two or three).
 
 To read the addresses yourself, download the `.elf` file for your board and version from the release, then run `addr2line -pfiaC -e caravan-<board>-<version>.elf` followed by the addresses on the report's "Use:" line. Use the `addr2line` from the ESP32-S3 toolchain that comes with ESP-IDF.
 

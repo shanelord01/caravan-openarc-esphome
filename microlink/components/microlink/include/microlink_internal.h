@@ -1047,6 +1047,18 @@ static inline void *ml_psram_malloc(size_t size) {
     return ptr;
 }
 
+/* redarc-rbus-esphome: task stacks and queues in PSRAM (src/microlink.c). A task made with
+ * psram true must never reach a flash operation (NVS included): the cache, and with it PSRAM,
+ * is off during one, and ESP-IDF asserts. It ends through ml_task_exit() like any other. */
+BaseType_t ml_task_create(TaskFunction_t fn, const char *name, uint32_t stack_bytes, void *arg,
+                          UBaseType_t prio, TaskHandle_t *handle, BaseType_t core, bool psram);
+QueueHandle_t ml_queue_create(UBaseType_t length, UBaseType_t item_size);
+void ml_queue_delete(QueueHandle_t q);
+/* Runs fn(arg) on a short-lived helper task with an internal stack when the caller's stack is in
+ * PSRAM, and waits for it; otherwise runs it directly. For flash work (NVS, OTA state) from a
+ * task made with psram true. Returns false if the helper could not be started (fn did not run). */
+bool ml_flash_safe(void (*fn)(void *), void *arg);
+
 static inline void *ml_psram_calloc(size_t n, size_t size) {
     void *ptr = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!ptr) ptr = calloc(n, size);

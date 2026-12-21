@@ -45,6 +45,17 @@ Marked `redarc-rbus-esphome:` in the code.
   on).
 - `__init__.py`: TLS and the certificate bundle are requested outright.
 - `ml_tailcat.c`, `ml_wg_mgr.c`: removing a Tailcat client also drops its pending path probes.
+- `microlink.c`, `ml_tailcat.c`, `microlink_internal.h`: with PSRAM, the stacks of `ml_net_io`, `ml_derp_tx`,
+  `ml_coord` and Tailcat's relay task (about 48 KB) and the queues are allocated there (`ml_task_create`,
+  `ml_queue_create`). Upstream puts them in internal RAM, which Wi-Fi, Bluetooth and the page need. A task
+  with its stack in PSRAM parks when it ends and the next start, stop or destroy frees it
+  (`vTaskDeleteWithCaps` on the calling task needs a helper task and aborts if it can't make one). Such a task must never reach flash: the cache, and
+  with it PSRAM, is off during a flash operation. `ml_wg_mgr` stays internal (it saves peers and the
+  WireGuard timestamp floor to NVS), and the firmware confirm in `ml_ota.c` runs on a short-lived helper
+  task with an internal stack (`ml_flash_safe`).
+- `ml_derp.c`, `ml_net_io.c`, `ml_wg_mgr.c`, `ml_zerocopy.c`, `wireguardif.c`: packet buffers, and the
+  WireGuard output copies, are allocated in PSRAM first (`ml_psram_malloc`, `wg_out_buf`). A queue full of
+  packets was up to 90 KB of internal RAM.
 - `wireguard-platform-esp32.c`: on the first boot after updating from firmware that kept
   `wg_tai_base`, handshake stamps start 30 days above it (that firmware assumed a boot ran under a day), so
   peers do not drop the unit's handshakes as replays.

@@ -37,7 +37,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 - **Updates:** the page tells you when a new version is out, and installs it with one tap.
 - **Home Assistant:** everything shows up in Home Assistant automatically.
 - **Remote access:** with Tailscale on your caravan router, or on the unit itself (AtomS3R or Freenove board).
-- **Diagnostics:** the unit lists its last 12 restarts and why each happened, and shows the newest in Home Assistant. Turn on the crash report in Settings and it keeps its last 3 crashes too, even after a power cut, to send in a GitHub issue.
+- **Diagnostics:** the unit lists its last 12 restarts and why each happened, and shows the newest in Home Assistant. Turn on the crash report in Settings, Advanced diagnostics, and it keeps its last 3 crashes too, even after a power cut, to send in a GitHub issue.
 
 ## What you need
 

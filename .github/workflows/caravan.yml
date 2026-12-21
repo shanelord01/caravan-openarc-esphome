@@ -119,6 +119,9 @@ jobs:
             # Kept with the release (not on Pages) to decode a crash report's addresses.
             mkdir -p elf
             cp "$(find firmware/.esphome/build/openarc -name firmware.elf | head -1)" "elf/caravan-$b-${{ steps.v.outputs.version }}.elf"
+            # Stops the release if the image takes more internal RAM than the board can spare.
+            python3 .github/scripts/ram_check.py "$b" "elf/caravan-$b-${{ steps.v.outputs.version }}.elf" \
+              firmware/.esphome/build/openarc/sdkconfig.openarc | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
       - name: Manifests and installer

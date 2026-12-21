@@ -179,6 +179,7 @@ external_components:
 esp32_ble:
   io_capability: keyboard_only
   enable_on_boot: false   # lean_update turns it on, except on a start made to install an update
+  max_connections: 1      # only the display; each spare slot holds internal RAM
 
 esp32_ble_tracker:
   scan_parameters:
@@ -433,6 +434,17 @@ sensor:
       name: "Free Memory"
     block:
       name: "Largest Free Block"
+    min_free:
+      name: "Lowest Free Memory"
+  - platform: template
+    name: "Web Connections"
+    icon: mdi:lan-connect
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      int n = caravan_auth::web_connections();
+      return n < 0 ? NAN : (float) n;
   - platform: wifi_signal
     name: "Wi-Fi Signal"
     update_interval: 60s

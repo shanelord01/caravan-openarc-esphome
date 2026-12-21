@@ -101,7 +101,7 @@ static void zc_pcb_recv_cb(void *arg, struct udp_pcb *pcb,
 
     } else if (is_stun) {
         /* STUN → heap-alloc + queue (low frequency, existing path) */
-        uint8_t *pkt_data = malloc(len);
+        uint8_t *pkt_data = ml_psram_malloc(len);
         if (pkt_data) {
             pbuf_copy_partial(p, pkt_data, len, 0);
             ml_rx_packet_t pkt = {

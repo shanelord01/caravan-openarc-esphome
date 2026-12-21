@@ -276,7 +276,7 @@ static int derp_send_packet(ml_relay_t *r, const uint8_t *dest_key,
                               const uint8_t *data, size_t len) {
     /* SendPacket frame: 32-byte dest key + payload */
     size_t frame_len = 32 + len;
-    uint8_t *frame = malloc(frame_len);
+    uint8_t *frame = ml_psram_malloc(frame_len);
     if (!frame) return -1;
 
     memcpy(frame, dest_key, 32);
@@ -497,7 +497,7 @@ static int poll_derp_read(ml_relay_t *r) {
     }
     if (frame_type == DERP_FRAME_RECV_PACKET) {
         memcpy(src_key, buf, 32);
-        payload = malloc(len - 32);
+        payload = ml_psram_malloc(len - 32);
         if (payload) {
             memcpy(payload, buf + 32, len - 32);
             payload_len = len - 32;
@@ -591,7 +591,7 @@ esp_err_t ml_relay_queue_send(ml_relay_t *r, const uint8_t *dest_key,
                                const uint8_t *data, size_t len) {
     if (!r || !dest_key || !data || len == 0) return ESP_ERR_INVALID_ARG;
 
-    uint8_t *pkt_data = malloc(len);
+    uint8_t *pkt_data = ml_psram_malloc(len);
     if (!pkt_data) return ESP_ERR_NO_MEM;
     memcpy(pkt_data, data, len);
 
@@ -1263,7 +1263,7 @@ static esp_err_t relay_connect(ml_relay_t *r) {
 
         /* Encrypt JSON with NaCl box: our WG private key -> DERP server public key */
         size_t ciphertext_len = json_len + NACL_BOX_MACBYTES;
-        uint8_t *ciphertext = malloc(ciphertext_len);
+        uint8_t *ciphertext = ml_psram_malloc(ciphertext_len);
         if (!ciphertext) {
             derp_tls_abort(r, sock);
             return ESP_FAIL;
@@ -1283,7 +1283,7 @@ static esp_err_t relay_connect(ml_relay_t *r) {
 
         /* Build ClientInfo frame payload: nodekey(32) + nonce(24) + ciphertext */
         size_t ci_payload_len = 32 + NACL_BOX_NONCEBYTES + ciphertext_len;
-        uint8_t *ci_payload = malloc(ci_payload_len);
+        uint8_t *ci_payload = ml_psram_malloc(ci_payload_len);
         if (!ci_payload) {
             free(ciphertext);
             derp_tls_abort(r, sock);
@@ -1320,7 +1320,7 @@ static esp_err_t relay_connect(ml_relay_t *r) {
         err = derp_recv_frame_header(r, &si_type, &si_len, DERP_CONNECT_TIMEOUT_MS);
         if (err == ESP_OK && si_type == DERP_FRAME_SERVER_INFO && si_len > 0) {
             /* Read and discard ServerInfo payload */
-            uint8_t *si_buf = malloc(si_len);
+            uint8_t *si_buf = ml_psram_malloc(si_len);
             if (si_buf) {
                 derp_tls_read_all(r, si_buf, si_len, DERP_CONNECT_TIMEOUT_MS);
                 free(si_buf);

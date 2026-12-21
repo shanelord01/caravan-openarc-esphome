@@ -11,6 +11,22 @@ esp32:
       CONFIG_LWIP_MAX_SOCKETS: "24"
       CONFIG_LWIP_TCPIP_TASK_STACK_SIZE: "6144"
       CONFIG_ML_NVS_MAX_PEERS: "16"
+      # Internal RAM: Wi-Fi, Bluetooth, the VPN and the page all need it. These come from
+      # Espressif's "Minimizing RAM usage" guide.
+      # Wi-Fi code runs from flash instead of IRAM: over 27 KB back, at some Wi-Fi throughput.
+      CONFIG_ESP_WIFI_IRAM_OPT: n
+      CONFIG_ESP_WIFI_RX_IRAM_OPT: n
+      # A 16 KB data cache instead of 32 KB: 16 KB back, at some speed reading PSRAM.
+      CONFIG_ESP32S3_DATA_CACHE_16KB: y
+      CONFIG_ESP32S3_DATA_CACHE_32KB: n
+      # 6 static Wi-Fi receive buffers instead of 10: about 6 KB back. More are allocated as
+      # traffic needs them.
+      CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: "6"
+      # Each connection can have 8 full packets in flight instead of 4, so the page loads in fewer
+      # round trips over the VPN. The buffers come from PSRAM first
+      # (CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP, which ESPHome turns on with PSRAM).
+      CONFIG_LWIP_TCP_SND_BUF_DEFAULT: "11520"
+      CONFIG_LWIP_TCP_WND_DEFAULT: "11520"
 
 time:
   - platform: sntp
@@ -49,6 +65,12 @@ switch:
       name: "VPN Enabled"
       restore_mode: RESTORE_DEFAULT_ON
       entity_category: config   # admin only on the page
+    # The VPN's detailed log (Tailcat, relay and tunnel steps) in the unit's log. Off unless
+    # chasing a problem: Settings, Advanced diagnostics on the page.
+    debug_log:
+      name: "VPN Detailed Log"
+      restore_mode: RESTORE_DEFAULT_OFF
+      entity_category: config
 
 text:
   - platform: tailscale

@@ -2129,7 +2129,7 @@ static void process_disco_packet(microlink_t *ml, const ml_rx_packet_t *pkt) {
     }
 
     size_t plaintext_len = ciphertext_len - NACL_BOX_MACBYTES;
-    uint8_t *plaintext = malloc(plaintext_len);
+    uint8_t *plaintext = ml_psram_malloc(plaintext_len);
     if (!plaintext) return;
 
     /* Cached shared key: the X25519 inside nacl_box_open() costs ~30 ms and
