@@ -20,12 +20,12 @@ Anyone who can switch the lights can use the aircon: family and friends, and a k
 
 ## When it won't send
 
-The unit refuses every command, Off included, unless:
+Turn off always works. Everything else is refused unless:
 
 - the unit is connected to the RedVision display, and
 - mains power is connected or the inverter is on (Module 3 Output 10 in Home Assistant).
 
-The page greys out the controls, and the screen says why, when it would refuse. In Home Assistant a refused command doesn't fail: the aircon entity stays as it was, and **Aircon Last Sent** says why it wasn't sent. Keep that in mind for automations, such as turning the aircon off at night.
+The page greys out the other controls, and the screen says why, when it would refuse. In Home Assistant a refused command doesn't fail: the aircon entity stays as it was, and **Aircon Last Sent** says why it wasn't sent. Keep that in mind for automations, such as turning the aircon off at night.
 
 ## Out of step
 

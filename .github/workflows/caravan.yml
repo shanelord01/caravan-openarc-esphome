@@ -24,10 +24,11 @@ on:
     paths: [".github/**"]
   workflow_dispatch:
 
+# Read only by default. The build job runs ESPHome's and the vendored components' own Python
+# while compiling, so it gets no token that can write. Publishing happens in separate jobs that
+# only take the built files.
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   # Test builds for pull requests queue separately, so they never hold up a release.
@@ -41,17 +42,22 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       publish: ${{ steps.v.outputs.publish }}
+      version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Cache ESP-IDF toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/esphome
           key: esphome-${{ env.ESPHOME_VERSION }}
@@ -155,21 +161,32 @@ jobs:
           sed -i "s/__VERSION__/${{ steps.v.outputs.version }}/" site/index.html site/demo/demo.js
           ls -l site
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: caravan-${{ steps.v.outputs.version }}
           path: |
             site/
             elf/
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         if: steps.v.outputs.publish == 'true'
         with:
           path: site/
 
+  # Runs no code from the build: takes its files and attaches them to a GitHub release.
+  release:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: caravan-${{ needs.build.outputs.version }}
+
       - name: GitHub release
-        if: steps.v.outputs.publish == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
         with:
           files: |
             site/*.bin
@@ -180,9 +197,12 @@ jobs:
     needs: build
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

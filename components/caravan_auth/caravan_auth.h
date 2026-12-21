@@ -1,4 +1,6 @@
 #pragma once
+
+#include <atomic>
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
 #include "esphome/components/web_server_base/web_server_base.h"
@@ -13,7 +15,10 @@ namespace esphome::caravan_auth {
 static const uint8_t SESSIONS = 12;
 static const uint8_t CODES = 8;
 static const uint8_t NAME_LEN = 24;
+static const uint32_t SETUP_WINDOW_MS = 30 * 60 * 1000;  // an unowned unit can be set up this long
 static const uint8_t TRY_SLOTS = 8;  // devices whose wrong passwords are counted separately
+static const uint8_t UNIT_TRY_BURST = 20;          // wrong tries the whole unit allows in a row
+static const uint32_t UNIT_TRY_REFILL_MS = 60000;  // then one more each minute
 static const uint8_t PHONES = 8;     // paired phones (Openarc Remote)
 static const uint8_t PHONE_NAME = 96;  // bytes: 64 characters, cut on a whole character if longer
 static const uint8_t PAIR_REQUESTS = 4;  // phones waiting for the admin's answer
@@ -92,7 +97,11 @@ class CaravanAuth : public AsyncWebHandler, public Component {
 
  protected:
   int session_of_(AsyncWebServerRequest *req) const;  // index, or -1
-  Level level_of_(int s) const;
+  // remote: the request came over Tailscale (see tailnet_peer_()).
+  Level level_of_(int s, bool remote) const;
+  bool tailnet_peer_(AsyncWebServerRequest *req) const;
+  bool setup_open_() const { return this->setup_open_flag_.load(); }  // an unowned unit takes its admin password only for a while
+  void setup_closed_page_(AsyncWebServerRequest *req);
   bool hotspot_() const;  // the Wi-Fi setup hotspot is up
   bool host_ok_(AsyncWebServerRequest *req) const;
   Level needed_(AsyncWebServerRequest *req) const;
@@ -109,15 +118,17 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   void login_(AsyncWebServerRequest *req);
   void login_page_(AsyncWebServerRequest *req);
   struct Tries {
-    uint32_t ip;
+    uint8_t addr[16];  // the device's whole address (IPv4 in the first four bytes)
     uint8_t fails;
+    bool known;        // signed in as admin from this address since the unit started
     uint32_t lock_until;
     uint32_t last;
   };
   Tries *tries_(AsyncWebServerRequest *req);
   bool locked_(AsyncWebServerRequest *req);
   void failed_(AsyncWebServerRequest *req);
-  void passed_(AsyncWebServerRequest *req);
+  void passed_(AsyncWebServerRequest *req, bool admin);
+  bool admin_session_(AsyncWebServerRequest *req) const;
   bool same_origin_(AsyncWebServerRequest *req) const;
 
   // Phone pairing (pairing.cpp). Requests from a paired phone's tunnel get family access.
@@ -158,6 +169,15 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   uint16_t recovered_{0};             // bit per session signed in with a backup code
   uint32_t admin_seen_[SESSIONS]{};   // millis of each admin session's last admin sign-in or change
   Tries tries_list_[TRY_SLOTS]{};
+  // The setup window, opened at start-up and by a button reset, closed by a timeout (so it
+  // can't reopen when millis() wraps). Read on the web server's task.
+  std::atomic<bool> setup_open_flag_{true};
+  void open_setup_window_();
+  // Wrong tries for the whole unit, whatever address they come from: a burst of UNIT_TRY_BURST,
+  // then one more every UNIT_TRY_REFILL_MS. Many addresses can't buy more guesses than this.
+  uint8_t unit_tries_{UNIT_TRY_BURST};
+  uint32_t unit_tries_at_{0};
+  bool unit_tries_left_(uint32_t now, uint32_t *wait_ms);
   // Requests arrive on the web server's task, the button reset and flash writes run on the main
   // loop: the store and the counters are only touched while holding this.
   mutable std::mutex mu_;

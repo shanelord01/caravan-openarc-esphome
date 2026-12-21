@@ -14,8 +14,10 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 DIR = os.path.join(ROOT, "templates")
-KEY = re.compile(r"^\d+\.\d+$")
-SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+# fullmatch, not match with $: $ also matches before a trailing newline.
+KEY = re.compile(r"\d+\.\d+")
+SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 STATUS = ("project", "community")
 
 
@@ -44,8 +46,12 @@ def check(path, t, pick):
             errs.append(f"{f} is missing")
     if errs:
         return errs, warns
-    if not SLUG.match(t["id"]):
+    if not SLUG.fullmatch(t["id"]):
         return ["id must be lower case words joined by dashes"], warns
+    if len(t["brand"]) > 40 or CONTROL.search(t["brand"]) or re.search(r"[~|]", t["brand"]):
+        errs.append("brand must be up to 40 characters, on one line, without ~ or |")
+    if len(t["about"]) > 400 or CONTROL.search(t["about"]):
+        errs.append("about must be up to 400 characters, on one line")
     n = t["name"]
     if n != n.strip() or len(n) > 52 or re.search(r"[~|]", n) or n.lower() == "none" or re.search(r"\sv\d+$", n, re.I):
         errs.append("name must be up to 52 characters, without ~ or |, not None, and not end in a version like v2")
@@ -60,19 +66,19 @@ def check(path, t, pick):
     if not isinstance(v, int) or isinstance(v, bool) or v < 1:
         errs.append("version must be a whole number from 1")
     m = t.get("match", [])
-    if not isinstance(m, list) or not m or not all(isinstance(k, str) and KEY.match(k) for k in m):
+    if not isinstance(m, list) or not m or not all(isinstance(k, str) and KEY.fullmatch(k) for k in m):
         errs.append("match must list outputs like 48.15")
     outs = t.get("outputs", {})
     if not isinstance(outs, dict):
         errs.append("outputs must be an object")
         outs = {}
     for k, o in outs.items():
-        if not KEY.match(k) or not isinstance(o, dict):
+        if not KEY.fullmatch(k) or not isinstance(o, dict):
             errs.append(f"output {k!r} is not like 48.15 with settings")
             continue
         if "name" in o and (not isinstance(o["name"], str) or len(o["name"]) > 24 or re.search(r"[~|]", o["name"])):
             errs.append(f"{k}: name must be up to 24 characters, without ~ or |")
-        if "icon" in o and o["icon"] not in pick:
+        if "icon" in o and (not isinstance(o["icon"], str) or o["icon"] not in pick):
             errs.append(f"{k}: icon {o['icon']!r} is not one of the page's icons")
         for b in ("hidden", "option", "dim"):
             if b in o and not isinstance(o[b], bool):
@@ -81,7 +87,7 @@ def check(path, t, pick):
             errs.append(f"{k}: order must be a whole number from 1 to 99")
     g = t.get("groups", {})
     al = g.get("All Lights", []) if isinstance(g, dict) else None
-    if not isinstance(al, list) or not all(isinstance(k, str) and KEY.match(k) for k in al):
+    if not isinstance(al, list) or not all(isinstance(k, str) and KEY.fullmatch(k) for k in al):
         errs.append("groups All Lights must list outputs like 48.16")
     if "redvision" in t:
         errs.append("still holds the owner's RedVision names: remove them before adding")

@@ -48,6 +48,7 @@ You control the van through Home Assistant's dashboards rather than the unit's o
 2. On the unit's page, sign in as admin, open **Settings**, **Network and remote access**, paste the key and tap **Save key**.
 3. After a minute, the page shows **Connected** and the unit's Tailscale address, like `100.101.102.103`. It also appears in the admin console under **Machines**. If it says **Needs approval** there, approve it.
 4. Open `http://` and that address from your phone with the Tailscale app on.
+5. Sign in, as admin or with the access password. Over Tailscale on the unit, the page always asks: **Who can use this page** doesn't apply. The unit doesn't apply your tailnet's access rules, so any device on the tailnet can reach it, and the sign-in is what keeps them out.
 
 **Stop it dropping off after a few months.** A device added with an untagged key has to sign in again when its Tailscale key expires (180 days by default). In the admin console, open **Machines**, the unit's menu, **Disable key expiry**. Devices added with a tagged key don't expire.
 

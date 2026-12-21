@@ -1,5 +1,6 @@
 # GitHub Actions used by the workflows. Updates arrive as one pull request a week; the firmware
-# build runs on it as a test, and dependabot-merge.yml merges it when that build passes.
+# build runs on it as a test. A person reviews and merges it: the workflows pin each action to a
+# commit, and the release jobs can publish.
 # The firmware's own dependencies (Tailscale, ESPHome, esp-web-tools) are handled by deps.yml.
 version: 2
 updates:

@@ -382,7 +382,7 @@ void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool 
       this->send_json_(req, 410, "{\"error\":\"The code has expired or was already used.\"}");
       return;
     }
-    this->passed_(req);
+    this->passed_(req, false);
     PairRequest *slot = nullptr;
     for (auto &r : this->requests_)
       if (slot == nullptr && r.id[0] == 0) slot = &r;

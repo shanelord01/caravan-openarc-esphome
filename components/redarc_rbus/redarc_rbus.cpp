@@ -419,7 +419,7 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
         if (this->fail_streak_ >= 3) {
           const uint8_t steps = std::min<uint8_t>(this->fail_streak_ - 3, 4);
           const uint32_t wait = std::min<uint32_t>(30000u << steps, 300000u);
-          this->backoff_until_ = now + wait;
+          this->backoff_until_ = deadline_after(now, wait);
           ESP_LOGW(TAG, "%u connects in a row failed; waiting %us before the next attempt",
                    (unsigned) this->fail_streak_, (unsigned) (wait / 1000));
         }
@@ -543,7 +543,7 @@ void RedarcRbus::set_passkey(uint32_t passkey) {
   // If the Display is already waiting at a passkey prompt, answer it now with
   // the just-entered code. This is the path that makes a rotating code work.
   if (this->passkey_pending_) {
-    ESP_LOGI(TAG, "Answering pending pairing with entered code %06u", (unsigned) passkey);
+    ESP_LOGI(TAG, "Answering pending pairing with the entered code");
     esp_ble_passkey_reply(this->pending_bda_, true, passkey);
     this->passkey_pending_ = false;
   }
@@ -579,7 +579,7 @@ void RedarcRbus::pair_now() {
   // The Display only shows its code once we connect and it asks to pair, so open the gate for
   // a pairing window without a code; set_passkey() answers the request when the code is typed.
   const uint32_t now = millis();
-  this->pair_window_until_ = now + PAIR_WINDOW_MS;
+  this->pair_window_until_ = deadline_after(now, PAIR_WINDOW_MS);
   this->backoff_until_ = 0;
   this->last_passkey_set_ms_ = 0;  // never auto-send an old code from the box
   ESP_LOGI(TAG, "Pair Now: connecting for up to %us; enter the code the Display shows",
@@ -1520,7 +1520,7 @@ void RedarcRbusSwitch::write_state(bool state) {
   // SPN 203 = Digital IO State; index = IO channel (app: ControlNotifier.toggleChannelState).
   if (this->parent_->set_parameter(dest, 203, this->channel_, state ? 1 : 0)) {
     this->commanded_ = state;
-    this->hold_until_ = millis() + COMMAND_HOLD_MS;
+    this->hold_until_ = deadline_after(millis(), COMMAND_HOLD_MS);
     this->publish_state(state);
   }
 }
@@ -1529,7 +1529,7 @@ void RedarcRbusSwitch::on_raw(uint32_t raw) {
   if (raw > 1)
     return;  // 2 = error
   const bool state = raw == 1;
-  if (state != this->commanded_ && (int32_t) (millis() - this->hold_until_) < 0)
+  if (state != this->commanded_ && deadline_pending(this->hold_until_, millis()))
     return;  // still waiting for the node to report the commanded state
   this->hold_until_ = 0;
   this->commanded_ = state;
@@ -1552,7 +1552,7 @@ void RedarcRbusBrightness::control(float value) {
   // SPN 346 = output level; index = IO channel.
   if (this->parent_->set_parameter(this->node_, 346, this->channel_, level)) {
     this->commanded_ = level;
-    this->hold_until_ = millis() + COMMAND_HOLD_MS;
+    this->hold_until_ = deadline_after(millis(), COMMAND_HOLD_MS);
     this->publish_state(level);
   }
 }
@@ -1560,7 +1560,7 @@ void RedarcRbusBrightness::control(float value) {
 void RedarcRbusBrightness::on_raw(uint32_t raw) {
   if (raw == 0 || raw > 100)
     return;  // off: keep the last level
-  if (raw != this->commanded_ && (int32_t) (millis() - this->hold_until_) < 0)
+  if (raw != this->commanded_ && deadline_pending(this->hold_until_, millis()))
     return;  // still waiting for the Rogue to report the commanded level
   this->hold_until_ = 0;
   this->commanded_ = raw;
@@ -1577,7 +1577,7 @@ void RedarcRbusSelect::control(size_t index) {
       this->dest_pgn_ ? this->parent_->source_of(this->dest_pgn_, this->dest_fallback_) : this->dest_fallback_;
   if (this->parent_->set_parameter(dest, this->spn_, this->index_, (uint32_t) index)) {
     this->commanded_ = index;
-    this->hold_until_ = millis() + COMMAND_HOLD_MS;
+    this->hold_until_ = deadline_after(millis(), COMMAND_HOLD_MS);
     this->publish_state(index);
   }
 }
@@ -1585,7 +1585,7 @@ void RedarcRbusSelect::control(size_t index) {
 void RedarcRbusSelect::on_raw(uint32_t raw) {
   if (raw >= this->size())
     return;
-  if (raw != this->commanded_ && (int32_t) (millis() - this->hold_until_) < 0)
+  if (raw != this->commanded_ && deadline_pending(this->hold_until_, millis()))
     return;
   this->hold_until_ = 0;
   this->commanded_ = raw;
@@ -1647,7 +1647,7 @@ void RedarcRbusSetting::send_value_(float value, bool remember) {
   this->pending_remember_ = remember;
   this->previous_value_ = this->has_state() ? this->state : NAN;
   if (this->readback_ && remember) {
-    this->hold_until_ = millis() + COMMAND_HOLD_MS;
+    this->hold_until_ = deadline_after(millis(), COMMAND_HOLD_MS);
     this->publish_state(value);
   }
 }
@@ -1677,7 +1677,7 @@ void RedarcRbusSetting::on_raw(uint32_t raw) {
   if (!this->readback_)
     return;
   const float v = (float) raw / this->scale_;
-  if (std::fabs(v - this->pending_value_) > 0.001f && (int32_t) (millis() - this->hold_until_) < 0)
+  if (std::fabs(v - this->pending_value_) > 0.001f && deadline_pending(this->hold_until_, millis()))
     return;  // still waiting for the system to report the value just set
   this->hold_until_ = 0;
   if (!this->has_state() || std::fabs(this->state - v) > 0.001f)
@@ -1885,11 +1885,13 @@ void RedarcRbus::update_gate_(uint32_t now) {
     return;
   }
 #endif
+  // Evaluated on every pass, link up or not, so a passed deadline is cleared before it can read
+  // as future again 24.8 days later.
+  const bool backing_off = deadline_pending(this->backoff_until_, now);
+  const bool pairing = deadline_pending(this->pair_window_until_, now);
   if (this->parent() == nullptr || this->link_up_ || now - this->last_gate_ms_ < 500)
     return;
   this->last_gate_ms_ = now;
-  const bool backing_off = (int32_t) (this->backoff_until_ - now) > 0;
-  const bool pairing = (int32_t) (this->pair_window_until_ - now) > 0;
   // The bond list may not be readable yet when the Display MAC is applied at boot, so keep
   // looking while we think there is none.
   if (!this->esp_bonded_)

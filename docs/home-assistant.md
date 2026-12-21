@@ -2,7 +2,7 @@
 
 Home Assistant finds the unit by itself when both are on the same network.
 
-1. Plug the unit in (or restart it). Add it to Home Assistant within an hour of it starting: after an hour, a unit without a Home Assistant key refuses new connections until it is restarted.
+1. On the unit's page, open **Settings**, **This unit** and press **Add to Home Assistant** (admin only). The unit restarts and listens for Home Assistant for an hour. Until Home Assistant has set its key, the unit doesn't listen for it at all, so nobody else on the network can claim it.
 2. In Home Assistant, open **Settings**, **Devices & services**. A **Caravan** (ESPHome) device appears under **Discovered**. Click **Add**.
 3. If it doesn't appear, click **Add integration**, choose **ESPHome**, and type `openarc.local` (or the unit's address).
 4. Home Assistant sets its own key on the unit. From then on, only that Home Assistant can connect.

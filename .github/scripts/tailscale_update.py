@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Keep the vendored Tailscale component (esphome-tailscale + microlink) up to date.
+"""Keep the vendored Tailscale component (esphome-tailcat: esphome-tailscale + microlink) up to date.
 
-  tailscale_update.py latest [--min-age-days N]   newest upstream release at least N days old,
-                                                  printed only if newer than the vendored one
-  tailscale_update.py apply TAG                   apply upstream's changes since the vendored
-                                                  release on top of this tree (3-way), then check
+esphome-tailcat has no releases, so this follows a branch (BRANCH) by commit.
+
+  tailscale_update.py latest [--min-age-days N]   the branch's newest commit, printed only if it has
+                                                  changes the vendored commit lacks and is at least
+                                                  N days old
+  tailscale_update.py apply SHA                   apply upstream's changes since the vendored
+                                                  commit on top of this tree (3-way), then check.
+                                                  SHA is the full commit that was reviewed
   tailscale_update.py check                       confirm this project's own patches are present
-  tailscale_update.py notes OLD NEW               upstream changelog entries between two releases
+  tailscale_update.py notes OLD NEW               upstream commits between two commits
 
-The vendored release is in components/tailscale/UPSTREAM_VERSION. `apply` exits 1 when a change
+The vendored commit is in components/tailscale/UPSTREAM_VERSION. `apply` exits 1 when a change
 does not apply cleanly (conflict markers are left in place) or a patch check fails.
 """
 import argparse
@@ -21,7 +25,8 @@ import sys
 import tempfile
 import urllib.request
 
-UPSTREAM = "Csontikka/esphome-tailscale"
+UPSTREAM = "shanelord01/esphome-tailcat"
+BRANCH = "main"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 VERSION_FILE = os.path.join(ROOT, "components", "tailscale", "UPSTREAM_VERSION")
 UPSTREAM_MD = os.path.join(ROOT, "components", "tailscale", "UPSTREAM.md")
@@ -31,30 +36,28 @@ PATHS = ["components/tailscale", "microlink/components"]
 # This project's changes to the vendored code (see UPSTREAM.md). An upstream update must not drop
 # any of them. Each entry: file, text that must be present, what it protects.
 PATCHES = [
-    ("components/tailscale/__init__.py", 'cv.Optional(CONF_AUTH_KEY, default="")',
+    ("components/tailscale/tailscale.cpp", "if (!this->has_auth_key() && !this->tailcat_) {",
      "auth key optional (entered on the page, kept on the unit)"),
-    ("components/tailscale/__init__.py", "cv.Optional(CONF_DISABLE_TELEMETRY, default=True)",
-     "telemetry off by default"),
     ("components/tailscale/__init__.py", 'add_idf_sdkconfig_option("CONFIG_ML_ENABLE_CONFIG_HTTPD", False)',
      "unauthenticated microlink config server kept out of the firmware"),
-    ("microlink/components/microlink/src/ml_coord.c", "const bool key_tls = ml->use_tls || default_saas;",
-     "control server key fetch: HTTPS for the default host, warning for http://"),
-    ("microlink/components/microlink/components/wireguard_lwip/src/wireguardif.c",
-     "the endpoint is not moved on a cookie reply",
-     "a forged WireGuard cookie reply cannot move a peer's endpoint"),
-    ("microlink/components/microlink/src/ml_coord.c", "ml_psram_malloc(body_len < 3 ? 3 : body_len)",
-     "Noise message 2 buffer overrun fix"),
-    ("microlink/components/microlink/src/microlink.c", "ml_task_create",
-     "VPN task stacks in PSRAM"),
+    ("components/tailscale/__init__.py", 'if "psram" not in CORE.config:',
+     "PSRAM settings left to the board's psram: block"),
+    ("components/tailscale/__init__.py", 'add_idf_sdkconfig_option("CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN", True)',
+     "common-roots certificate bundle (less flash)"),
     ("components/tailscale/tailscale.cpp", "GUARD_MAX_CRASHES",
      "crash guard (VPN paused after 3 crashes in a row)"),
+    ("components/tailscale/tailscale.h", "this->parent_->restore_enabled(on);",
+     "VPN Enabled switch keeps its state across restarts"),
+    ("microlink/components/microlink/src/ml_tailcat.c", "esp_err_t microlink_tailcat_set_allow(",
+     "Tailcat allow list that changes at run time (phone pairing)"),
+    ("microlink/components/microlink/src/ml_tailcat.c", "ml_wg_forget_probes(i);",
+     "a removed Tailcat client's pending path probes are dropped"),
+    ("microlink/components/microlink/src/ml_wg_mgr.c", "ml_tailcat_wg_tick(ml);",
+     "a phone removed from the allow list loses its tunnel straight away"),
+    ("components/tailscale/tailscale.cpp", "bool TailscaleComponent::tailcat_client_for_addr(",
+     "Tailcat client lookup used by the page's sign-in"),
     ("firmware/caravan-tailscale.yaml", "netcheck_override: true",
      "home relay picked by measured latency (upstream netcheck_override)"),
-    ("microlink/components/microlink/src/ml_tailcat.c", 'ml_task_create(ml_relay_tx_task, "ml_tc_tx"',
-     "Tailcat relay task stacks in PSRAM"),
-    ("microlink/components/microlink/src/ml_coord.c",
-     "ml_task_delete_self();   /* redarc-rbus-esphome: its stack may be in PSRAM */",
-     "Tailcat-alone coord task frees its PSRAM stack"),
 ]
 
 
@@ -63,11 +66,10 @@ def run(*cmd, cwd=None, check=True):
 
 
 def vendored():
-    return open(VERSION_FILE).read().strip()
-
-
-def vkey(tag):
-    return tuple(int(x) for x in re.findall(r"\d+", tag))
+    sha = open(VERSION_FILE).read().strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise SystemExit("UPSTREAM_VERSION does not hold a full commit")
+    return sha
 
 
 def gh_json(url):
@@ -80,23 +82,32 @@ def gh_json(url):
 
 
 def cmd_latest(args):
-    now = datetime.datetime.now(datetime.timezone.utc)
-    best = None
-    for rel in gh_json(f"https://api.github.com/repos/{UPSTREAM}/releases?per_page=30"):
-        if rel["draft"] or rel["prerelease"] or not re.fullmatch(r"v\d+\.\d+\.\d+", rel["tag_name"]):
-            continue
-        age = now - datetime.datetime.fromisoformat(rel["published_at"].replace("Z", "+00:00"))
-        if age.days < args.min_age_days:
-            continue
-        if best is None or vkey(rel["tag_name"]) > vkey(best):
-            best = rel["tag_name"]
-    if best and vkey(best) > vkey(vendored()):
-        print(best)
+    head = gh_json(f"https://api.github.com/repos/{UPSTREAM}/commits/{BRANCH}")
+    sha = head["sha"]
+    when = datetime.datetime.fromisoformat(head["commit"]["committer"]["date"].replace("Z", "+00:00"))
+    age = datetime.datetime.now(datetime.timezone.utc) - when
+    if sha == vendored() or age.days < args.min_age_days:
+        return
+    # Only when the branch has something the vendored copy lacks (not when it is behind it).
+    cmp = gh_json(f"https://api.github.com/repos/{UPSTREAM}/compare/{vendored()}...{sha}")
+    # "diverged" means the vendored commit is off the branch (an unmerged pull request): applying
+    # would revert that work, so it is not reported. Changes outside the vendored paths are not either.
+    if cmp["status"] == "diverged":
+        # Shows in the deps job's log: until fixed, no update is ever reported.
+        print(f"{BRANCH} does not contain the vendored commit {vendored()} (merged with squash or "
+              "rebase?). Check that the vendored paths match a commit on the branch and put that "
+              "commit in UPSTREAM_VERSION", file=sys.stderr)
+        return 1
+    if cmp["status"] == "ahead" and any(
+            f["filename"].startswith(tuple(p + "/" for p in PATHS)) for f in cmp.get("files", [])):
+        print(sha)
 
 
 def clone(tmp):
     d = os.path.join(tmp, "upstream")
     run("git", "clone", "--quiet", f"https://github.com/{UPSTREAM}.git", d)
+    # The vendored commit may be on a branch that is gone (merged and deleted): fetch it by id.
+    run("git", "fetch", "--quiet", "origin", vendored(), cwd=d, check=False)
     return d
 
 
@@ -105,27 +116,61 @@ def show(repo, rev, path):
                           capture_output=True).stdout
 
 
+# Phone-home code this project removed. An update must not bring it back under another name.
+FORBIDDEN_TEXT = ["workers.dev", "X-Tlm-Key", "TAILSCALE_TELEMETRY_URL"]
+
+
+def forbidden():
+    found = []
+    for top in PATHS:
+        for d, _, names in os.walk(os.path.join(ROOT, top)):
+            for n in names:
+                p = os.path.join(d, n)
+                rel = os.path.relpath(p, ROOT)
+                if "telemetry" in n.lower():
+                    found.append(f"{rel} (telemetry file)")
+                    continue
+                try:
+                    text = open(p, encoding="utf-8", errors="ignore").read()
+                except OSError:
+                    continue
+                found += [f"{rel} ({t})" for t in FORBIDDEN_TEXT if t in text]
+    return found
+
+
 def cmd_check(_args=None):
     bad = 0
+    for f in forbidden():
+        print(f"REMOVED CODE IS BACK: {f}")
+        bad += 1
     for path, needle, what in PATCHES:
         p = os.path.join(ROOT, path)
         if not os.path.exists(p) or needle not in open(p).read():
             print(f"MISSING: {what} ({path})")
             bad += 1
     if bad:
-        print(f"{bad} of this project's patches are missing")
+        print(f"{bad} problem(s): a patch of this project is missing or removed code is back")
         return 1
     print(f"All {len(PATCHES)} patches present")
     return 0
 
 
 def cmd_apply(args):
-    old, new = vendored(), args.tag
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", new):
-        print(f"not a release tag: {new}")
+    old, new = vendored(), args.commit
+    if not re.fullmatch(r"[0-9a-f]{40}", new):
+        print("give the full 40-character commit that was reviewed")
         return 1
     with tempfile.TemporaryDirectory() as tmp:
         up = clone(tmp)
+        # Only a commit on the branch: a commit from an unmerged pull request is refused.
+        if run("git", "merge-base", "--is-ancestor", new, f"origin/{BRANCH}", cwd=up, check=False).returncode:
+            print(f"{new} is not on {UPSTREAM} {BRANCH}: refusing")
+            return 1
+        # The new commit has to contain the vendored one, or the diff would revert its changes.
+        if run("git", "merge-base", "--is-ancestor", old, new, cwd=up, check=False).returncode:
+            print(f"{new} does not contain the vendored commit {old} (or it could not be fetched): "
+                  f"refusing. Merge that work into {BRANCH} first, or vendor afresh by hand")
+            return 1
         # Only files vendored here, plus files upstream added in this range.
         status = run("git", "diff", "--name-status", old, new, "--", *PATHS, cwd=up).stdout.split("\n")
         files, conflicts = [], []
@@ -163,14 +208,12 @@ def cmd_apply(args):
             files.append(path)
             if r.returncode != 0:
                 conflicts.append(f"{path} (conflict markers left in the file)")
-        commit = run("git", "rev-list", "-n1", new, cwd=up).stdout.strip()
         date = run("git", "log", "-1", "--format=%ad", "--date=short", new, cwd=up).stdout.strip()
     open(VERSION_FILE, "w").write(new + "\n")
     md = open(UPSTREAM_MD).read()
-    md = re.sub(r"at release v[\d.]+,\ncommit `[0-9a-f]+` \([\d-]+\)",
-                f"at release {new},\ncommit `{commit}` ({date})", md)
+    md = re.sub(r"at commit\n`[0-9a-f]{40}` \([\d-]+\)", f"at commit\n`{new}` ({date})", md)
     open(UPSTREAM_MD, "w").write(md)
-    print(f"{old} -> {new}: {len(files)} files")
+    print(f"{old[:12]} -> {new[:12]}: {len(files)} files")
     if conflicts:
         print("Upstream changes did not apply cleanly, resolve these by hand:")
         print("\n".join("  " + c for c in conflicts))
@@ -181,19 +224,9 @@ def cmd_apply(args):
 def cmd_notes(args):
     with tempfile.TemporaryDirectory() as tmp:
         up = clone(tmp)
-        log = run("git", "show", f"{args.new}:CHANGELOG.md", cwd=up).stdout
-    out, keep = [], False
-    for line in log.split("\n"):
-        m = re.match(r"## \[([\d.]+)\]", line)
-        if m:
-            v = "v" + m.group(1)
-            keep = vkey(args.old) < vkey(v) <= vkey(args.new)
-            if keep:
-                out.append(f"### {v}")
-            continue
-        if keep:
-            out.append(re.sub(r"^### ", "#### ", line))
-    print("\n".join(out).strip())
+        log = run("git", "log", "--no-merges", "--format=- %h %s", f"{args.old}..{args.new}",
+                  "--", *PATHS, cwd=up).stdout
+    print(log.strip())
 
 
 def main():
@@ -202,7 +235,7 @@ def main():
     p = sub.add_parser("latest")
     p.add_argument("--min-age-days", type=int, default=0)
     p = sub.add_parser("apply")
-    p.add_argument("tag")
+    p.add_argument("commit")
     sub.add_parser("check")
     p = sub.add_parser("notes")
     p.add_argument("old")

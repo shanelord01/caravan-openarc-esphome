@@ -31,9 +31,6 @@ esp32:
   flash_size: 8MB
   framework:
     type: esp-idf
-    # Held on ESP-IDF 5.x: ESP-IDF 6 drops the cJSON and mbedTLS APIs the Tailscale component's
-    # microlink uses (Csontikka/esphome-tailscale#96). Move to 6 when a release fixes that.
-    version: 5.5.7
     sdkconfig_options:
       CONFIG_SPIRAM_USE_MALLOC: y
 

@@ -5,10 +5,11 @@
 # the ceiling button can change the aircon without the unit knowing. The next change sent from
 # here replaces their settings with the entity's. Nothing is sent at start-up.
 #
-# Every change, Off included, needs the sign-in that switches the lights, and is refused unless
-# "Air Conditioner Control" is turned on in Settings, Your van, the van template in use is Zone RV,
-# the unit is connected to the display, and mains power is connected or the inverter (Zone RV
-# output 50.21, Module 3 Output 10) is on.
+# Every change needs the sign-in that switches the lights, and is refused unless "Air Conditioner
+# Control" is turned on in Settings, Your van, and the van template in use is Zone RV. Anything
+# but Off is also refused unless the unit is connected to the display and mains power is
+# connected or the inverter (Zone RV output 50.21, Module 3 Output 10) is on. Off is always sent,
+# so a running aircon can be stopped without its handheld remote.
 
 remote_transmitter:
   id: ir_tx
