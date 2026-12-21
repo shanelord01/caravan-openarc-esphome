@@ -78,6 +78,8 @@ PATCHES = [
      "a Tailcat relay connection still down after its three tries is dialled again, 5 s backing off to 60 s"),
     ("microlink/components/microlink/src/ml_wg_mgr.c", "ml_tailcat_accept_endpoints(ml, peer_idx",
      "a phone's old addresses are dropped when it sends its new list, so it can still connect directly"),
+    ("microlink/components/microlink/src/ml_wg_mgr.c", "const int ep_read =",
+     "all of a phone's address list is read, so its local addresses after the eighth entry are used"),
     ("microlink/components/microlink/src/ml_derp.c", 'ML_DIAG("%s relay: connected to %s',
      "remote access diagnostics (VPN Detailed Log): relay lines"),
     ("microlink/components/microlink/components/wireguard_lwip/src/wireguardif.c", "ML_DIAG(\"WireGuard: handshake from",

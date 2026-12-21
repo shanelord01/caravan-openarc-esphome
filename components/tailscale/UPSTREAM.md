@@ -79,7 +79,8 @@ Marked `redarc-rbus-esphome:` in the code.
 - `ml_tailcat.c`, `ml_wg_mgr.c`: a Tailcat client's address list (CallMeMaybe) replaces the one before it
   (`ml_tailcat_accept_endpoints`), and is taken only from the client's own key over the relay. Each start of
   the phone app uses a new port, and old addresses were never dropped, so two starts filled the 8 slots and
-  later ones stayed on the relay. Tailnet peers are handled as before. Host test:
+  later ones stayed on the relay. All of its list is read, not only the first 8 entries (`ep_read`), as its
+  local addresses come after its public ones and can be past the eighth. Tailnet peers are handled as before. Host test:
   `test/tailcat_endpoints_test.c`.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
