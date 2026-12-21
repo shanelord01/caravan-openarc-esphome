@@ -33,6 +33,8 @@ NUMBER = re.compile(r'^[+\-]?[\d.,/:% ]+\s*(A|V|W|Wh|kWh|times|days ago|hours ag
 PATTERNS = [
     (r'^Step \d+ of \d+: .*$', 'Step {n} of {total}: {step}'),
     (r'^\d+ tablet$', '{n} tablet'),
+    (r'^Highest \d+%$', 'Highest {n}%'),
+    (r'^Lowest \d+%$', 'Lowest {n}%'),
     (r'^\d+ of \d+ left$', '{n} of {total} left'),
     (r'^\d+% charging$', '{n}% charging'),
     (r'^Display saved: .*$', 'Display saved: {address}'),
@@ -53,7 +55,8 @@ PATTERNS = [
 EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
          'Put back how it was. The unit restarts to apply the dimming.', 'Saved {file}',
          '{name} low', 'Screen', 'Streaming', 'Language', 'English',
-         'Automatic follows your phone or computer. Set on this device only.']
+         'Automatic follows your phone or computer. Set on this device only.',
+         'Highest {n}%', 'Lowest {n}%']
 
 
 def load(p):

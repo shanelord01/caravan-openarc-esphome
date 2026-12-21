@@ -1224,9 +1224,22 @@
 
   /* ----------------------------------------------------------------- help */
   // History the RedVision display keeps: each log is "newest,...,oldest".
-  function hlog(rx) { return txt(rx).split(',').map(function (x) { return x.trim() === '' ? NaN : +x; }).filter(isFinite); }
-  function hpct(rx) { return hlog(rx).filter(function (x) { return x <= 100; }); }   // 250 = calibrating
-  function hasHistory() { return hlog(/^battery hourly log$/i).length > 0 || hlog(/^solar daily log$/i).length > 0; }
+  // An entry that is blank, broken or out of range (250 = calibrating) stays in its place as NaN, a
+  // gap, so the entries after it keep their hour or day. Gaps at the old end are dropped.
+  function hlog(rx, top) {
+    var t = txt(rx).trim(), a = t === '' ? [] : t.split(',').map(function (x) {
+      var v = x.trim() === '' ? NaN : +x;
+      return isFinite(v) && v >= 0 && (top === undefined || v <= top) ? v : NaN;
+    });
+    while (a.length && isNaN(a[a.length - 1])) a.pop();
+    return a;
+  }
+  function hpct(rx) { return hlog(rx, 100); }
+  function real(a) { return a.filter(isFinite); }
+  function hasHistory() {
+    return [hpct(/^battery hourly log$/i), hpct(/^battery daily lowest log$/i), hpct(/^battery daily highest log$/i),
+      hlog(/^solar daily log$/i), hlog(/^solar hourly log$/i)].some(function (a) { return a.length > 0; });
+  }
   var hsel = {};          // history chart -> index the owner tapped
   function wh(v) { return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + ' kWh' : Math.round(v) + ' Wh'; }
   function niceMax(m) {
@@ -1237,17 +1250,31 @@
   }
   // One chart, oldest on the left. kind: line, bars or range (lo..hi). Tapping a column shows its value.
   function hchart(id, kind, vals, max, lab, fmtv, hi) {
-    var n = vals.length, bw = 300 / n, sel = hsel[id], y = function (v) { return (100 - Math.max(0, Math.min(v, max)) / max * 96).toFixed(1); };
+    var n = vals.length, bw = 300 / n, sel = hsel[id] < n ? hsel[id] : undefined, y = function (v) { return (100 - Math.max(0, Math.min(v, max)) / max * 96).toFixed(1); };
     var s = '', i, x;
     [0.25, 0.5, 0.75, 1].forEach(function (f) { s += '<line class="gl" x1="0" x2="300" y1="' + y(max * f) + '" y2="' + y(max * f) + '" vector-effect="non-scaling-stroke"/>'; });
     if (kind === 'line') {
-      var pts = vals.map(function (v, j) { return ((j + 0.5) * bw).toFixed(1) + ',' + y(v); });
-      s += '<path class="ar" d="M' + ((0.5) * bw).toFixed(1) + ',100L' + pts.join('L') + 'L' + ((n - 0.5) * bw).toFixed(1) + ',100Z"/>' +
-        '<path class="ln" d="M' + pts.join('L') + '" vector-effect="non-scaling-stroke"/>';
+      // A gap breaks the line: each run of readings is its own piece.
+      var runs = [], run = null, ar = '', ln = '';
+      vals.forEach(function (v, j) {
+        if (!isFinite(v)) { run = null; return; }
+        if (!run) runs.push(run = []);
+        run.push({ x: ((j + 0.5) * bw).toFixed(1), p: ((j + 0.5) * bw).toFixed(1) + ',' + y(v) });
+      });
+      runs.forEach(function (r) {
+        var pts = r.map(function (q) { return q.p; });
+        if (pts.length === 1) pts.push(pts[0]);   // one reading alone: a dot
+        ar += 'M' + r[0].x + ',100L' + pts.join('L') + 'L' + r[r.length - 1].x + ',100Z';
+        ln += 'M' + pts.join('L');
+      });
+      if (ln) s += '<path class="ar" d="' + ar + '"/><path class="ln" d="' + ln + '" vector-effect="non-scaling-stroke"/>';
       if (sel !== undefined) { x = ((sel + 0.5) * bw).toFixed(1); s += '<line class="cur" x1="' + x + '" x2="' + x + '" y1="0" y2="100" vector-effect="non-scaling-stroke"/>'; }
     } else {
       for (i = 0; i < n; i++) {
-        var v = vals[i], top = kind === 'range' ? hi[i] : v, bot = kind === 'range' ? v : 0, yt = +y(top), yb = +y(bot);
+        var v = vals[i], top = kind === 'range' ? hi[i] : v, bot = kind === 'range' ? v : 0;
+        if (kind === 'range') { if (!isFinite(top)) top = v; if (!isFinite(bot)) bot = v = top; }
+        if (!isFinite(top) || !isFinite(bot)) continue;   // a gap: no bar
+        var yt = +y(top), yb = +y(bot);
         if (yb - yt < 1.2) yt = yb - 1.2;
         s += '<rect class="br' + (kind === 'range' && v <= 25 ? ' low' : '') + (kind === 'bars' && !(v > 0) ? ' zero' : '') + (sel === i ? ' sel' : '') + '" x="' + (i * bw + bw * 0.18).toFixed(1) + '" width="' + (bw * 0.64).toFixed(1) +
           '" y="' + yt.toFixed(1) + '" height="' + (yb - yt).toFixed(1) + '"/>';
@@ -1265,35 +1292,46 @@
   function historyView() {
     var socH = hpct(/^battery hourly log$/i), lo = hpct(/^battery daily lowest log$/i), hi = hpct(/^battery daily highest log$/i),
       solD = hlog(/^solar daily log$/i), solH = hlog(/^solar hourly log$/i);
+    var sum = function (a) { return real(a).reduce(function (x, y) { return x + y; }, 0); };
+    var whv = function (v) { return isFinite(v) ? wh(v) : 'No reading'; };
     var hour = function (k) { return k === 0 ? 'This hour' : k === 1 ? '1 hour ago' : k + ' hours ago'; };
     var h = '<header>' + back('home') + '<div class="hd"><h1>History</h1></div></header><main class="hist">';
-    if (!socH.length && !lo.length && !solD.length) return h + '<section class="glass card"><p class="mut">No history yet. ' +
+    if (!socH.length && !lo.length && !hi.length && !solD.length && !solH.length) return h + '<section class="glass card"><p class="mut">No history yet. ' +
       'The unit reads it from the display every 15 minutes.</p></section></main>';
-    var rev = function (a) { return a.slice().reverse(); }, pc = function (v) { return Math.round(v) + '%'; };
+    var rev = function (a) { return a.slice().reverse(); }, pc = function (v) { return isFinite(v) ? Math.round(v) + '%' : 'No reading'; };
     if (socH.length) {
       var sh = rev(socH);
-      var smin = Math.min.apply(null, socH), smax = Math.max.apply(null, socH);
+      var smin = Math.min.apply(null, real(socH)), smax = Math.max.apply(null, real(socH));
       h += hcard('battery', 'Battery, last 24 hours', smin === smax ? 'Steady at <b>' + pc(smin) + '</b>' : 'Lowest <b>' + pc(smin) + '</b>, highest <b>' + pc(smax) + '</b>',
-        hchart('soch', 'line', sh, 100, hour, function (i, m) { return i < 0 ? '100%' : pc(sh[i]); }), (sh.length - 1) + ' hours ago', 'Now');
+        hchart('soch', 'line', sh, 100, hour, function (i, m) { return i < 0 ? '100%' : pc(sh[i]); }), sh.length > 1 ? (sh.length - 1) + ' hours ago' : '', 'Now');
     }
-    if (lo.length) {
-      var n = hi.length ? Math.min(lo.length, hi.length) : lo.length, l = rev(lo.slice(0, n)), u = hi.length ? rev(hi.slice(0, n)) : l.slice();
-      var day = function (k) { return k === 0 ? 'Yesterday' : (k + 1) + ' days ago'; }, low = Math.min.apply(null, l), at = n - 1 - l.lastIndexOf(low);
-      h += hcard('battery', 'Battery, each day', 'Lowest <b>' + pc(low) + '</b> ' + day(at).toLowerCase(),
-        hchart('socd', 'range', l, 100, day, function (i) { return i < 0 ? '100%' : l[i] === u[i] ? pc(l[i]) : pc(l[i]) + ' to ' + pc(u[i]); }, u),
-        n + ' days ago', 'Yesterday');
+    if (lo.length || hi.length) {
+      // Lowest and highest pair by day, gaps included, so a missing day never moves the others.
+      var n = Math.max(lo.length, hi.length), l = [], u = [];
+      for (var d = n - 1; d >= 0; d--) { l.push(d < lo.length ? lo[d] : NaN); u.push(d < hi.length ? hi[d] : NaN); }
+      if (!hi.length) u = l.slice();
+      var day = function (k) { return k === 0 ? 'Yesterday' : (k + 1) + ' days ago'; }, low = Math.min.apply(null, real(l)), at = n - 1 - l.lastIndexOf(low);
+      var span = function (i) {
+        var a = l[i], b = u[i];
+        if (!isFinite(a)) return isFinite(b) && lo.length ? 'Highest ' + pc(b) : pc(b);   // one of the two missing: say which
+        if (!isFinite(b)) return hi.length ? 'Lowest ' + pc(a) : pc(a);
+        return a === b ? pc(a) : pc(a) + ' to ' + pc(b);
+      };
+      h += hcard('battery', 'Battery, each day', isFinite(low) ? 'Lowest <b>' + pc(low) + '</b> ' + day(at).toLowerCase() : 'No daily lowest yet',
+        hchart('socd', 'range', l, 100, day, function (i) { return i < 0 ? '100%' : span(i); }, u),
+        n > 1 ? n + ' days ago' : '', 'Yesterday');
     }
     if (solD.length) {
-      var sd = rev(solD), tot = solD.reduce(function (a, b) { return a + b; }, 0), mx = niceMax(Math.max.apply(null, solD));
+      var sd = rev(solD), tot = sum(solD), mx = niceMax(Math.max.apply(null, real(solD)));
       var dday = function (k) { return k === 0 ? 'Today' : k === 1 ? 'Yesterday' : k + ' days ago'; };
-      h += hcard('sun', 'Solar, each day', 'Today <b>' + wh(solD[0]) + '</b>' + (solD.length > 1 ? ', yesterday <b>' + wh(solD[1]) + '</b>' : '') +
-        ', ' + solD.length + ' days <b>' + wh(tot) + '</b>',
-        hchart('sold', 'bars', sd, mx, dday, function (i, m) { return i < 0 ? wh(m) : wh(sd[i]); }), (sd.length - 1) + ' days ago', 'Today');
+      h += hcard('sun', 'Solar, each day', 'Today <b>' + whv(solD[0]) + '</b>' + (solD.length > 1 ? ', yesterday <b>' + whv(solD[1]) + '</b>' : '') +
+        ', ' + real(solD).length + ' days <b>' + wh(tot) + '</b>',
+        hchart('sold', 'bars', sd, mx, dday, function (i, m) { return i < 0 ? wh(m) : whv(sd[i]); }), sd.length > 1 ? (sd.length - 1) + ' days ago' : '', 'Today');
     }
     if (solH.length) {
-      var so = rev(solH), mh = niceMax(Math.max.apply(null, solH)), th = solH.reduce(function (a, b) { return a + b; }, 0);
+      var so = rev(solH), mh = niceMax(Math.max.apply(null, real(solH))), th = sum(solH);
       h += hcard('sun', 'Solar, last 24 hours', 'Total <b>' + wh(th) + '</b>',
-        hchart('solh', 'bars', so, mh, hour, function (i, m) { return i < 0 ? wh(m) : wh(so[i]); }), (so.length - 1) + ' hours ago', 'Now');
+        hchart('solh', 'bars', so, mh, hour, function (i, m) { return i < 0 ? wh(m) : whv(so[i]); }), so.length > 1 ? (so.length - 1) + ' hours ago' : '', 'Now');
     }
     return h + '<p class="mut hnote">From the RedVision display, read every 15 minutes. Tap a column for its value.</p></main>';
   }
