@@ -99,6 +99,7 @@ struct wg_peer_dest {
 };
 
 #include "esp_log.h"
+#include "ml_diag.h"   /* redarc-rbus-esphome: remote access diagnostics */
 
 // redarc-rbus-esphome: the linear copy of an outgoing packet goes in PSRAM first; internal RAM is
 // what Wi-Fi needs. Freed with mem_free(), which is free() here.
@@ -542,6 +543,7 @@ static void wireguardif_process_response_message(struct wireguard_device *device
 		wg_hs_unlock();
 		// Packet bad
 		ESP_LOGW(WG_TAG, "Handshake response rejected (crypto check failed)");
+		ML_DIAG("WireGuard: handshake reply rejected (crypto check failed)");
 		return;
 	}
 	wg_state_lock();
@@ -555,6 +557,12 @@ static void wireguardif_process_response_message(struct wireguard_device *device
 
 	// Packet is good — identify the peer
 	uint8_t wg_idx = wireguard_peer_index(device, peer);
+	if (ml_diag_on) {
+		char a[IPADDR_STRLEN_MAX];
+		ML_DIAG("WireGuard: handshake complete with %02x%02x%02x%02x via %s port %u",
+		        ML_DIAG_K4(peer->public_key),
+		        ip_addr_isany(addr) ? "relay" : ipaddr_ntoa_r(addr, a, sizeof(a)), port);
+	}
 	ESP_LOGI(WG_TAG, "Handshake complete (initiator): wg_idx=%u key=%02x%02x%02x%02x via %s:%u",
 	       wg_idx,
 	       peer->public_key[0], peer->public_key[1],
@@ -1014,6 +1022,13 @@ void wireguardif_network_rx(void *arg, struct udp_pcb *pcb, struct pbuf *p, cons
 					}
 					wg_hs_unlock();
 
+					if (ml_diag_on) {
+						char a[IPADDR_STRLEN_MAX];
+						ML_DIAG("WireGuard: handshake from %02x%02x%02x%02x accepted via %s port %u%s",
+						        ML_DIAG_K4(dest.public_key),
+						        ip_addr_isany(addr) ? "relay" : ipaddr_ntoa_r(addr, a, sizeof(a)), port,
+						        resp_ok ? "" : ", but the reply could not be built");
+					}
 					ESP_LOGI(WG_TAG, "Handshake initiation accepted (responder): wg_idx=%u key=%02x%02x%02x%02x via %s:%u",
 					       wireguard_peer_index(device, peer),
 					       dest.public_key[0], dest.public_key[1],
@@ -1029,9 +1044,11 @@ void wireguardif_network_rx(void *arg, struct udp_pcb *pcb, struct pbuf *p, cons
 				} else {
 					wg_hs_unlock();
 					ESP_LOGW(WG_TAG, "Handshake initiation rejected (unknown peer, bad keys or replayed timestamp)");
+					ML_DIAG("WireGuard: handshake rejected (unknown peer, bad keys or replayed timestamp)");
 				}
 			} else {
 				ESP_LOGD(WG_TAG, "Handshake initiation dropped: MAC check failed");
+				ML_DIAG("WireGuard: handshake dropped, not addressed to this unit's key (MAC check failed)");
 			}
 			break;
 

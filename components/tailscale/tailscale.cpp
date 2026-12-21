@@ -24,6 +24,7 @@
 #include "lwip/ip_addr.h"
 #include "lwip/tcpip.h"
 #include "nvs.h"
+#include "ml_diag.h"  // redarc-rbus-esphome: remote access diagnostics
 #include "esp_sntp.h"
 
 // redarc-rbus-esphome: crash guard. A VPN that crashes the unit soon after it starts would
@@ -77,7 +78,13 @@ static void microlink_stop_task(void *arg) {
   vTaskDelete(nullptr);
 }
 
+// redarc-rbus-esphome: the VPN library's diagnostics lines (ml_diag.h) go to the ESPHome logger
+// under their own tag, so they reach the page's log and /events at INFO. Called from the VPN tasks.
+static void vpn_diag_sink(const char *line) { ESP_LOGI("vpn_diag", "%s", line); }
+
 void TailscaleComponent::apply_debug_log(bool enabled) {
+  ml_diag_set_sink(vpn_diag_sink);
+  ml_diag_set_enabled(enabled);
   esp_log_level_t level = enabled ? ESP_LOG_INFO : ESP_LOG_WARN;
   esp_log_level_set("tailscale", level);
   esp_log_level_set("ml_coord", level);

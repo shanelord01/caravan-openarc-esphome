@@ -59,6 +59,16 @@ Marked `redarc-rbus-esphome:` in the code.
 - `wireguard-platform-esp32.c`: on the first boot after updating from firmware that kept
   `wg_tai_base`, handshake stamps start 30 days above it (that firmware assumed a boot ran under a day), so
   peers do not drop the unit's handshakes as replays.
+- `ml_diag.h`, `ml_diag.c` (new), `ml_derp.c`, `ml_net_io.c`, `ml_wg_mgr.c`, `wireguardif.c`,
+  `microlink_internal.h`, `tailscale.cpp`: remote access diagnostics. With the VPN Detailed Log switch on,
+  each relay connection, each relayed or direct disco, Tailcat join and WireGuard handshake packet (with
+  the sender's first 4 key bytes and the path), why one is ignored, each handshake result and a relay
+  summary each minute go to the ESPHome log under the tag `vpn_diag`, at most 20 lines a second. The
+  release build compiles out the library's own INFO and DEBUG lines, so the switch did nothing visible
+  before. Off, it costs one flag check per packet.
+- `ml_derp.c`: a relay connection with nothing received for 75 s (relays send a keepalive every 60 s) is
+  sent a ping, and reconnected if nothing comes back within 20 s. Before, a connection the network had
+  dropped stayed "connected" until a send failed, and relayed packets were lost meanwhile.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
 A tailnet whose policy does not let Home Assistant reach the unit stops working until the policy

@@ -103,6 +103,9 @@ crash_report:
 
 logger:
   level: INFO
+  # Lines logged from other tasks wait here for the main loop. 768 by default (about 6 lines): the
+  # VPN Detailed Log can send a burst of 20, and lines that do not fit never reach the page.
+  task_log_buffer_size: 2048
 
 api:
   # No key in the firmware: Home Assistant sets one when the device is added, kept in flash.

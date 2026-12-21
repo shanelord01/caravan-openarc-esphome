@@ -70,6 +70,14 @@ PATCHES = [
      "ts_load_legacy_base", "handshake stamps start above the old firmware's saved base"),
     ("firmware/caravan-tailscale.yaml", "netcheck_override: true",
      "home relay picked by measured latency (upstream netcheck_override)"),
+    ("microlink/components/microlink/src/ml_derp.c", "ML_RELAY_PROBE_WAIT_MS",
+     "a relay link that has gone quiet is pinged, and replaced if the ping gets no answer"),
+    ("microlink/components/microlink/src/ml_derp.c", 'ML_DIAG("%s relay: connected to %s',
+     "remote access diagnostics (VPN Detailed Log): relay lines"),
+    ("microlink/components/microlink/components/wireguard_lwip/src/wireguardif.c", "ML_DIAG(\"WireGuard: handshake from",
+     "remote access diagnostics (VPN Detailed Log): handshake results"),
+    ("components/tailscale/tailscale.cpp", "ml_diag_set_enabled(enabled);",
+     "remote access diagnostics follow the VPN Detailed Log switch"),
 ]
 
 
