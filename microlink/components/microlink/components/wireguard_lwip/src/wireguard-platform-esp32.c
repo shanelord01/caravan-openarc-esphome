@@ -77,9 +77,10 @@ static uint64_t ts_load_floor(void) {
 
 /* redarc-rbus-esphome: firmware before the ts_floor scheme kept a per-boot base in the
  * "microlink" namespace as "wg_tai_base", moved a day ahead on every boot without synced time, so
- * it can be ahead of real time. Peers have seen stamps from it. Start above it the way that
- * firmware did on its own next boot, so the first unsynced boot after an update is not dropped
- * as a replay. Returns 0 when there is no old base. */
+ * it can be ahead of real time. Peers have seen base + uptime from it. Start 30 days above it
+ * (that firmware assumed a boot ran under a day), so the first unsynced boot after an update is
+ * not dropped as a replay. Being ahead costs nothing: peers only want each stamp newer. Returns 0
+ * when there is no old base. */
 static uint64_t ts_load_legacy_base(void) {
     nvs_handle_t h;
     uint64_t v = 0;
@@ -90,7 +91,7 @@ static uint64_t ts_load_legacy_base(void) {
         }
         nvs_close(h);
     }
-    return v ? v + 86400ULL : 0;
+    return v ? v + 30ULL * 86400ULL : 0;
 }
 
 static esp_err_t ts_store_floor(uint64_t v) {
