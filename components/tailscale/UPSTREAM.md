@@ -69,6 +69,9 @@ Marked `redarc-rbus-esphome:` in the code.
 - `ml_derp.c`: a relay connection with nothing received for 75 s (relays send a keepalive every 60 s) is
   sent a ping, and reconnected if nothing comes back within 20 s. Before, a connection the network had
   dropped stayed "connected" until a send failed, and relayed packets were lost meanwhile.
+- `ml_derp.c`: a relay write may make no progress for 5 s (`ML_RELAY_WRITE_WAIT_MS`) before the
+  link is dropped, instead of 500 ms. On a lossy mobile link a resent TCP segment often holds the
+  send buffer full for over a second, and the short wait dropped working relay links.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
 A tailnet whose policy does not let Home Assistant reach the unit stops working until the policy

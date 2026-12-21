@@ -72,6 +72,8 @@ PATCHES = [
      "home relay picked by measured latency (upstream netcheck_override)"),
     ("microlink/components/microlink/src/ml_derp.c", "ML_RELAY_PROBE_WAIT_MS",
      "a relay link that has gone quiet is pinged, and replaced if the ping gets no answer"),
+    ("microlink/components/microlink/src/ml_derp.c", "ML_RELAY_WRITE_WAIT_MS",
+     "a relay write may wait 5 s for the link instead of 500 ms before the link is dropped"),
     ("microlink/components/microlink/src/ml_derp.c", 'ML_DIAG("%s relay: connected to %s',
      "remote access diagnostics (VPN Detailed Log): relay lines"),
     ("microlink/components/microlink/components/wireguard_lwip/src/wireguardif.c", "ML_DIAG(\"WireGuard: handshake from",

@@ -146,6 +146,7 @@ static void derp_tls_abort(ml_relay_t *r, int sock) {
 }
 
 /* redarc-rbus-esphome: quiet-link check (ml_relay_io_task). Relays send a keepalive every 60 s. */
+#define ML_RELAY_WRITE_WAIT_MS 5000
 #define ML_RELAY_QUIET_MS       75000
 #define ML_RELAY_PROBE_WAIT_MS  20000
 
@@ -235,7 +236,10 @@ static esp_err_t derp_recv_frame_header(ml_relay_t *r, uint8_t *type,
 static int derp_tls_write_all(ml_relay_t *r, const uint8_t *data, size_t len) {
     size_t written = 0;
     int retries = 0;
-    const int max_retries = 50;  /* 50 * 10ms = 500ms max */
+    /* How long a write may make no progress before the link is given up. On a lossy mobile link a
+     * lost TCP segment holds the send buffer full while it is resent, often for well over a second,
+     * and 500 ms dropped healthy links there. Any progress resets the count. */
+    const int max_retries = ML_RELAY_WRITE_WAIT_MS / 10;
 
     while (written < len) {
         int ret = mbedtls_ssl_write(&r->conn->ssl, data + written, len - written);
