@@ -1429,7 +1429,7 @@
       '<p><b>In the van only:</b> <code translate="no">http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
       '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere while the Tailscale app is on.</p>' +
       (vpn ? '<p><b>With Tailscale on this unit:</b> <code translate="no">http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
-        : '<p><b>With Tailscale on this unit (AtomS3R):</b> use the unit\'s Tailscale address, shown in Settings, Connection, Tailscale once it is connected.</p>') +
+        : '<p><b>With Tailscale on this unit:</b> use the unit\'s Tailscale address, shown in Settings, Connection, Tailscale once it is connected.</p>') +
       '<p class="mut">Start the address with <b>http://</b>, not https.</p></section>';
     h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +

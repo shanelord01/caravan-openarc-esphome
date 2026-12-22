@@ -1,4 +1,4 @@
-# Tailscale on the unit itself (AtomS3R build). The unit joins your tailnet as its own device,
+# Tailscale on the unit itself (AtomS3R and Freenove builds). The unit joins your tailnet as its own device,
 # so the page and Home Assistant can reach it from anywhere. Nothing happens until an auth key
 # is pasted on the page (Settings, Connection, Tailscale). The key is kept on the unit, not in the
 # firmware. Use a tagged, pre-approved key: anyone holding the unit could read it from flash.

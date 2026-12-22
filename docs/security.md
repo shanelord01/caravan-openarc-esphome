@@ -5,7 +5,7 @@ Can someone hack into the van's REDARC system through this? This page explains w
 ## What the unit can and can't do
 
 - **Mostly, it switches.** It turns on and off what RedVision already lets you switch: lights, pumps, the fridge circuit and so on, and reads the battery, charging and tanks. An admin can also change some charger settings. It can't change how your REDARC system is wired or set up, or the display's own settings.
-- **It isn't on the internet by itself.** The page only works on the van's Wi-Fi. There is no cloud account and no app to sign in to. To reach it from away, you add Tailscale, a private network that only your own devices can join (see [remote access](remote-access.md)). The AtomS3R build can also use Openarc Remote, which goes through a tailcat.dev relay. The relay passes encrypted traffic between the unit and your paired phones and can't read it.
+- **It isn't on the internet by itself.** The page only works on the van's Wi-Fi. There is no cloud account and no app to sign in to. To reach it from away, you add Tailscale, a private network that only your own devices can join (see [remote access](remote-access.md)). The AtomS3R and Freenove builds can also use Openarc Remote, which goes through a tailcat.dev relay. The relay passes encrypted traffic between the unit and your paired phones and can't read it.
 - **It talks to the display over Bluetooth, paired once.** Pairing needs the 6-digit code shown on the display, so it can't be done from outside the van.
 
 ## What protects it
