@@ -1211,8 +1211,8 @@
       var mode = find(/connection$/i, 'select');
       h += '<div class="hero">' + ic('bt', 40) + '</div><h3>How should it connect?</h3>' +
         '<p>The display talks to one thing at a time: this unit or the RedVision app.</p>';
-      if (mode) [['Connect when in use', 'Connects when you open the page or app. Checks every few minutes to update Home Assistant.'],
-        ['Stay connected', 'Switches respond instantly, but the phone app can\'t connect.'],
+      if (mode) [['Connect when in use', 'Best if you still use the RedVision app sometimes. Connects while the page or app is open, and checks every few minutes for Home Assistant.'],
+        ['Always on', 'For a kiosk tablet, or Home Assistant and dashboard data 24/7. The RedVision app can\'t connect.'],
         ['Off (phone app)', 'Leaves the display to the phone app.']].forEach(function (o) {
           h += '<button class="opt' + (mode.state === o[0] ? ' sel' : '') + '" data-act="wizmode" data-n="' + o[0] + '"><b>' + o[0] + '</b><span>' + o[1] + '</span></button>';
         });
@@ -1385,7 +1385,7 @@
         (l ? '<b>' + l.a.toFixed(1) + ' A</b><em>' + l.n + (l.n > 1 ? ' times' : ' time') + '</em>' : '<em class="w">Not learned yet</em>') + '</div>';
     });
     return h + '</section><p class="mut hnote">Mixed is everything not on a switch, like fans and always-on gear. ' +
-      'It learns faster on Stay connected.</p></main>';
+      'It learns faster when the connection is set to Always on.</p></main>';
   }
   // Settings, Your van: turn the air conditioner control on or off. Zone RV vans with an S3R only.
   function acCard() {
@@ -1434,8 +1434,10 @@
     h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
       '<p class="mut">The display talks to one device at a time: this unit or the RedVision app. ' +
-      '<b>Connect when in use</b> connects when you open the page or app, and checks every few minutes to update Home Assistant. <b>Stay connected</b> blocks the RedVision app. <b>Off</b> leaves the display to it.</p>' +
-      '<p class="mut">Switches only work while connected. The RedVision app can connect about 2 minutes after you close the page.</p></section>';
+      '<b>Always on</b> suits a kiosk tablet, or Home Assistant and dashboard data 24/7. The RedVision app can\'t connect. ' +
+      '<b>Connect when in use</b> suits you if you still use the RedVision app sometimes. It connects while the page or app is open, and checks every few minutes for Home Assistant. ' +
+      '<b>Off</b> leaves the display to the RedVision app.</p>' +
+      '<p class="mut">Switches only work while connected. On Connect when in use, the RedVision app can connect about 2 minutes after you close the page and app.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
       '<p class="mut">Names come from RedVision. Change them in Settings, Your van, Switches and template. ' +
       'Circuits RedVision runs itself aren\'t listed. <b>Option</b> marks circuits only some vans have.</p></section>';
@@ -1545,7 +1547,7 @@
       e = find(/^screen brightness$/i, 'number');
       if (!e) return null;
       var off = find(/^screen off after$/i, 'select'), o = off && off.state;
-      return parts([isFinite(parseFloat(e.value)) && parseFloat(e.value) + '%', o && (o === 'Never' ? 'Always on' : 'Off after ' + o)]);
+      return parts([isFinite(parseFloat(e.value)) && parseFloat(e.value) + '%', o && (o === 'Never' ? 'Screen always on' : 'Off after ' + o)]);
     }
     if (k === 'pages') {
       var ps = ['charging', 'tanks', 'connections', 'address'].map(function (p) { return find(new RegExp('^screen ' + p + ' page$', 'i'), 'switch'); }).filter(Boolean);
@@ -1781,7 +1783,8 @@
         h += '<option value="' + esc(o) + '"' + (o === mode.state ? ' selected' : '') + '>' + esc(o) + '</option>';
       });
       h += '</select></label><p class="mut">The display talks to one device at a time. ' +
-        '"Connect when in use" connects when you open the page or app, and checks every few minutes to update Home Assistant. "Stay connected" blocks the RedVision app.</p>';
+        '"Always on" suits a kiosk tablet, or Home Assistant and dashboard data 24/7, but the RedVision app can\'t connect. ' +
+        '"Connect when in use" suits you if you still use the RedVision app sometimes. It connects while the page or app is open, and checks every few minutes for Home Assistant.</p>';
     }
     return h + '<button class="b wide" data-act="checknow">Connect now</button></section>';
   }
@@ -2458,7 +2461,7 @@
       }
       if (step === 1) {   // pairing needs the unit to stay connected
         var md0 = find(/connection$/i, 'select');
-        if (md0 && md0.state !== 'Stay connected') post('select', md0.name, 'set', '?option=' + encodeURIComponent('Stay connected'));
+        if (md0 && md0.state !== 'Always on') post('select', md0.name, 'set', '?option=' + encodeURIComponent('Always on'));
       }
       step = Math.min(step + 1, STEPS.length - 1); window.scrollTo(0, 0);
     }

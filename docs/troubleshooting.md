@@ -29,7 +29,7 @@ The unit talks to the RedVision display over Bluetooth, and the display can only
 
 - **The RedVision phone app is open.** Close it. The unit then connects by itself, unless its connection is set to **Off (phone app)** (Settings, **Display**, **Bluetooth**).
 - **Tap Connect now** on the home page to connect straight away.
-- **The RedVision app can't connect.** Close the unit's page and Openarc Remote on every device, including a wall tablet, and wait 2 minutes. On **Stay connected** the RedVision app can't connect at all.
+- **The RedVision app can't connect.** Close the unit's page and Openarc Remote on every device, including a wall tablet, and wait 2 minutes. On **Always on** the RedVision app can't connect at all.
 - **Too far away.** Move the unit closer to the display, with less metal in between. In Home Assistant, **BLE Signal** shows the strength: around -70 dBm or better is good.
 - **Needs pairing again.** If the page asks for pairing, open Settings, **Display**, **Pairing**, and follow the steps there, or use **Run setup again**.
 

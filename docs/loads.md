@@ -44,7 +44,7 @@ The split appears on the home page once the unit has learned at least one switch
 
 To teach it quickly:
 
-1. In Settings, **Display**, **Bluetooth**, set the connection to **Stay connected**. The unit only learns while it's connected to the display, so on **Connect when in use** it misses changes made while the page and app are closed.
+1. In Settings, **Display**, **Bluetooth**, set the connection to **Always on**. The unit only learns while it's connected to the display, so on **Connect when in use** it misses changes made while the page and app are closed.
 2. Turn things on and off one at a time. Leave each one on for at least **6 seconds**, and wait about 6 seconds before the next. The unit needs a few seconds of steady load either side of a change to measure it.
 3. Do each switch two or three times.
 

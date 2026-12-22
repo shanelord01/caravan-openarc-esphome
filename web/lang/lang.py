@@ -57,7 +57,7 @@ PATTERNS = [
 # Messages built from parts in caravan_ui.js, which the demo does not show.
 EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
          'Put back how it was. The unit restarts to apply the dimming.', 'Saved {file}',
-         '{name} low', '{name} template', '{n} switch learned', '{n} hidden', 'All shown', 'Always on', 'Off after {time}', '{n} phone paired',
+         '{name} low', '{name} template', '{n} switch learned', '{n} hidden', 'All shown', 'Always on', 'Screen always on', 'Off after {time}', '{n} phone paired',
          '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.',
          'Highest {n}%', 'Lowest {n}%',

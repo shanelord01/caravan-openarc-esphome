@@ -83,9 +83,9 @@ esphome:
         - lambda: |-
             if (!id(display_mac).state.empty())
               id(redarc_hub).set_remote_mac(id(display_mac).state);
-            // A restart only connects to the display if set to "Stay connected", so the RedVision
+            // A restart only connects to the display if set to "Always on", so the RedVision
             // app is never pushed off by a reboot.
-            id(redarc_hub).set_wanted(id(connection_mode).current_option() == "Stay connected");
+            id(redarc_hub).set_wanted(id(connection_mode).current_option() == "Always on");
             // Show the saved Wi-Fi names on the page. Passwords are never shown.
             id(wifi_name_1).publish_state(id(wifi_ssid_1));
             id(wifi_name_2).publish_state(id(wifi_ssid_2));
@@ -305,7 +305,7 @@ select:
     optimistic: true
     restore_value: true
     options:
-      - Stay connected
+      - Always on
       - Connect when in use
       - Off (phone app)
     initial_option: Connect when in use
@@ -313,7 +313,7 @@ select:
       - lambda: |-
           id(in_use) = false;   // set again within a second if the page or app is open
           // For "Connect when in use" the 1 s interval below decides: no drop if already connected.
-          if (x != "Connect when in use") id(redarc_hub).set_wanted(x == "Stay connected");
+          if (x != "Connect when in use") id(redarc_hub).set_wanted(x == "Always on");
       - if:
           condition:
             lambda: return x == "Connect when in use";
@@ -356,7 +356,7 @@ script:
                       timeout: 45s
             - if:
                 condition:
-                  lambda: return id(connection_mode).current_option() != "Stay connected" && !id(in_use);
+                  lambda: return id(connection_mode).current_option() != "Always on" && !id(in_use);
                 then:
                   - lambda: id(redarc_hub).set_wanted(false);
 
@@ -408,7 +408,7 @@ button:
     on_press:
       - select.set:
           id: connection_mode
-          option: Stay connected
+          option: Always on
       - lambda: "id(redarc_hub).pair_now();"
   - platform: template
     name: "Check Now"
