@@ -61,6 +61,15 @@ Marked `redarc-rbus-esphome:` in the code.
 - `wireguard-platform-esp32.c`: on the first boot after updating from firmware that kept
   `wg_tai_base`, handshake stamps start 30 days above it (that firmware assumed a boot ran under a day), so
   peers do not drop the unit's handshakes as replays.
+- `ml_key_renew.h`, `ml_key_renew.c` (new), `ml_coord.c`, `microlink.c`, `microlink_internal.h`,
+  `CMakeLists.txt`: when the control plane says the node key has expired, the unit registers with a new
+  one and restarts the VPN with it. The old key is kept until the new one is accepted. Also in
+  esphome-tailcat; here the NVS access runs through `ml_flash_safe`.
+  Long-poll updates are read for the expiry too, and the public key is derived from the private one at
+  start.
+- `nacl_box.c`: the shared-key cache grows with `max_peers`. Also in esphome-tailcat.
+- `microlink.c`, `ml_coord.c`, `tailscale.cpp`: a slot left by a removed peer no longer counts as a peer,
+  and the key expiry date is cleared when expiry is turned off. Also in esphome-tailcat.
 - `ml_diag.h`, `ml_diag.c` (new), `ml_derp.c`, `ml_net_io.c`, `ml_wg_mgr.c`, `wireguardif.c`,
   `microlink_internal.h`, `tailscale.cpp`: remote access diagnostics. With the VPN Detailed Log switch on,
   each relay connection, each relayed or direct disco, Tailcat join and WireGuard handshake packet (with
