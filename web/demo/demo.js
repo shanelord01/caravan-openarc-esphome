@@ -150,7 +150,7 @@
   add('binary_sensor', 'VPN Connected', true);
   add('text_sensor', 'VPN IP', '100.101.102.103');
   add('text_sensor', 'VPN Setup Hint', '');
-  add('text_sensor', 'VPN Auth Key Source', 'Set on this page');
+  add('text_sensor', 'VPN Auth Key Source', 'Added 2026-12-01 09:00');
   add('switch', 'VPN Enabled', saved.sw['VPN Enabled'] !== undefined ? saved.sw['VPN Enabled'] : true);
   add('switch', 'VPN Detailed Log', saved.sw['VPN Detailed Log'] !== undefined ? saved.sw['VPN Detailed Log'] : false);
   add('text', 'VPN Auth Key Override', '');

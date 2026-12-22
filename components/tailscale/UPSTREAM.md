@@ -31,6 +31,8 @@ Marked `redarc-rbus-esphome:` in the code.
 - `__init__.py`, `tailscale.h`, `tailscale.cpp`: `auth_key` is optional. With no key in the YAML
   or saved on the device the client does not start and the setup hint says to enter one; saving a
   key (the `VPN Auth Key Override` text entity) starts it.
+- `tailscale.cpp`: status wording for people who never see the YAML. The setup hint for a failed connection
+  says to check the auth key, and the auth key source reads `Not set` when there is no key.
 - `__init__.py`: `CONFIG_ML_ENABLE_CONFIG_HTTPD` is pinned off. That optional microlink HTTP
   server has POST endpoints for Wi-Fi, the auth key and restart; it is off by default and never
   started by this wrapper.

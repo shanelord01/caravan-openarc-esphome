@@ -172,6 +172,8 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // Whether the unit should be connected to the display. The gate below still holds it off while
   // it isn't paired, or rests after repeated failed connects.
   void set_wanted(bool wanted);
+  // True while the Bluetooth connection to the Display is open, streaming or not.
+  bool link_up() const { return this->link_up_; }
   // Someone is waiting: end the rest after repeated failed connects (the gate then connects).
   void retry_now() { this->backoff_until_ = 0; }
   bool ready() const { return this->notify_started_ && this->notify_handle_ != 0; }

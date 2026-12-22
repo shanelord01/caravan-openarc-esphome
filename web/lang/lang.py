@@ -40,7 +40,8 @@ PATTERNS = [
     (r'^Display saved: .*$', 'Display saved: {address}'),
     (r'^Paired display: .*$', 'Paired display: {address}'),
     (r'^Read \d+ names\.$', 'Read {n} names.'),
-    (r'^Status: Connected, address .*$', 'Status: Connected, address {address}'),
+    (r'^Status: Connected, .*$', 'Status: Connected, {address}'),
+    (r'^Key added .*$', 'Key added {date}'),
     (r'^The unit has learned what \d+ switches draw\.$', 'The unit has learned what {n} switches draw.'),
     (r'^Version dev\. (.*)$', 'Version {version}. Up to date. Checks twice a day.'),
     (r'^Status: .*$', 'Status: {status}'),
@@ -58,7 +59,7 @@ PATTERNS = [
 EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
          'Put back how it was. The unit restarts to apply the dimming.', 'Saved {file}',
          '{name} low', '{name} template', '{n} switch learned', '{n} hidden', 'All shown', 'Always on', 'Screen always on', 'Off after {time}', '{n} phone paired',
-         '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Language', 'English',
+         '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Standing by', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.',
          'Highest {n}%', 'Lowest {n}%',
          'Switches work while the unit is connected to the display. Connecting...']

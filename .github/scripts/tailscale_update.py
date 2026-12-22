@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the vendored Tailscale component (esphome-tailcat: esphome-tailscale + microlink) up to date.
+"""Keep the vendored Tailscale component (esphome-tailcat, with microlink) up to date.
 
 esphome-tailcat has no releases, so this follows a branch (BRANCH) by commit.
 
@@ -44,6 +44,10 @@ PATCHES = [
      "PSRAM settings left to the board's psram: block"),
     ("components/tailscale/__init__.py", 'add_idf_sdkconfig_option("CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN", True)',
      "common-roots certificate bundle (less flash)"),
+    ("components/tailscale/tailscale.cpp", 'status = "Not set";',
+     "auth key source reads Not set when there is no key"),
+    ("components/tailscale/tailscale.cpp", '"Connection failed: check the auth key"',
+     "connection failed text without the YAML key advice"),
     ("components/tailscale/tailscale.cpp", "GUARD_MAX_CRASHES",
      "crash guard (VPN paused after 3 crashes in a row)"),
     ("components/tailscale/tailscale.h", "this->parent_->restore_enabled(on);",

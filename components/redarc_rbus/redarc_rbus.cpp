@@ -78,6 +78,10 @@ static const uint32_t FILTER_WRITE_INTERVAL_MS = 40;
 // Re-publish an unchanged value at least this often, so HA graphs/history stay alive.
 static const uint32_t PUBLISH_HEARTBEAT_MS = 60000;
 
+// Link status while set_wanted(false) keeps the unit off the Display on purpose.
+static const char *const STANDING_BY = "Standing by";
+static const char *const PAUSED = "Paused after repeated failed connects, retrying soon";
+
 void RedarcRbus::setup() {
   if (this->has_slots_())
     this->setup_slots_();
@@ -88,7 +92,7 @@ void RedarcRbus::setup() {
   this->configure_security_();
   this->setup_done_ = true;
   this->esp_bonded_ = this->esp_has_bond_();
-  this->set_link_status_("Searching");
+  this->set_link_status_(this->wanted_ ? "Searching" : STANDING_BY);
   if (this->status_led_ != nullptr) {
     this->status_led_->setup();
     this->status_led_->digital_write(false);
@@ -364,7 +368,7 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
     case ESP_GATTC_OPEN_EVT: {
       if (param->open.status != ESP_GATT_OK) {
         ESP_LOGW(TAG, "Connect failed, status 0x%02x", param->open.status);
-        this->set_link_status_("Connect failed, retrying");
+        this->set_link_status_(this->wanted_ ? "Connect failed, retrying" : STANDING_BY);
       } else {
         this->connected_at_ms_ = millis();
         this->link_up_ = true;
@@ -410,7 +414,7 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
         if (this->disconnects_sensor_ != nullptr)
           this->disconnects_sensor_->publish_state(this->disconnects_);
         this->set_pairing_required_(false);
-        this->set_link_status_("Disconnected, searching");
+        this->set_link_status_(this->wanted_ ? "Disconnected, searching" : STANDING_BY);
         this->set_coex_prefer_bt_(true);  // reconnect + discovery need the radio
         this->link_up_ = false;
         this->esp_bonded_ = this->esp_has_bond_();
@@ -1874,7 +1878,16 @@ void RedarcRbus::publish_power_(sensor::Sensor *s, PublishGate &gate, uint64_t p
 }
 
 void RedarcRbus::set_wanted(bool wanted) {
+  const bool changed = wanted != this->wanted_;
   this->wanted_ = wanted;
+  // With a connection open, the disconnect event sets the text. Not paired keeps its own text,
+  // and so does a start made only to install an update.
+  if (changed && this->setup_done_ && !this->link_up_ && !this->lean_said_) {
+    if (this->gate_open_)
+      this->set_link_status_(wanted ? "Searching" : STANDING_BY);
+    else if (this->esp_bonded_)
+      this->set_link_status_(wanted ? PAUSED : STANDING_BY);
+  }
   if (this->parent() != nullptr)
     this->parent()->set_enabled(wanted && this->gate_open_);
 }
@@ -1911,12 +1924,13 @@ void RedarcRbus::update_gate_(uint32_t now) {
   if (open) {
     this->set_pairing_required_(false);
     this->set_link_status_(pairing  ? "Pair Now: connecting, the Display will show a code"
-                                    : "Disconnected, searching");
+                           : this->wanted_ ? "Disconnected, searching"
+                                           : STANDING_BY);
   } else if (!this->esp_bonded_) {
     this->set_pairing_required_(true);
     this->set_link_status_("Not paired: press Pair Now, then enter the code the Display shows");
   } else {
-    this->set_link_status_("Paused after repeated failed connects, retrying soon");
+    this->set_link_status_(this->wanted_ ? PAUSED : STANDING_BY);
   }
 }
 

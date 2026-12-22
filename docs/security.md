@@ -19,7 +19,7 @@ Can someone hack into the van's REDARC system through this? This page explains w
 | Wrong passwords | After 5 wrong tries from one phone or computer, that device waits 30 seconds, doubling up to 15 minutes. After 20 wrong tries across all devices, other devices get one more try a minute. A device signed in as admin, or that signed in as admin since the unit started, isn't held up by that. |
 | Home Assistant key | Home Assistant connects with its own encryption key. A unit with no key doesn't listen for Home Assistant at all. An admin presses Add to Home Assistant on the page, and the unit then accepts a key for the first hour after it restarts. |
 | Updates | Come only from this project's releases on GitHub, over https, checked for a broken download before installing. The firmware isn't signed, so this trusts GitHub and the project's GitHub account. There is no way to upload firmware over the network. |
-| Tailscale | Encrypted from your phone to the van, and only devices on your tailnet can connect. The unit doesn't apply your tailnet's access rules, so every device on the tailnet can reach it and has to sign in. |
+| Tailscale | Encrypted from your phone to the van, and only devices on your tailnet can connect. The unit follows your tailnet's access rules (an ACL). New accounts allow every device on the tailnet to reach it, and each one has to sign in. |
 
 Passwords are stored on the unit as salted hashes, not as the password itself. A signed-in device keeps a random token in a cookie that scripts on other pages can't read.
 

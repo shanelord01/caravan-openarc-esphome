@@ -4,7 +4,7 @@
 #   ESPHome (and with it ESP-IDF, mDNS, libsodium, ...)    a release at least 7 days old
 #   esp-web-tools (the web installer)                       a release at least 7 days old, same major
 #
-# Tailscale (esphome-tailcat: esphome-tailscale + microlink, vendored) is not applied here. Its code
+# Tailscale (esphome-tailcat, with microlink, vendored) is not applied here. Its code
 # runs on every unit and faces the network, so a new commit on esphome-tailcat's main only opens an
 # issue naming it. A person reviews it, runs `tailscale_update.py apply SHA` and releases it.
 #

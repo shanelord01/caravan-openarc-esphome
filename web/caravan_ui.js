@@ -1580,7 +1580,7 @@
       if (!find(/vpn auth key override/i, 'text')) return null;
       var hint = txt(/vpn setup hint/i);
       e = find(/^vpn enabled$/i, 'switch');
-      return { t: e && !isOn(e) ? 'Off' : isOn(find(/^vpn connected$/i, 'binary_sensor')) ? 'Connected' : /^$|no auth key|tailcat only/i.test(hint) ? 'Not set up' : /paused/i.test(hint) ? 'Paused' : 'Not connected' };
+      return { t: e && !isOn(e) ? 'Off' : noVpnKey() ? 'Not set up' : isOn(find(/^vpn connected$/i, 'binary_sensor')) ? 'Connected' : /^$|no auth key|tailcat only/i.test(hint) ? 'Not set up' : /paused/i.test(hint) ? 'Paused' : 'Not connected' };
     }
     if (k === 'diag') return diagNote() || { t: 'Logs, crash report and restarts' };
     return null;
@@ -1760,7 +1760,7 @@
     }
     if (p === 'net') {
       var ven = find(/^vpn enabled$/i, 'switch');
-      if (find(/vpn auth key override/i, 'text') && !(ven && !isOn(ven)) && !isOn(find(/^vpn connected$/i, 'binary_sensor')) && !/^$|no auth key|tailcat only/i.test(txt(/vpn setup hint/i)))
+      if (find(/vpn auth key override/i, 'text') && !noVpnKey() && !(ven && !isOn(ven)) && !isOn(find(/^vpn connected$/i, 'binary_sensor')) && !/^$|no auth key|tailcat only/i.test(txt(/vpn setup hint/i)))
         return { t: 'Remote access not connected' };
       if (find(/vpn auth key override/i, 'text')) return { t: 'Wi-Fi, remote access and reconnect' };
       return find(/^wi-fi 1 name$/i, 'text') ? { t: 'Wi-Fi networks' } : null;
@@ -2046,16 +2046,22 @@
       (off ? 'Remote access is off. Turn it on under Tailscale below.' : none ? 'Nothing to reconnect yet. Add a key under Tailscale below.' : 'Try this if a phone can\'t reach the unit from away. If it can\'t connect again, the unit restarts.') + '</p>' +
       '<button class="b wide" data-act="vpnreconnect"' + (off || none ? ' disabled' : '') + '>Reconnect remote access</button></section>';
   }
+  // No Tailscale key. "VPN Connected" then only means the relay for Openarc Remote is up.
+  function noVpnKey() { return txt(/vpn auth key source/i) === 'Not set'; }
   function vpnCard() {
     var key = find(/vpn auth key override/i, 'text');
     if (!key) return '';
     var on = isOn(find(/^vpn connected$/i, 'binary_sensor')), en = find(/^vpn enabled$/i, 'switch');
     var ip = txt(/^vpn ip$/i), hint = txt(/vpn setup hint/i), src = txt(/vpn auth key source/i);
+    // The unit gives the time the key was saved here as "Added 2026-12-17 19:09".
+    var added = /^Added (\d{4})-(\d\d)-(\d\d)/.exec(src);
+    var none = noVpnKey();
+    src = added ? 'Key added ' + when(new Date(+added[1], added[2] - 1, +added[3]) / 1000) : src && !none ? 'Auth key: ' + src : '';
     return '<section class="glass card">' +
       '<p class="mut">Reach this page from anywhere on your Tailscale network. ' +
       'Make an auth key in the Tailscale admin console (Settings, Keys) and paste it here.</p>' +
-      '<p class="mut">Status: ' + (on ? 'Connected' + (ip ? ', address ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
-      (src ? '<p class="mut">Auth key: ' + esc(src) + '</p>' : '') +
+      '<p class="mut">Status: ' + (none ? 'Not set up' : on ? 'Connected' + (ip ? ', ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
+      (src ? '<p class="mut">' + esc(src) + '</p>' : '') +
       '<input id="vpnkey" type="password" autocomplete="off" placeholder="tskey-auth-..." value="' + esc(edit.vpnkey || '') + '">' +
       '<div class="row"><button class="b" data-act="vpnsave">Save key</button>' +
       (en ? '<button class="b" data-act="vpntoggle">' + (isOn(en) ? 'Turn off' : 'Turn on') + '</button>' : '') + '</div></section>';

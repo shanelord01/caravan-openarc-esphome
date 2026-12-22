@@ -174,9 +174,12 @@ web_server:
 caravan_auth:
   id: page_auth
 
+# Live updates that arrive while a page is still loading are sent once it has loaded.
+page_events:
+
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update]
+    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update, page_events]
     refresh: 0s
 
 esp32_ble:
@@ -604,8 +607,12 @@ binary_sensor:
     id: display_busy
     icon: "mdi:cellphone-link"
     lambda: |-
-      if (id(display_adv_ms) == 0 || id(link_status).state == "Streaming") return false;
-      return millis() - id(display_adv_ms) > 20000;
+      // The display doesn't advertise while connected, so an open connection counts as hearing it.
+      // Otherwise the time since it was last heard would include the whole connection.
+      if (id(redarc_hub).link_up()) id(display_adv_ms) = millis();
+      if (id(display_adv_ms) == 0) return false;
+      // The unit scans a fifth of the time, so a free display can go unheard for over 30 s.
+      return millis() - id(display_adv_ms) > 60000;
   - platform: redarc_rbus
     redarc_rbus_id: redarc_hub
     pairing_required:
