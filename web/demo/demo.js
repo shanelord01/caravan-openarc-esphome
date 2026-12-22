@@ -110,7 +110,7 @@
   var SELECTS = {
     'Page Theme': [['Spring', 'Summer', 'Autumn', 'Winter'], 'Summer'],
     'Page Mode': [['System', 'Light', 'Dark'], 'System'],
-    'Display Connection': [['Stay connected', 'Check periodically', 'Off (phone app)'], 'Stay connected'],
+    'Display Connection': [['Stay connected', 'Connect when in use', 'Off (phone app)'], 'Stay connected'],
     'Battery Type': [['Gel', 'AGM', 'Lead acid', 'Calcium', 'Lithium', 'Heated lithium'], 'Lithium'],
     'System Mode': [['Touring', 'Storage'], 'Touring'],
     'Night Mode': [['Off', 'On'], 'On'],

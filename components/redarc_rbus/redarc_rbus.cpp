@@ -1873,6 +1873,12 @@ void RedarcRbus::publish_power_(sensor::Sensor *s, PublishGate &gate, uint64_t p
     s->publish_state(w);
 }
 
+void RedarcRbus::set_wanted(bool wanted) {
+  this->wanted_ = wanted;
+  if (this->parent() != nullptr)
+    this->parent()->set_enabled(wanted && this->gate_open_);
+}
+
 void RedarcRbus::update_gate_(uint32_t now) {
 #ifdef USE_LEAN_UPDATE
   // A start made only to install an update keeps Bluetooth off: say so, not "Not paired".
@@ -1901,7 +1907,7 @@ void RedarcRbus::update_gate_(uint32_t now) {
   if (open == this->gate_open_)
     return;
   this->gate_open_ = open;
-  this->parent()->set_enabled(open);
+  this->parent()->set_enabled(open && this->wanted_);
   if (open) {
     this->set_pairing_required_(false);
     this->set_link_status_(pairing  ? "Pair Now: connecting, the Display will show a code"

@@ -72,6 +72,9 @@ struct PhoneStore {
 
 // Open connections to the page's web server; -1 before it starts (caravan_auth.cpp).
 int web_connections();
+// Whether anyone has the page or Openarc Remote open: both keep a live update stream (/events)
+// while they are in front. Main loop only.
+bool page_in_use();
 
 class CaravanAuth : public AsyncWebHandler, public Component {
  public:

@@ -169,6 +169,11 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // or `fallback` if that PGN hasn't been seen yet.
   uint8_t source_of(uint32_t pgn, uint8_t fallback) const;
   void add_ack_listener(AckListener *l) { this->ack_listeners_.push_back(l); }
+  // Whether the unit should be connected to the display. The gate below still holds it off while
+  // it isn't paired, or rests after repeated failed connects.
+  void set_wanted(bool wanted);
+  // Someone is waiting: end the rest after repeated failed connects (the gate then connects).
+  void retry_now() { this->backoff_until_ = 0; }
   bool ready() const { return this->notify_started_ && this->notify_handle_ != 0; }
 
   // Bind an entity to an R-Bus field (called from the generated code).
@@ -522,6 +527,7 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool reached_stream_{false};   // current connection got as far as streaming
   bool esp_bonded_{false};       // cached esp_has_bond_()
   bool gate_open_{true};
+  bool wanted_{true};       // see set_wanted()
   bool lean_said_{false};   // told the page this start is only for an update
   uint8_t fail_streak_{0};       // consecutive connections that never reached streaming
   uint32_t backoff_until_{0};

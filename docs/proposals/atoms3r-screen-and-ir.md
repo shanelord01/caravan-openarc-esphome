@@ -103,7 +103,7 @@ The SVG files for each page are in [`atoms3r-mockups/`](atoms3r-mockups/).
 | Connections | Display link (streaming, checking, busy with the phone app), Wi-Fi name and signal, VPN, Home Assistant | `Bluetooth Link Status`, `Display Busy`, `Wi-Fi Signal`, `VPN Connected`, the API connection state |
 | Open the page | The unit's address as text and as a QR code, so a phone can open the page by scanning | Wi-Fi IP, the `openarc.local` name, or the VPN IP |
 
-The page should show a stale marker (the values greyed, with "last read 4 min ago") when the display link is in "Check periodically" mode and the readings are old. That is normal in that mode, and a frozen number with no marker would mislead.
+The page should show a stale marker (the values greyed, with "last read 4 min ago") when the display link is in "Connect when in use" mode and the readings are old. That is normal in that mode, and a frozen number with no marker would mislead.
 
 Two pages depend on later sections: **Level** (section 4) and **Aircon** (section 3). Each shows only when its feature is on.
 

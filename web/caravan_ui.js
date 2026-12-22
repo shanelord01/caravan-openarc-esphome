@@ -1050,7 +1050,7 @@
         h += '<div class="note">The phone app is using the display. Switches and readings come back when it lets go.</div>';
       else h += '<div class="note">Switches work while the unit is connected to the display. ' +
         (mode && /off/i.test(mode.state) ? 'Connection is set to Off, so the phone app has the display.' :
-          mode && /periodic/i.test(mode.state) ? 'It checks every few minutes. Tap Connect now to switch straight away.' : 'Connecting...') +
+          'Connecting...') +
         ' <button class="lnk" data-act="checknow">Connect now</button></div>';
     }
     return h + sources() + tanks() + aircon() + '</div><div class="hcol r">' + switches(sw) + '</div></main>' + acSheet();
@@ -1211,7 +1211,7 @@
       var mode = find(/connection$/i, 'select');
       h += '<div class="hero">' + ic('bt', 40) + '</div><h3>How should it connect?</h3>' +
         '<p>The display talks to one thing at a time: this unit or the RedVision app.</p>';
-      if (mode) [['Check periodically', 'Recommended. Checks every few minutes and steps aside for the phone app.'],
+      if (mode) [['Connect when in use', 'Connects when you open the page or app. Checks every few minutes to update Home Assistant.'],
         ['Stay connected', 'Switches respond instantly, but the phone app can\'t connect.'],
         ['Off (phone app)', 'Leaves the display to the phone app.']].forEach(function (o) {
           h += '<button class="opt' + (mode.state === o[0] ? ' sel' : '') + '" data-act="wizmode" data-n="' + o[0] + '"><b>' + o[0] + '</b><span>' + o[1] + '</span></button>';
@@ -1434,8 +1434,8 @@
     h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
       '<p class="mut">The display talks to one device at a time: this unit or the RedVision app. ' +
-      '<b>Check periodically</b> (recommended) steps aside for the app. <b>Stay connected</b> makes switches instant but blocks the app. <b>Off</b> leaves the display to the app.</p>' +
-      '<p class="mut">Switches only work while connected. Tap <b>Connect now</b> on the home page to connect straight away.</p></section>';
+      '<b>Connect when in use</b> connects when you open the page or app, and checks every few minutes to update Home Assistant. <b>Stay connected</b> blocks the RedVision app. <b>Off</b> leaves the display to it.</p>' +
+      '<p class="mut">Switches only work while connected. The RedVision app can connect about 2 minutes after you close the page.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
       '<p class="mut">Names come from RedVision. Change them in Settings, Your van, Switches and template. ' +
       'Circuits RedVision runs itself aren\'t listed. <b>Option</b> marks circuits only some vans have.</p></section>';
@@ -1781,7 +1781,7 @@
         h += '<option value="' + esc(o) + '"' + (o === mode.state ? ' selected' : '') + '>' + esc(o) + '</option>';
       });
       h += '</select></label><p class="mut">The display talks to one device at a time. ' +
-        '"Check periodically" steps aside for the phone app. "Stay connected" makes switches instant but blocks the app.</p>';
+        '"Connect when in use" connects when you open the page or app, and checks every few minutes to update Home Assistant. "Stay connected" blocks the RedVision app.</p>';
     }
     return h + '<button class="b wide" data-act="checknow">Connect now</button></section>';
   }
@@ -2750,11 +2750,21 @@
     // The unit pings every 10 seconds. A phone that slept, or a link that dropped, can leave the
     // stream open with nothing arriving and no error, so the page would show old states until a
     // reload. After 30 quiet seconds, or on coming back to the page after that, open a new one.
-    setInterval(function () { if (stale()) connect(); }, 5000);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') freshen(); });
+    setInterval(function () { if (!away && stale()) connect(); }, 5000);
+    // The unit stays connected to the display while a page is open, so close the stream as soon as
+    // the page is hidden (a phone may stop its timers right after). Coming back opens a new one.
+    function seen() {
+      away = document.visibilityState !== 'visible';
+      if (!away) freshen();
+      else if (es) { es.close(); es = null; }
+    }
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('pageshow', seen);
+    window.addEventListener('pagehide', function () { away = true; if (es) { es.close(); es = null; } });
+    seen();
     loadAuth();
   }
-  var es = null, heard = 0, fails = 0, STALE_MS = 30000, QUIET_MS = 15000;
+  var es = null, away = false, heard = 0, fails = 0, STALE_MS = 30000, QUIET_MS = 15000;
   // Open with nothing heard for 30 seconds, or refused by the unit (the browser won't retry that):
   // try again after 5 seconds, then 10, 20 and 30 while it keeps refusing.
   function stale() {

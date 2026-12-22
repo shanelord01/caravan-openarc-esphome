@@ -51,11 +51,15 @@ Other entity names match the unit's own settings, not the names you gave switche
 
 **Switch Names**, **Channel Map** and **Fixed Channels** are turned off in Home Assistant, as they are long text for the page's own use.
 
+## How often readings update
+
+With **Display Connection** on **Stay connected**, readings are live. On **Connect when in use**, the unit checks the display every 5 minutes, for about 10 seconds. Change the wait with **Check Every**, 2 to 60 minutes. Switches in Home Assistant only work while the unit is connected.
+
 ## Energy dashboard
 
 The unit learns what each switch draws from the change in the load when the switch turns on or off ([how it works](loads.md)), and adds up the energy each one uses. All the energy sensors are in Wh and count up, which is what the Energy dashboard needs. It learns only while it is connected to the display, so **Stay connected** learns fastest. When more is on than the whole load allows, each switch's share is scaled down to fit.
 
-The unit also adds up the energy into and out of the battery, and in from the car and mains chargers. Like the loads, these are counted only while it is connected to the display, so on **Check periodically** they miss what happens between checks.
+The unit also adds up the energy into and out of the battery, and in from the car and mains chargers. Like the loads, these are counted only while it is connected to the display, so on **Connect when in use** they miss what happens between checks.
 
 In Home Assistant, go to Settings, **Dashboards**, **Energy**, and add:
 

@@ -60,7 +60,8 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          '{name} low', '{name} template', '{n} switch learned', '{n} hidden', 'All shown', 'Always on', 'Off after {time}', '{n} phone paired',
          '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.',
-         'Highest {n}%', 'Lowest {n}%']
+         'Highest {n}%', 'Lowest {n}%',
+         'Switches work while the unit is connected to the display. Connecting...']
 
 
 def load(p):

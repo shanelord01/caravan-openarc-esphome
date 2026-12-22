@@ -53,6 +53,81 @@ int web_connections() {
   if (httpd_get_client_list(s_httpd, &n, fds) != ESP_OK) return -1;
   return (int) n;
 }
+
+// Live update streams, by socket and by who is at the other end: a socket number is used again
+// after it closes, so the number alone could be someone else's connection.
+struct Stream {
+  int fd;
+  uint16_t port;
+  uint8_t addr[16];
+};
+static Stream s_streams[CONFIG_LWIP_MAX_SOCKETS];
+static size_t s_stream_count = 0;
+// Not the sign-in lock: that one is held while a password is checked, which would hold up the main loop.
+static std::mutex s_streams_mu;
+
+static bool stream_peer(int fd, Stream *out) {
+  struct sockaddr_storage a {};
+  socklen_t l = sizeof(a);
+  if (fd < 0 || lwip_getpeername(fd, (struct sockaddr *) &a, &l) != 0) return false;
+  *out = {};
+  out->fd = fd;
+#if LWIP_IPV6
+  if (a.ss_family == AF_INET6) {
+    auto *a6 = (struct sockaddr_in6 *) &a;
+    memcpy(out->addr, &a6->sin6_addr, 16);
+    out->port = a6->sin6_port;
+    return true;
+  }
+#endif
+  auto *a4 = (struct sockaddr_in *) &a;
+  memcpy(out->addr, &a4->sin_addr, 4);
+  out->port = a4->sin_port;
+  return true;
+}
+
+// Web server task: a request that is allowed through opens a live update stream.
+static void note_stream(int fd) {
+  Stream n;
+  if (!stream_peer(fd, &n)) return;
+  std::lock_guard<std::mutex> lock(s_streams_mu);
+  for (size_t i = 0; i < s_stream_count; i++) {
+    if (s_streams[i].fd == fd) {
+      s_streams[i] = n;
+      return;
+    }
+  }
+  if (s_stream_count < CONFIG_LWIP_MAX_SOCKETS) s_streams[s_stream_count++] = n;
+}
+
+// Another website open in a guest's browser can request /events too. The page's own request is
+// from this address, and asks for an event stream, which an image, script or link elsewhere does not.
+static bool wants_stream(AsyncWebServerRequest *req) {
+  char accept[64];
+  size_t n = req->get_header_to("Accept", accept);
+  if (n == 0) return true;  // apps need not send it
+  if (n == SIZE_MAX) return false;
+  return strstr(accept, "text/event-stream") != nullptr;
+}
+
+bool page_in_use() {
+  std::lock_guard<std::mutex> lock(s_streams_mu);
+  if (s_stream_count == 0) return false;
+  int fds[CONFIG_LWIP_MAX_SOCKETS];
+  size_t n = CONFIG_LWIP_MAX_SOCKETS;
+  if (s_httpd == nullptr || httpd_get_client_list(s_httpd, &n, fds) != ESP_OK) n = 0;
+  size_t kept = 0;
+  for (size_t i = 0; i < s_stream_count; i++) {
+    const Stream &s = s_streams[i];
+    Stream now;
+    bool open = false;
+    for (size_t j = 0; j < n && !open; j++) open = fds[j] == s.fd;
+    if (open && stream_peer(s.fd, &now) && now.port == s.port && memcmp(now.addr, s.addr, 16) == 0)
+      s_streams[kept++] = s;
+  }
+  s_stream_count = kept;
+  return kept > 0;
+}
 }  // namespace esphome::caravan_auth
 
 namespace esphome::caravan_auth {
@@ -427,6 +502,8 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   if (strncmp(url.c_str(), "/auth/", 6) == 0 || strncmp(url.c_str(), "/app/v1/", 8) == 0) return true;
   uint8_t key[32];
   bool tunnel = this->tunnel_key_(request, key);
+  const bool stream = request->method() == HTTP_GET && strcmp(url.c_str(), "/events") == 0 &&
+                      wants_stream(request) && this->same_origin_(request);
   // Another website's change is refused here, not left to the web server's own Origin check.
   if (request->method() != HTTP_GET && !this->same_origin_(request)) return true;
   std::lock_guard<std::mutex> lock(this->mu_);
@@ -438,7 +515,9 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
     return true;
   if (tunnel) {  // a paired phone over Tailcat: family access, whatever cookie it sends
     const_cast<CaravanAuth *>(this)->tunnel_seen_(key);
-    return this->needed_(request) > LEVEL_CONTROL;
+    if (this->needed_(request) > LEVEL_CONTROL) return true;
+    if (stream) note_stream(httpd_req_to_sockfd(*request));
+    return false;
   }
   // A new unit with no admin password yet: the hotspot's own page answers, so its Wi-Fi can be set.
   if (!this->store_.has_pw && request->method() == HTTP_GET && this->hotspot_() && this->setup_open_() &&
@@ -449,6 +528,7 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   if (this->level_of_(s, this->tailnet_peer_(request)) >= need) {
     // An admin change keeps the admin sign-in alive for another 15 minutes.
     if (need == LEVEL_ADMIN && this->admin_fresh_(s)) const_cast<CaravanAuth *>(this)->admin_seen_[s] = millis() | 1;
+    if (stream) note_stream(httpd_req_to_sockfd(*request));
     return false;  // allowed: let the normal page answer
   }
   return true;

@@ -105,7 +105,7 @@ Entity paths are ESPHome's: `/<domain>/<name>` with the entity's name, URL encod
 | `POST /switch/Module%201%20Output%203/turn_on` | Also `turn_off` and `toggle` |
 | `POST /number/Module%201%20Output%206%20Brightness/set` with body `value=40` | A dimmable light's brightness, 1 to 100 |
 | `POST /climate/Air%20Conditioner/set` with body `mode=COOL` or `target_temperature=24` | The aircon, where the van has one |
-| `POST /button/Check%20Now/press` | Read the display now, when it isn't kept connected |
+| `POST /button/Check%20Now/press` | Read the display now, when nothing keeps it connected |
 | `GET /events` | Live updates (below) |
 
 Post form fields as `application/x-www-form-urlencoded`. Send a `Content-Length` on every POST, 0 for an empty body: without it the unit answers `411`. A request that isn't allowed gets `401` (sign in first) or `403` with a JSON `error` to show the user.
@@ -137,6 +137,8 @@ An app that isn't paired can sign in like the page: `POST /auth/login` with `pas
 | `log` | The unit's log lines. Ignore them |
 
 Ignore any other event.
+
+On **Connect when in use**, the unit stays connected to the RedVision display while any stream is open, and lets go 2 minutes after the last one closes. Send `Accept: text/event-stream`, or the stream may not count. Close the stream when your app leaves the front, or the RedVision app can't connect.
 
 A phone loses the stream when it sleeps or changes network. Reconnect when the app comes back to the front.
 

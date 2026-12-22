@@ -83,9 +83,9 @@ esphome:
         - lambda: |-
             if (!id(display_mac).state.empty())
               id(redarc_hub).set_remote_mac(id(display_mac).state);
-            // A restart only connects to the display if set to "Stay connected", so the phone
+            // A restart only connects to the display if set to "Stay connected", so the RedVision
             // app is never pushed off by a reboot.
-            id(redarc_display).set_enabled(id(connection_mode).current_option() == "Stay connected");
+            id(redarc_hub).set_wanted(id(connection_mode).current_option() == "Stay connected");
             // Show the saved Wi-Fi names on the page. Passwords are never shown.
             id(wifi_name_1).publish_state(id(wifi_ssid_1));
             id(wifi_name_2).publish_state(id(wifi_ssid_2));
@@ -224,6 +224,13 @@ globals:
   - id: minutes_waited
     type: int
     initial_value: "0"
+  # "Connect when in use": the page or Openarc Remote is open, or closed less than 2 minutes ago.
+  - id: in_use
+    type: bool
+    initial_value: "false"
+  - id: in_use_ms             # millis() when it was last open
+    type: uint32_t
+    initial_value: "0"
   - id: display_adv_ms        # millis() when the display was last heard advertising (0 = never)
     type: uint32_t
     initial_value: "0"
@@ -289,6 +296,9 @@ select:
   - {platform: template, name: "Page Theme", optimistic: true, restore_value: true, options: [Spring, Summer, Autumn, Winter], initial_option: Summer, entity_category: config}
   - {platform: template, name: "Page Mode", optimistic: true, restore_value: true, options: [System, Light, Dark], initial_option: System, entity_category: config}
   # The display talks to one Bluetooth device at a time: this unit or the RedVision phone app.
+  # "Connect when in use" connects while the page or Openarc Remote is open, and lets go 2 minutes
+  # after the last one closes. In between it checks the display every few minutes (Check Every), so
+  # Home Assistant has recent readings. The choice is saved by its place in the list: keep the order.
   - platform: template
     name: "Display Connection"
     id: connection_mode
@@ -296,20 +306,24 @@ select:
     restore_value: true
     options:
       - Stay connected
-      - Check periodically
+      - Connect when in use
       - Off (phone app)
-    initial_option: Check periodically
+    initial_option: Connect when in use
     set_action:
-      - lambda: id(redarc_display).set_enabled(x == "Stay connected");
+      - lambda: |-
+          id(in_use) = false;   // set again within a second if the page or app is open
+          // For "Connect when in use" the 1 s interval below decides: no drop if already connected.
+          if (x != "Connect when in use") id(redarc_hub).set_wanted(x == "Stay connected");
       - if:
           condition:
-            lambda: return x == "Check periodically";
+            lambda: return x == "Connect when in use";
           then:
             - script.execute: check_once
 
 script:
   # One short check: connect, wait for data, take about 10 s of readings, let go. Skipped while
-  # the display is silent (usually the phone app has it), so the app is never interrupted.
+  # the display is silent (usually the RedVision app has it), so that app is never interrupted.
+  # While the page or Openarc Remote is open the link stays up afterwards.
   - id: check_once
     mode: single
     then:
@@ -318,9 +332,9 @@ script:
           condition:
             lambda: return id(display_busy).state && id(link_status).state != "Streaming";
           then:
-            - logger.log: "Display busy (phone app connected?): check skipped"
+            - logger.log: "Display busy (RedVision app connected?): check skipped"
           else:
-            - lambda: id(redarc_display).set_enabled(true);
+            - lambda: id(redarc_hub).set_wanted(true);
             - wait_until:
                 condition:
                   lambda: return id(link_status).state == "Streaming";
@@ -342,23 +356,44 @@ script:
                       timeout: 45s
             - if:
                 condition:
-                  lambda: return id(connection_mode).current_option() != "Stay connected";
+                  lambda: return id(connection_mode).current_option() != "Stay connected" && !id(in_use);
                 then:
-                  - lambda: id(redarc_display).set_enabled(false);
+                  - lambda: id(redarc_hub).set_wanted(false);
 
 interval:
+  # Connect when in use: up while the page or Openarc Remote is open, and for 2 minutes after.
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(connection_mode).current_option() != "Connect when in use") return;
+          const bool open = caravan_auth::page_in_use();
+          const uint32_t now = millis();
+          if (open) {
+            id(in_use_ms) = now;
+            if (!id(in_use)) {
+              id(in_use) = true;
+              ESP_LOGI("display", "Page or app open: connecting to the display");
+              id(redarc_hub).retry_now();
+              id(redarc_hub).set_wanted(true);
+              id(check_once).execute();   // reads the switch names, if not read yet
+            }
+          } else if (id(in_use) && now - id(in_use_ms) >= 120000) {
+            id(in_use) = false;
+            id(minutes_waited) = 0;
+            ESP_LOGI("display", "Page and app closed: letting go of the display");
+          }
+          if (id(in_use)) id(redarc_hub).set_wanted(true);
+          else if (!id(check_once).is_running()) id(redarc_hub).set_wanted(false);
   - interval: 60s
     startup_delay: 60s
     then:
       - lambda: |-
           auto mode = id(connection_mode).current_option();
           if (mode == "Off (phone app)") {
-            id(redarc_display).set_enabled(false);
-          } else if (mode == "Check periodically" && !id(check_once).is_running()) {
+            id(redarc_hub).set_wanted(false);
+          } else if (mode == "Connect when in use" && !id(check_once).is_running()) {
             if (++id(minutes_waited) >= (int) id(check_minutes).state)
               id(check_once).execute();
-            else
-              id(redarc_display).set_enabled(false);
           }
 
 button:
@@ -378,6 +413,7 @@ button:
   - platform: template
     name: "Check Now"
     on_press:
+      - lambda: id(redarc_hub).retry_now();
       - script.execute: check_once
   - platform: template
     name: "Check for Update"
