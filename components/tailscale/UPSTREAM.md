@@ -67,7 +67,8 @@ Marked `redarc-rbus-esphome:` in the code.
   esphome-tailcat; here the NVS access runs through `ml_flash_safe`.
   Long-poll updates are read for the expiry too, and the public key is derived from the private one at
   start.
-- `nacl_box.c`: the shared-key cache grows with `max_peers`. Also in esphome-tailcat.
+- `nacl_box.c`, `ml_wg_mgr.c`: the shared-key cache grows with `max_peers`, and it and the path probe
+  table are in PSRAM (static without `CONFIG_SPIRAM`). Also in esphome-tailcat.
 - `microlink.c`, `ml_coord.c`, `tailscale.cpp`: a slot left by a removed peer no longer counts as a peer,
   and the key expiry date is cleared when expiry is turned off. Also in esphome-tailcat.
 - `ml_diag.h`, `ml_diag.c` (new), `ml_derp.c`, `ml_net_io.c`, `ml_wg_mgr.c`, `wireguardif.c`,

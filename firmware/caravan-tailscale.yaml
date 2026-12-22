@@ -10,7 +10,7 @@ esp32:
     sdkconfig_options:
       CONFIG_LWIP_MAX_SOCKETS: "24"
       CONFIG_LWIP_TCPIP_TASK_STACK_SIZE: "6144"
-      CONFIG_ML_NVS_MAX_PEERS: "16"
+      CONFIG_ML_NVS_MAX_PEERS: "32"
       # Internal RAM: Wi-Fi, Bluetooth, the VPN and the page all need it. These come from
       # Espressif's "Minimizing RAM usage" guide.
       # Wi-Fi code runs from flash instead of IRAM: over 27 KB back, at some Wi-Fi throughput.
@@ -34,7 +34,9 @@ time:
 
 tailscale:
   hostname: ${name}
-  max_peers: 16
+  # Devices the unit can talk to at once. Each paired phone keeps one place. On a larger tailnet the
+  # rest are left out, up to about 50 devices: past that the list no longer fits netmap_buffer_kb.
+  max_peers: 32
   netmap_buffer_kb: 128
   # Home relay (DERP) region, used whenever the unit cannot reach a device directly, which is
   # usual on mobile data. The unit measures every region and takes the fastest, then moves only
