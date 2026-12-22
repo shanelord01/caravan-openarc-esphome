@@ -82,6 +82,8 @@ PATCHES = [
      "the key expiry date is cleared when expiry is turned off"),
     ("microlink/components/microlink/src/ml_coord.c", "        parse_key_expiry(ml, node);",
      "long-poll updates are read for key expiry"),
+    ("microlink/components/microlink/src/ml_coord.c", "ml_key_renew_due(ml, (int64_t)time(NULL), now)",
+     "a connected unit registers again once its key's expiry date has passed"),
     ("microlink/components/microlink/src/microlink.c", "x25519_base(ml->wg_public_key, ml->wg_private_key, 1)",
      "the node public key is derived from the private one at start"),
     ("microlink/components/microlink/src/nacl_box.c", "CONFIG_ML_MAX_PEERS + 8",

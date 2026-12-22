@@ -65,7 +65,8 @@ Marked `redarc-rbus-esphome:` in the code.
   `CMakeLists.txt`: when the control plane says the node key has expired, the unit registers with a new
   one and restarts the VPN with it. The old key is kept until the new one is accepted. Also in
   esphome-tailcat; here the NVS access runs through `ml_flash_safe`.
-  Long-poll updates are read for the expiry too, and the public key is derived from the private one at
+  Long-poll updates are read for the expiry too, a connected unit registers again once the date has
+  passed (at most hourly), and the public key is derived from the private one at
   start.
 - `nacl_box.c`, `ml_wg_mgr.c`: the shared-key cache grows with `max_peers`, and it and the path probe
   table are in PSRAM (static without `CONFIG_SPIRAM`). Also in esphome-tailcat.
