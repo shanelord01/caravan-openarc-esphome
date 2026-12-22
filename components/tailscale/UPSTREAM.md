@@ -66,8 +66,10 @@ Marked `redarc-rbus-esphome:` in the code.
   one and restarts the VPN with it. The old key is kept until the new one is accepted. Also in
   esphome-tailcat; here the NVS access runs through `ml_flash_safe`.
   Long-poll updates are read for the expiry too, a connected unit registers again once the date has
-  passed (at most hourly), and the public key is derived from the private one at
-  start.
+  passed (at most hourly), a refused new key is tried again after five minutes, and the public key is
+  derived from the private one at start.
+- `tailscale.cpp`, `tailscale.h`: the setup hint says so while Tailscale refuses the unit (a
+  used-up auth key), and Reconnect does not end in a reboot then. Also in esphome-tailcat.
 - `nacl_box.c`, `ml_wg_mgr.c`: the shared-key cache grows with `max_peers`, and it and the path probe
   table are in PSRAM (static without `CONFIG_SPIRAM`). Also in esphome-tailcat.
 - `microlink.c`, `ml_coord.c`, `tailscale.cpp`: a slot left by a removed peer no longer counts as a peer,
