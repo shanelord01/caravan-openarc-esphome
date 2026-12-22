@@ -1325,9 +1325,20 @@
       var n = Math.max(lo.length, hi.length), l = [], u = [];
       for (var d = n - 1; d >= 0; d--) { l.push(d < lo.length ? lo[d] : NaN); u.push(d < hi.length ? hi[d] : NaN); }
       if (!hi.length) u = l.slice();
+      // The display writes 0 for a day it had no reading. A 0 is dropped from either log, so a day
+      // with no other reading is a gap, and a 0 lowest beside a real highest shows the highest
+      // only. Neither counts toward "Lowest".
+      var none = [];
+      for (var z = 0; z < n; z++) {
+        var zero = l[z] === 0 || u[z] === 0;
+        if (l[z] === 0) l[z] = NaN;
+        if (u[z] === 0) u[z] = NaN;
+        none.push(zero && !isFinite(l[z]) && !isFinite(u[z]));
+      }
       var day = function (k) { return k === 0 ? 'Yesterday' : (k + 1) + ' days ago'; }, low = Math.min.apply(null, real(l)), at = n - 1 - l.lastIndexOf(low);
       var span = function (i) {
         var a = l[i], b = u[i];
+        if (none[i]) return 'No battery reading';
         if (!isFinite(a)) return isFinite(b) && lo.length ? 'Highest ' + pc(b) : pc(b);   // one of the two missing: say which
         if (!isFinite(b)) return hi.length ? 'Lowest ' + pc(a) : pc(a);
         return a === b ? pc(a) : pc(a) + ' to ' + pc(b);
