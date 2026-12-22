@@ -42,7 +42,7 @@ You control the van through Home Assistant's dashboards rather than the unit's o
 
 ## C. Tailscale on the unit (AtomS3R or Freenove)
 
-> Tested on a Freenove board. Not yet tested on a real AtomS3R.
+> Tested on a Freenove board and on an AtomS3R in a van.
 
 1. **Make a key** as in option A, step 1. Leave **Reusable** off so the key only adds this one unit. Turn on **Pre-approved** if your account approves new devices by hand. If you use tags, add one (for example `tag:caravan`).
 2. On the unit's page, sign in as admin, open **Settings**, **Connection**, **Tailscale**, paste the key and tap **Save key**.

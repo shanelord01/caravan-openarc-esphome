@@ -43,7 +43,7 @@ Works with caravans that have a REDARC RedVision display and Manager with TVMS R
 
 | | |
 |---|---|
-| **A small ESP32-S3 board** | An M5Stack AtomS3 Lite (cheapest) or AtomS3R, or a Freenove ESP32-S3-WROOM (N8R8). The AtomS3R and the Freenove board have extra memory, so they can run Tailscale by themselves. See [which board to buy](docs/install.md#which-board-to-buy). |
+| **A small ESP32-S3 board** | An M5Stack AtomS3 Lite (cheapest) or AtomS3R, or a Freenove ESP32-S3-WROOM (N8R8). The AtomS3R and the Freenove board have extra memory, so they can run Tailscale and the Openarc Remote app by themselves. See [which board to buy](docs/install.md#which-board-to-buy). |
 | **A USB-C cable and power** | A USB socket in the van near the RedVision display. The unit uses very little power. |
 | **A computer with Chrome or Edge** | Only for the first install. After that, updates come over Wi-Fi. |
 | **Wi-Fi in the van** | Your caravan's router or a phone hotspot. |

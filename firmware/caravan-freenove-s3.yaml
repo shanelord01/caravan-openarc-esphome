@@ -1,5 +1,6 @@
 # Openarc firmware for the Freenove ESP32-S3-WROOM board (ESP32-S3-WROOM-1-N8R8: 8 MB flash,
-# 8 MB PSRAM). Adds on-device Tailscale (caravan-tailscale.yaml): the unit joins your tailnet itself.
+# 8 MB PSRAM). Adds on-device Tailscale (caravan-tailscale.yaml): the unit joins your tailnet itself,
+# and Openarc Remote (caravan-tailcat.yaml): phones paired on the page reach it with the app.
 # USB goes through the board's CH343 serial chip, so logs use UART0. The BOOT button is the unit button.
 #
 # Built by .github/workflows/caravan.yml. Everything except the board is in caravan-common.yaml
@@ -21,6 +22,7 @@ packages:
   switches: !include caravan-switches.yaml
   settings: !include caravan-settings.yaml
   tailscale: !include caravan-tailscale.yaml
+  tailcat: !include caravan-tailcat.yaml
 
 esp32:
   board: esp32-s3-devkitc-1

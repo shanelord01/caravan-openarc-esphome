@@ -13,7 +13,7 @@ The unit is ESPHome firmware, so most of the API is ESPHome's own [web server AP
 
 Through Tailcat a paired phone needs no password. On the van Wi-Fi it is like any other device. The unit knows it by its Tailcat key, whatever cookie it sends, and never gives it admin.
 
-Remote access needs a unit with remote access turned on (the AtomS3R, or a Freenove board built from `caravan-freenove-tailcat.yaml`) and a Tailcat client in your app. The unit's side of Tailcat is described in [esphome-tailcat](https://github.com/shanelord01/esphome-tailcat/blob/main/docs/tailcat.md).
+Remote access needs a unit with remote access turned on (the AtomS3R or the Freenove board) and a Tailcat client in your app. The unit's side of Tailcat is described in [esphome-tailcat](https://github.com/shanelord01/esphome-tailcat/blob/main/docs/tailcat.md).
 
 ## Pairing
 

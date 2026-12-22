@@ -13,12 +13,13 @@ Want to see it first? The **[demo](https://shanelord01.github.io/caravan-openarc
 | Page, switches, Home Assistant | Yes | Yes | Yes |
 | Remote access through your router's Tailscale or Home Assistant | Yes | Yes | Yes |
 | Runs Tailscale by itself | No (not enough memory) | Yes | Yes |
+| Openarc Remote app, from anywhere with no Tailscale account | No (not enough memory) | Yes | Yes |
 | Screen | No | Yes, see [the screen](screen.md) | No |
 | Air conditioner by infrared (Zone RV) | No | Yes, from right under the aircon | No |
 
-If your caravan router already runs Tailscale (for example a Teltonika RUTX50), or you use Home Assistant, the **AtomS3 Lite** does everything you need. Buy the **AtomS3R** or a **Freenove** board if you want the unit to join Tailscale by itself. See [remote access](remote-access.md). Buy the Freenove board with 8 MB flash and 8 MB PSRAM (sold as N8R8).
+If your caravan router already runs Tailscale (for example a Teltonika RUTX50), or you use Home Assistant, the **AtomS3 Lite** does everything you need. Buy the **AtomS3R** or a **Freenove** board if you want the unit to join Tailscale by itself, or to use the Openarc Remote app. See [remote access](remote-access.md). Buy the Freenove board with 8 MB flash and 8 MB PSRAM (sold as N8R8).
 
-> The AtomS3 Lite build has been running in a Zone RV van. The Freenove build has been tested with Wi-Fi and Tailscale, but not yet with a RedVision display. The AtomS3R build has not yet been tested on real hardware.
+> The AtomS3R build runs in a Zone RV van, with Tailscale and Openarc Remote. The AtomS3 Lite build has run in the same van. The Freenove build has been tested with Wi-Fi, Tailscale and Openarc Remote, but not yet with a RedVision display.
 
 ## Install the software
 
