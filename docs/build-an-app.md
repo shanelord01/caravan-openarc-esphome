@@ -1,6 +1,6 @@
 # Build your own app
 
-How a phone app talks to the unit: pairing, the web API and live updates, and what each reading means. Openarc Remote uses this interface, and any other app can too. This page is under the MIT licence, like the rest of this repository.
+How a phone app talks to the unit: pairing, the web API and live updates, and what each reading means. Openarc Remote uses this interface, and any other app can too. This page is under the MIT licence, like the rest of this repository. Openarc Remote is a separate app, and this licence doesn't cover it.
 
 The unit is ESPHome firmware, so most of the API is ESPHome's own [web server API](https://esphome.io/web-api/). This page covers what the unit adds to it.
 

@@ -14,7 +14,7 @@ It runs on a small ESP32-S3 board (M5Stack Atom or Freenove) powered by USB, and
   <img src="docs/images/settings.png" width="260" alt="Settings page">
 </p>
 
-> This is a community project, not made, supported or endorsed by REDARC or Zone RV. It doesn't replace the RedVision display or app. Use it at your own risk.
+> The Openarc firmware is a community project, and Openarc Remote is an independent app. Neither is made, supported or endorsed by REDARC or Zone RV. They don't replace the RedVision display or app. Use them at your own risk.
 
 ## Compatibility
 

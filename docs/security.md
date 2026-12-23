@@ -39,4 +39,4 @@ Passwords are stored on the unit as salted hashes, not as the password itself. A
 - **The Tailscale key is stored on the unit.** Anyone who takes the unit could read it from the chip. Use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it goes missing.
 - **Someone with the unit in their hands** can reinstall it over USB. Physical security is the van's locks.
 
-This is a community project. It is not made, supported or endorsed by REDARC or Zone RV. Use it at your own risk.
+The Openarc firmware is a community project, and Openarc Remote is an independent app. Neither is made, supported or endorsed by REDARC or Zone RV. Use them at your own risk.
