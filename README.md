@@ -33,6 +33,7 @@ Switches and tanks are read from RedVision, so it isn't tied to one brand of van
 - **Storage profile:** lowers the AC current limit and turns off every switch except the ones you choose to leave on.
 - **Access control:** an admin password for settings, an optional password for family and friends, and a kiosk mode for a tablet in the van. [Access and passwords](docs/sign-in.md).
 - **Remote access:** Tailscale on your caravan router, or on the unit itself with an AtomS3R or Freenove board. [Set it up](docs/remote-access.md).
+- **Openarc Remote app (optional, paid):** another way to reach the van from your phone, with no Tailscale account. You don't need it: the unit's web page is free and will stay free, on the van's Wi-Fi and over Tailscale. Details are at [openarc.au](https://openarc.au).
 - **Home Assistant:** once you add the unit, its entities are created automatically. [Set it up](docs/home-assistant.md).
 - **AtomS3R screen:** battery, charging, tanks and connection status, plus a QR code for the page. [The screen](docs/screen.md).
 - **Appearance:** four seasonal colour themes, in light or dark.
@@ -54,7 +55,7 @@ It's off by default. See [air conditioner](docs/aircon.md) before turning it on.
 
 | | |
 |---|---|
-| **Board** | M5Stack AtomS3 Lite (cheapest), M5Stack AtomS3R, or Freenove ESP32-S3-WROOM (N8R8). Choose the AtomS3R or Freenove to run Tailscale on the unit itself or use the Openarc Remote app. The app is still in testing and will be paid, while the web page stays free. See [which board to buy](docs/install.md#which-board-to-buy). |
+| **Board** | M5Stack AtomS3 Lite (cheapest), M5Stack AtomS3R, or Freenove ESP32-S3-WROOM (N8R8). Choose the AtomS3R or Freenove to run Tailscale on the unit itself or use the Openarc Remote app. The app is optional. See [which board to buy](docs/install.md#which-board-to-buy). |
 | **Power** | A USB-C cable and a USB socket near the RedVision display. |
 | **Wi-Fi** | Your caravan's router or a phone hotspot. |
 | **Computer** | Chrome or Edge, for the first install only. |

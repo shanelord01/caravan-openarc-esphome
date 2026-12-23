@@ -14,6 +14,8 @@ In every case, install the **Tailscale app** on your phone and sign in with the 
 
 **Turning something on from home.** Open the page through Tailscale and tap the switch, the same as in the van. The fridge, for example, can be running before you leave home.
 
+**Openarc Remote is optional.** It's a paid app that reaches the unit with no Tailscale account, and needs an AtomS3R or a Freenove board. You don't need it: the unit's web page is free and will stay free, on the van's Wi-Fi and over Tailscale. Details are at [openarc.au](https://openarc.au).
+
 ## A. Tailscale on the caravan router
 
 These steps are for a Teltonika RUTX50. Other routers are similar.

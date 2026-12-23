@@ -13,7 +13,7 @@ Want to see it first? The **[demo](https://shanelord01.github.io/caravan-openarc
 | Page, switches, Home Assistant | Yes | Yes | Yes |
 | Remote access through your router's Tailscale or Home Assistant | Yes | Yes | Yes |
 | Runs Tailscale by itself | No (not enough memory) | Yes | Yes |
-| Openarc Remote app, from anywhere with no Tailscale account (still in testing, will be paid) | No (not enough memory) | Yes | Yes |
+| Openarc Remote app, from anywhere with no Tailscale account ([optional paid app](https://openarc.au)) | No (not enough memory) | Yes | Yes |
 | Screen | No | Yes, see [the screen](screen.md) | No |
 | Air conditioner by infrared (Zone RV) | No | Yes, from right under the aircon | No |
 
