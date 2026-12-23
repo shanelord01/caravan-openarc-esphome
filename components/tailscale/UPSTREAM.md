@@ -70,7 +70,9 @@ Marked `redarc-rbus-esphome:` in the code.
   derived from the private one at start.
 - `tailscale.cpp`, `tailscale.h`: the setup hint says so while Tailscale refuses the unit (a
   used-up auth key), and Reconnect does not end in a reboot then, or while Tailcat's relay is up
-  (unless the VPN restarted for lack of memory). Also in esphome-tailcat.
+  (unless the VPN restarted for lack of memory). A refused key of the wrong kind, such as an API
+  access token, gets its own hint, and logs show the kind of key and never a part of it. Also in
+  esphome-tailcat.
 - `ml_wg_mgr.c`: with Tailcat on, WireGuard starts after 20 seconds without the tailnet, so paired
   phones connect while Tailscale refuses the unit or cannot be reached. The tailnet address is set
   on the interface when it arrives or changes, and cached peers get no path probes before the map.

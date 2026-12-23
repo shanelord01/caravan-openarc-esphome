@@ -45,7 +45,7 @@ You control the van through Home Assistant's dashboards rather than the unit's o
 > Tested on a Freenove board and on an AtomS3R in a van.
 
 1. **Make a key** as in option A, step 1. Leave **Reusable** off so the key only adds this one unit. Turn on **Pre-approved** if your account approves new devices by hand. If you use tags, add one (for example `tag:caravan`).
-2. On the unit's page, sign in as admin, open **Settings**, **Connection**, **Tailscale**, paste the key and tap **Save key**.
+2. On the unit's page, sign in as admin, open **Settings**, **Connection**, **Tailscale**, paste the key and tap **Save key**. The page asks first if it doesn't look like an auth key, for example an API access token.
 3. After a minute, the page shows **Connected** and the unit's Tailscale address, like `100.101.102.103`. It also appears in the admin console under **Machines**. If it says **Needs approval** there, approve it.
 4. Open `http://` and that address from your phone with the Tailscale app on.
 5. Sign in, as admin or with the access password. Over Tailscale on the unit, the page always asks: **Who can use this page** doesn't apply. The unit follows your tailnet's access rules (an ACL), so a device can open the page only if a rule lets it reach the unit. New accounts allow every device, and then the sign-in is what keeps them out.

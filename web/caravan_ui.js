@@ -2048,6 +2048,14 @@
   }
   // No Tailscale key. "VPN Connected" then only means the relay for Openarc Remote is up.
   function noVpnKey() { return txt(/vpn auth key source/i) === 'Not set'; }
+  // The question to ask before saving a key that Tailscale would not take from a device, '' if it looks
+  // right (https://tailscale.com/docs/reference/key-prefixes, and Headscale's own two formats).
+  function keyDoubt(v) {
+    if (/^tskey-api-/.test(v)) return 'This is a Tailscale API access token, not an auth key. The unit can\'t connect with it. Save it anyway?';
+    if (/^tskey-client-/.test(v)) return 'This is a Tailscale OAuth client secret, not an auth key. The unit can\'t connect with it. Save it anyway?';
+    if (/^tskey-(?!scim-|webhook-)\S{12,}$|^hskey-auth-\S+$|^[0-9a-f]{48}$/.test(v)) return '';
+    return 'This doesn\'t look like a Tailscale auth key, which starts with tskey-auth-. Save it anyway?';
+  }
   function vpnCard() {
     var key = find(/vpn auth key override/i, 'text');
     if (!key) return '';
@@ -2350,6 +2358,8 @@
     else if (a === 'vpnsave') {
       var k = find(/vpn auth key override/i, 'text'), v = (edit.vpnkey || '').trim();
       if (!k || !v) say('Paste an auth key first.');
+      else if (v.length > 128) say(/--TL/.test(v) ? 'This key is signed for Tailnet Lock, which the unit doesn\'t support. The key was not saved.' : 'That is too long for a Tailscale auth key. The key was not saved.');   // the unit's limit
+      else if (keyDoubt(v) && !confirm(keyDoubt(v))) return;
       else post('text', k.name, 'set', '?value=' + encodeURIComponent(v)).then(function () {
         edit.vpnkey = ''; var r = find(/vpn reconnect/i, 'button');
         return r && post('button', r.name, 'press');
