@@ -90,6 +90,8 @@ PATCHES = [
      "the shared-key cache has room for every peer"),
     ("microlink/components/microlink/src/nacl_box.c", "ml_psram_calloc(NACL_SHARED_CACHE_SIZE",
      "the shared-key cache is in PSRAM"),
+    ("microlink/components/microlink/src/ml_wg_mgr.c", "tc_alone_ok ? pdMS_TO_TICKS(ML_TC_TAILNET_WAIT_MS)",
+     "Tailcat works while the tailnet is not available"),
     ("microlink/components/microlink/src/ml_wg_mgr.c", "ml_psram_calloc(PENDING_PROBE_SLOTS",
      "the path probe table is in PSRAM"),
     ("firmware/caravan-tailscale.yaml", "netcheck_override: true",

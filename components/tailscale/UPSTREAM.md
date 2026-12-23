@@ -69,7 +69,12 @@ Marked `redarc-rbus-esphome:` in the code.
   passed (at most hourly), a refused new key is tried again after five minutes, and the public key is
   derived from the private one at start.
 - `tailscale.cpp`, `tailscale.h`: the setup hint says so while Tailscale refuses the unit (a
-  used-up auth key), and Reconnect does not end in a reboot then. Also in esphome-tailcat.
+  used-up auth key), and Reconnect does not end in a reboot then, or while Tailcat's relay is up
+  (unless the VPN restarted for lack of memory). Also in esphome-tailcat.
+- `ml_wg_mgr.c`: with Tailcat on, WireGuard starts after 20 seconds without the tailnet, so paired
+  phones connect while Tailscale refuses the unit or cannot be reached. The tailnet address is set
+  on the interface when it arrives or changes, and cached peers get no path probes before the map.
+  Also in esphome-tailcat.
 - `nacl_box.c`, `ml_wg_mgr.c`: the shared-key cache grows with `max_peers`, and it and the path probe
   table are in PSRAM (static without `CONFIG_SPIRAM`). Also in esphome-tailcat.
 - `microlink.c`, `ml_coord.c`, `tailscale.cpp`: a slot left by a removed peer no longer counts as a peer,
