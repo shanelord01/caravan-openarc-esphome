@@ -4,7 +4,7 @@ The unit's page normally only works on the caravan Wi-Fi. To reach it from home 
 
 | Option | Needs | Good for |
 |---|---|---|
-| **A. Tailscale on the caravan router** | A router that runs Tailscale (for example Teltonika RUTX50, RUT241, GL.iNet) | Reaching the unit and anything else in the van. Works with either Atom. |
+| **A. Tailscale on the caravan router** | A router that runs Tailscale (for example Teltonika RUTX50, RUT241, GL.iNet) | Reaching the unit and anything else in the van. Works with any of the boards. |
 | **B. Through Home Assistant** | Home Assistant in the van with the Tailscale add-on | People already using Home Assistant in the van |
 | **C. Tailscale on the unit** | An AtomS3R or a Freenove ESP32-S3 board | No router support and no Home Assistant |
 
