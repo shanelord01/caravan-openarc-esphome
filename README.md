@@ -54,7 +54,7 @@ It's off by default. See [air conditioner](docs/aircon.md) before turning it on.
 
 | | |
 |---|---|
-| **Board** | M5Stack AtomS3 Lite (cheapest), M5Stack AtomS3R, or Freenove ESP32-S3-WROOM (N8R8). Choose the AtomS3R or Freenove to run Tailscale on the unit itself or use the Openarc Remote app. See [which board to buy](docs/install.md#which-board-to-buy). |
+| **Board** | M5Stack AtomS3 Lite (cheapest), M5Stack AtomS3R, or Freenove ESP32-S3-WROOM (N8R8). Choose the AtomS3R or Freenove to run Tailscale on the unit itself or use the Openarc Remote app. The app is still in testing and will be paid, while the web page stays free. See [which board to buy](docs/install.md#which-board-to-buy). |
 | **Power** | A USB-C cable and a USB socket near the RedVision display. |
 | **Wi-Fi** | Your caravan's router or a phone hotspot. |
 | **Computer** | Chrome or Edge, for the first install only. |
