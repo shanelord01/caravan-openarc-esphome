@@ -772,7 +772,7 @@
     if (calibrating()) c.push(['battery', 'Battery calibrating', '']);
     else if (soc !== null) c.push([cur !== null && cur > 0.3 ? 'bolt' : 'battery', Math.round(soc) + '%' + (cur !== null && cur > 0.3 ? ' charging' : ''), soc <= 25 ? 'warn' : '']);
     [['Mains', /mains connected|ac input active/i, 'plug'], ['Car', /car charging|dc input active/i, 'car'], ['Solar', /solar charging|solar input active/i, 'sun']]
-      .forEach(function (s) { if (isOn(find(s[1], 'binary_sensor'))) c.push([s[2], s[0], 'on']); });
+      .forEach(function (s) { if (isOn(find(s[1], 'binary_sensor'))) c.push([s[2], s[0], 'on src-' + s[0].toLowerCase()]); });
     var lights = sw.filter(function (x) { return x.shown && !/^all /i.test(x.cfg) && group(x.name) === 'Lights' && shownOn(x.cfg); }).length;
     if (lights) c.push(['light', lights + (lights === 1 ? ' light on' : ' lights on'), 'on']);
     sw.forEach(function (x) { if (x.shown && /pump/i.test(x.name) && shownOn(x.cfg)) c.push(['pump', x.name + ' on', 'on']); });
@@ -876,9 +876,10 @@
     var kc = cyc > 0 ? Math.min(1, Math.max(0, above - fixed * kf) / cyc) : 0;
     parts.forEach(function (p) { p.a *= p.f ? kc : kf; });
     parts.sort(function (a, b) { return b.a - a.a; });
-    // Clearly different colours, the theme's accent first, leaving out the one that looks like it.
+    // Clearly different colours, the theme's accent first, leaving out the one that looks like it. No
+    // violet or teal: those mean mains and car.
     var near = { spring: '#4f9a3a', summer: '#e0861e', autumn: '#e0861e', winter: '#3d7fc0' }[document.documentElement.getAttribute('data-theme')];
-    var COL = ['var(--acc)'].concat(['#3d7fc0', '#8a5cc2', '#4f9a3a', '#cf4b5b', '#229a96', '#e0861e'].filter(function (c) { return c !== near; }));
+    var COL = ['var(--acc)'].concat(['#3d7fc0', '#c2508f', '#4f9a3a', '#cf4b5b', '#8a6242', '#e0861e'].filter(function (c) { return c !== near; }));
     parts.forEach(function (p, i) { p.s = 'background:' + COL[i % COL.length]; p.c = COL[i % COL.length]; });
     return { total: load, parts: parts, mix: { n: 'Mixed', a: Math.max(0, load - fixed * kf - cyc * kc), s: 'background:var(--mut);opacity:.35', c: 'var(--mut)' }, learned: L };
   }
@@ -886,14 +887,14 @@
 
   function sources() {
     var s = [
-      { n: 'Mains', i: 'plug', on: isOn(find(/mains connected|ac input active/i, 'binary_sensor')), v: num(/mains input current|ac input current/i), u: ' A' },
-      { n: 'Car', i: 'car', on: isOn(find(/car charging|dc input active/i, 'binary_sensor')), v: num(/car input current|dc input current/i), u: ' A' },
-      { n: 'Solar', i: 'sun', on: isOn(find(/solar charging|solar input active/i, 'binary_sensor')), v: num(/^solar power$/i), u: ' W' }
+      { n: 'Mains', c: 'mains', i: 'plug', on: isOn(find(/mains connected|ac input active/i, 'binary_sensor')), v: num(/mains input current|ac input current/i), u: ' A' },
+      { n: 'Car', c: 'car', i: 'car', on: isOn(find(/car charging|dc input active/i, 'binary_sensor')), v: num(/car input current|dc input current/i), u: ' A' },
+      { n: 'Solar', c: 'solar', i: 'sun', on: isOn(find(/solar charging|solar input active/i, 'binary_sensor')), v: num(/^solar power$/i), u: ' W' }
     ];
     var h = '<h2>Charging</h2><div class="glass srcs" role="list">';
     s.forEach(function (x) {
       var val = !linkOk() ? '--' : x.on ? (x.v === null ? 'Active' : fmt(x.v, x.u === ' W' ? 0 : 1, x.u)) : 'Not charging';
-      h += '<div class="srci' + (x.on && linkOk() ? ' on' : '') + '" role="listitem">' +
+      h += '<div class="srci src-' + x.c + (x.on && linkOk() ? ' on' : '') + '" role="listitem">' +
         '<span class="si">' + ic(x.i, 18) + x.n + '</span><b>' + val + '</b>' +
         (x.on && linkOk() ? '<span class="flow"><i></i></span>' : '') + '</div>';
     });
@@ -1300,8 +1301,8 @@
     return { ro: ro, html: '<div class="chart' + (sel !== undefined ? ' pick' : '') + '"><span class="ymax">' + esc(fmtv(-1, max)) + '</span>' +
       '<svg viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="' + esc(id) + ' chart">' + s + '</svg></div>' };
   }
-  function hcard(icon, title, sum, c, left, right) {
-    return '<section class="glass card hc"><h3>' + ic(icon, 20) + title + '</h3><p class="hro">' + (c.ro || sum) + '</p>' + c.html +
+  function hcard(icon, title, sum, c, left, right, src) {
+    return '<section class="glass card hc' + (src ? ' src-' + src : '') + '"><h3>' + ic(icon, 20) + title + '</h3><p class="hro">' + (c.ro || sum) + '</p>' + c.html +
       '<div class="axis"><span>' + left + '</span><span>' + right + '</span></div></section>';
   }
   function historyView() {
@@ -1352,12 +1353,12 @@
       var dday = function (k) { return k === 0 ? 'Today' : k === 1 ? 'Yesterday' : k + ' days ago'; };
       h += hcard('sun', 'Solar, each day', 'Today <b>' + whv(solD[0]) + '</b>' + (solD.length > 1 ? ', yesterday <b>' + whv(solD[1]) + '</b>' : '') +
         ', ' + real(solD).length + ' days <b>' + wh(tot) + '</b>',
-        hchart('sold', 'bars', sd, mx, dday, function (i, m) { return i < 0 ? wh(m) : whv(sd[i]); }), sd.length > 1 ? (sd.length - 1) + ' days ago' : '', 'Today');
+        hchart('sold', 'bars', sd, mx, dday, function (i, m) { return i < 0 ? wh(m) : whv(sd[i]); }), sd.length > 1 ? (sd.length - 1) + ' days ago' : '', 'Today', 'solar');
     }
     if (solH.length) {
       var so = rev(solH), mh = niceMax(Math.max.apply(null, real(solH))), th = sum(solH);
       h += hcard('sun', 'Solar, last 24 hours', 'Total <b>' + wh(th) + '</b>',
-        hchart('solh', 'bars', so, mh, hour, function (i, m) { return i < 0 ? wh(m) : whv(so[i]); }), so.length > 1 ? (so.length - 1) + ' hours ago' : '', 'Now');
+        hchart('solh', 'bars', so, mh, hour, function (i, m) { return i < 0 ? wh(m) : whv(so[i]); }), so.length > 1 ? (so.length - 1) + ' hours ago' : '', 'Now', 'solar');
     }
     return h + '<p class="mut hnote">From the RedVision display, read every 15 minutes. Tap a column for its value.</p></main>';
   }
@@ -2623,7 +2624,19 @@
     });
     return s;
   }
-  var CSS = palCss() +
+  // Solar gold, mains violet, car teal: the same in every theme and in the Openarc Remote app.
+  // [fill, words and icons, outline], light then dark. A pill's tint is the fill, mostly see-through. Gold is pale on a light card, so it has an outline.
+  var SRC = { solar: [['#ffd60a', '#6e4a00', '#8a6100'], ['#ffe94a', '#ffe98f']], mains: [['#7a55db', '#5b38b5'], ['#a78bf5', '#ddd3fe']],
+    car: [['#0f9c8f', '#07635b'], ['#45cdbf', '#a6f2ea']] };
+  function srcCss() {
+    var s = '';
+    for (var k in SRC) SRC[k].forEach(function (c, dk) {
+      var n = parseInt(c[0].slice(1), 16), tint = 'rgba(' + [n >> 16, n >> 8 & 255, n & 255, dk ? 0.16 : 0.18].join() + ')';
+      s += '[data-tone=' + (dk ? 'dark' : 'light') + '] .src-' + k + '{--sf:' + c[0] + ';--sc:' + tint + ';--si:' + c[1] + ';--so:' + (c[2] || 'transparent') + '}';
+    });
+    return s;
+  }
+  var CSS = palCss() + srcCss() +
     '*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}' +
     'html{background:var(--b1)}body{margin:0;min-height:100vh;color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;' +
     'background:linear-gradient(160deg,var(--b1),var(--b2));background-attachment:fixed;transition:background .4s}' +
@@ -2643,7 +2656,7 @@
     '-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);box-shadow:var(--sh),inset 0 1px 0 var(--hi)}.orb.sm{width:36px;height:36px;box-shadow:none}.orb.sel{background:var(--acc);border-color:transparent;color:#fff}' +
     '.caps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}button.cap{font:inherit;color:var(--acc);cursor:pointer}.card.hi{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}' +
     '.cap{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;font-size:13px;background:var(--glass);border:1px solid var(--edge);' +
-    '-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}.cap.on{color:var(--acc)}.cap.warn{color:var(--warn);background:var(--wbg)}' +
+    '-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}.cap.on{color:var(--acc)}.cap[class*=src-]{color:var(--si);background:linear-gradient(var(--sc),var(--sc)),var(--glass)}.cap.warn{color:var(--warn);background:var(--wbg)}' +
     '.bat{display:flex;align-items:center;gap:18px;border-radius:28px;padding:18px}' +
     '.rw{position:relative;width:120px;height:120px;flex:none}.ring{width:120px;height:120px;transform:rotate(-90deg)}' +
     '.ring circle{fill:none;stroke-width:11;stroke-linecap:round}.rt{stroke:var(--edge)}.rv{stroke:var(--acc);transition:stroke-dasharray .6s}.rv.low{stroke:var(--warn)}' +
@@ -2678,6 +2691,7 @@
     '.ar{fill:var(--acc);opacity:.18}.ln{fill:none;stroke:var(--acc);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.cur{stroke:var(--tx);stroke-width:1.5;stroke-dasharray:4 3}' +
     '.br{fill:var(--acc)}.br.low{fill:var(--warn)}.br.zero{opacity:.35}.pick .br{opacity:.4}.pick .br.sel{opacity:1}.hit{fill:transparent;cursor:pointer}' +
     '.ymax{position:absolute;right:0;top:-14px;font-size:11px;color:var(--mut)}.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:8px}' +
+    '.hc[class*=src-] h3 svg{color:var(--si)}.hc[class*=src-] .br{fill:var(--sf);stroke:var(--so);stroke-width:1;vector-effect:non-scaling-stroke}' +
     '.hc h3{margin-bottom:4px}.hnote{font-size:13px;margin:16px 4px}' +
     '.card{border-radius:24px;padding:18px;margin-top:14px}.card h3{margin:0 0 8px;font-size:17px;display:flex;align-items:center;gap:8px}.card h3 svg{color:var(--acc)}' +
     '.mut{color:var(--mut);font-size:14px;margin:6px 0}.warnt{color:var(--warn);font-size:14px}.lab{font-size:14px;margin:14px 0 6px}' +
@@ -2723,8 +2737,8 @@
     '.srcs{display:grid;grid-template-columns:repeat(3,1fr);border-radius:22px;padding:14px 4px}' +
     '.srci{padding:2px 12px;border-left:1px solid var(--edge);cursor:default;user-select:none}.srci:first-child{border-left:0}' +
     '.si{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mut)}.srci b{display:block;font-size:17px;font-weight:600;margin-top:4px;color:var(--mut)}' +
-    '.srci.on .si{color:var(--acc)}.srci.on b{color:var(--tx)}' +
-    '.flow{display:block;height:3px;border-radius:2px;background:var(--edge);margin-top:8px;overflow:hidden}.flow i{display:block;height:100%;width:40%;border-radius:2px;background:var(--acc);animation:flow 1.8s linear infinite}' +
+    '.srci.on .si{color:var(--si)}.srci.on b{color:var(--tx)}' +
+    '.flow{display:block;height:3px;border-radius:2px;background:var(--edge);margin-top:8px;overflow:hidden}.flow i{display:block;height:100%;width:40%;border-radius:2px;background:var(--sf);box-shadow:inset 0 -1px 0 var(--so);animation:flow 1.8s linear infinite}' +
     '@keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(250%)}}@media(prefers-reduced-motion:reduce){.flow i{animation:none;width:100%}}' +
     '.fx{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--field);border:1px solid var(--edge);color:var(--mut);flex:none}' +
     '.fx.tg{font:inherit;font-size:11px;cursor:pointer;opacity:.6}.fx.tg.sel{opacity:1;background:var(--acc);border-color:transparent;color:#fff}' +
