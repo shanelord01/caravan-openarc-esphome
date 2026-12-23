@@ -2044,7 +2044,7 @@
     if (!find(/vpn reconnect/i, 'button')) return '';
     var en = find(/^vpn enabled$/i, 'switch'), off = en && !isOn(en), none = /no auth key/i.test(txt(/vpn setup hint/i));
     return '<section class="glass card"><h3>' + ic('refresh', 20) + 'Reconnect</h3><p class="mut">' +
-      (off ? 'Remote access is off. Turn it on under Tailscale below.' : none ? 'Nothing to reconnect yet. Add a key under Tailscale below.' : 'Try this if a phone can\'t reach the unit from away. If it can\'t connect again, the unit restarts.') + '</p>' +
+      (off ? 'Remote access is off. Turn it on under Tailscale below.' : none ? 'Nothing to reconnect yet. Add a key under Tailscale below.' : 'Try this if a phone can\'t reach the unit from away. If it can\'t connect again, the unit may restart.') + '</p>' +
       '<button class="b wide" data-act="vpnreconnect"' + (off || none ? ' disabled' : '') + '>Reconnect remote access</button></section>';
   }
   // No Tailscale key. "VPN Connected" then only means the relay for Openarc Remote is up.

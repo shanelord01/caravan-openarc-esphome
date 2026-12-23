@@ -1,6 +1,6 @@
 # Openarc firmware for the M5Stack AtomS3 Lite (ESP32-S3, 8 MB flash, no PSRAM).
 # Remote access: through Home Assistant or a router with Tailscale (see docs/remote-access.md).
-# On-device Tailscale needs PSRAM, so it is in the AtomS3R build only.
+# On-device Tailscale needs PSRAM, so it is in the AtomS3R and Freenove builds only.
 #
 # Built by .github/workflows/caravan.yml. Everything except the board is in caravan-common.yaml
 # and the layout file.
