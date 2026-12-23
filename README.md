@@ -14,26 +14,26 @@ It runs on a small ESP32-S3 board (M5Stack Atom or Freenove) powered by USB, and
   <img src="docs/images/settings.png" width="260" alt="Settings page">
 </p>
 
-> This is a community project, not made, supported or endorsed by REDARC or Zone RV. Use it at your own risk.
+> This is a community project, not made, supported or endorsed by REDARC or Zone RV. It doesn't replace the RedVision display or app. Use it at your own risk.
 
 ## Compatibility
 
 You need a REDARC RedVision display and a Manager with TVMS Rogues. The TVMS1280 should work but hasn't been tested.
 
-Switches and tanks are read from RedVision, so any brand of van can use it. [Templates](templates) add names, icons and an All Lights switch for a particular model. Zone RV is the only one so far. You can save your own setup as a template and share it.
+Switches and tanks are read from RedVision, so it isn't tied to one brand of van. [Templates](templates) fill in names, icons and the All Lights switch for a brand or model. Zone RV is the only one so far. You can save your own setup as a template and share it.
 
 ## Features
 
 - **Battery and charging:** charge level, voltage, current and charging stage, with mains, car and solar input.
 - **History:** hourly charge for the last 24 hours, daily highs and lows for a month, and solar by day and hour.
-- **Loads:** what's drawing power now, and energy use per switch for the Home Assistant Energy dashboard. [How it works](docs/loads.md).
-- **Water:** tank levels, with low water and full grey water warnings.
+- **Loads:** what's drawing power now, and estimated energy use per switch for the Home Assistant Energy dashboard. [How it works](docs/loads.md).
+- **Water:** tank levels, with a warning when water is low or grey water is nearly full.
 - **Switches and dimming:** lights, pumps, fridge, inverter and other outputs. Rename, hide or change the icon of any switch, and set brightness on lights that dim.
-- **RedVision settings:** battery type and size, charge and current limits, alarms, Touring and Storage modes, and night mode.
-- **Storage profile:** lowers the AC current limit and turns off every output except the ones you choose to leave on.
+- **RedVision settings:** battery type and size, current limits, alarms, Touring and Storage modes, and night mode.
+- **Storage profile:** lowers the AC current limit and turns off every switch except the ones you choose to leave on.
 - **Access control:** an admin password for settings, an optional password for family and friends, and a kiosk mode for a tablet in the van. [Access and passwords](docs/sign-in.md).
 - **Remote access:** Tailscale on your caravan router, or on the unit itself with an AtomS3R or Freenove board. [Set it up](docs/remote-access.md).
-- **Home Assistant:** entities are created automatically. [Set it up](docs/home-assistant.md).
+- **Home Assistant:** once you add the unit, its entities are created automatically. [Set it up](docs/home-assistant.md).
 - **AtomS3R screen:** battery, charging, tanks and connection status, plus a QR code for the page. [The screen](docs/screen.md).
 - **Appearance:** four seasonal colour themes, in light or dark.
 - **Diagnostics:** the last 12 restarts and their causes, with optional crash reports.
@@ -69,7 +69,7 @@ If you're storing the van away from home, read [security](docs/security.md) too.
 
 ## Updates
 
-The unit checks for updates twice a day. When the home page shows **Update ready**, open Settings and tap **Install update**. The page is unavailable for a minute or two while it installs. Your settings are kept, and a failed update rolls back to the previous version.
+The unit checks for updates twice a day. When the home page shows **Update ready**, open Settings as admin and tap **Install update**. The page is unavailable for a minute or two while it installs. Your settings are kept, and a failed update rolls back to the previous version.
 
 ## Help
 
