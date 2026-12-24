@@ -43,6 +43,12 @@ int main() {
   check(mac("cb:b8:33:4c:88:4f") == 0xCBB8334C884FULL, "address in lower case");
   check(mac("") == 0 && mac("CB:B8:33:4C:88") == 0 && mac("CB:B8:33:4C:88:4G") == 0 && mac("CB-B8-33-4C-88-4F") == 0,
         "not an address");
+  auto keep = [](const std::string &s) { return s.substr(0, setup_length(s.c_str(), s.size())); };
+  const std::string at = "CB:B8:33:4C:88:4F ";
+  check(keep("").empty() && keep(at + "fridge") == at + "fridge", "a setting with no name is kept");
+  check(keep(at + "custom Drinks fridge") == at + "custom Drinks fridge", "13 letters are kept");
+  check(keep(at + "custom Drinks fridges") == at + "custom Drinks fridge", "the 14th letter is cut");
+  check(keep(at + "custom éééééééééééééé") == at + "custom ééééééééééééé", "letters of two bytes count once");
   printf("%s\n", fails ? "FAILED" : "all passed");
   return fails != 0;
 }

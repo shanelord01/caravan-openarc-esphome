@@ -56,4 +56,19 @@ inline uint64_t parse_mac(const char *s, size_t len) {
   return v;
 }
 
+static constexpr size_t NAME_LETTERS = 13;  // what fits on a car's screen
+
+/// How much of a setting, "address use name", to keep so the name has at most NAME_LETTERS letters.
+/// Counts UTF-8 characters, so a letter is never cut in half.
+inline size_t setup_length(const char *s, size_t len) {
+  size_t i = 0;
+  for (int spaces = 0; i < len && spaces < 2; i++)
+    spaces += s[i] == ' ';
+  for (size_t letters = 0; i < len; i++) {
+    if (((uint8_t) s[i] & 0xC0) != 0x80 && ++letters > NAME_LETTERS)
+      break;
+  }
+  return i;
+}
+
 }  // namespace esphome::ruuvi_temps

@@ -25,20 +25,37 @@ static void publish(sensor::Sensor *s, float v) {
 void RuuviTemps::setup() {
   for (Place *p : this->places_) {
     // The saved address was published before this ran. Later changes come through the callback.
-    this->choose_(*p, p->address_->state);
-    p->address_->add_on_state_callback([this, p](const std::string &v) { this->choose_(*p, v); });
+    this->choose_(*p, p->setup_->state);
+    p->setup_->add_on_state_callback([this, p](const std::string &v) { this->choose_(*p, v); });
   }
   this->set_interval("tick", TICK_MS, [this]() { this->tick_(); });
   this->set_interval("log", LOG_MS, [this]() { this->log_places_(); });
 }
 
-// A different tag, or none: whatever the old one said must not stay on show.
-void RuuviTemps::choose_(Place &p, const std::string &address) {
-  const uint64_t mac = parse_mac(address.c_str(), address.size());
-  if (mac == 0 && !address.empty())
-    ESP_LOGW(TAG, "%s: '%s' is not a sensor address", p.name_, address.c_str());
-  if (mac == p.mac_ && p.chosen_ms_ != 0)
+// A sensor's setting changed. Corrections to a setting wait for the next loop, so the text entity
+// finishes saving this value first.
+void RuuviTemps::choose_(Place &p, const std::string &setup) {
+  if (setup_length(setup.c_str(), setup.size()) < setup.size()) {
+    this->defer([&p]() {
+      const std::string &now = p.setup_->state;
+      p.setup_->make_call().set_value(now.substr(0, setup_length(now.c_str(), now.size()))).perform();
+    });
+  }
+  const uint64_t mac = parse_mac(setup.c_str(), std::min(setup.find(' '), setup.size()));
+  if (mac == 0 && !setup.empty())
+    ESP_LOGW(TAG, "Sensor %d: no valid address in its setting", p.number_);
+  if (mac == p.mac_ && p.chosen_ms_ != 0)   // only its use or name changed
     return;
+  // A tag has one place: choosing it here takes it from where it was.
+  for (Place *other : this->places_) {
+    if (mac == 0 || other == &p || other->mac_ != mac)
+      continue;
+    this->defer([&p, other]() {
+      if (other->mac_ != 0 && other->mac_ == p.mac_)
+        other->setup_->make_call().set_value("").perform();
+    });
+  }
+  // Whatever the old tag said must not stay on show.
   p.mac_ = mac;
   p.chosen_ms_ = std::max<uint64_t>(millis_64(), 1);
   p.heard_ms_ = 0;
@@ -77,7 +94,7 @@ bool RuuviTemps::parse_device(const ble_device_base::ESPBTDevice &device) {
     p.rssi_ = device.get_rssi();
     if (p.stale_) {   // first reading, or back after a silence: show it now
       p.stale_ = false;
-      ESP_LOGI(TAG, "%s: heard, %.1f C, %d dBm", p.name_, r.temperature, p.rssi_);
+      ESP_LOGI(TAG, "Sensor %d: heard, %.1f C, %d dBm", p.number_, r.temperature, p.rssi_);
       this->show_(p, now);
     }
   }
@@ -102,7 +119,7 @@ void RuuviTemps::tick_() {
       // Too old to trust: unknown, never the last value.
       p.stale_ = true;
       p.shown_ms_ = now;
-      ESP_LOGW(TAG, "%s: not heard for %" PRIu32 " min, temperature unknown", p.name_, this->timeout_ms_ / 60000);
+      ESP_LOGW(TAG, "Sensor %d: not heard for %" PRIu32 " min, temperature unknown", p.number_, this->timeout_ms_ / 60000);
       publish(p.temperature_, NAN);
       publish(p.signal_, NAN);
       publish(p.battery_, NAN);
@@ -209,9 +226,9 @@ void RuuviTemps::log_places_() {
     const uint64_t open = now - (p.heard_ms_ != 0 ? p.heard_ms_ : p.chosen_ms_);
     const uint32_t gap = std::max(p.longest_gap_ms_, (uint32_t) std::min<uint64_t>(open, UINT32_MAX));
     if (p.count_ == 0)
-      ESP_LOGI(TAG, "%s: not heard in the last 10 min, silent for %" PRIu32 " s", p.name_, gap / 1000);
+      ESP_LOGI(TAG, "Sensor %d: not heard in the last 10 min, silent for %" PRIu32 " s", p.number_, gap / 1000);
     else
-      ESP_LOGI(TAG, "%s: heard %" PRIu32 " times in 10 min, longest gap %" PRIu32 " s, last %.2f C, %d dBm", p.name_,
+      ESP_LOGI(TAG, "Sensor %d: heard %" PRIu32 " times in 10 min, longest gap %" PRIu32 " s, last %.2f C, %d dBm", p.number_,
                p.count_, gap / 1000, p.last_.temperature, p.rssi_);
     p.count_ = 0;
     p.longest_gap_ms_ = 0;
@@ -221,7 +238,7 @@ void RuuviTemps::log_places_() {
 void RuuviTemps::dump_config() {
   ESP_LOGCONFIG(TAG, "Ruuvi temperature sensors: unknown after %" PRIu32 " s of silence", this->timeout_ms_ / 1000);
   for (Place *p : this->places_)
-    ESP_LOGCONFIG(TAG, "  %s: %s", p->name_, p->mac_ != 0 ? "sensor chosen" : "no sensor");
+    ESP_LOGCONFIG(TAG, "  Sensor %d: %s", p->number_, p->mac_ != 0 ? "set up" : "not set up");
 }
 
 }  // namespace esphome::ruuvi_temps

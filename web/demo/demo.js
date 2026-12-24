@@ -58,8 +58,10 @@
     ['Mains Input Current', 'A', 1], ['Charger Output Current', 'A', 1], ['Display Last Heard', 's', 0],
     ['Free Memory', 'B', 0], ['Largest Free Block', 'B', 0], ['Wi-Fi Signal', 'dBm', 0],
     ['Bluetooth Signal', 'dBm', 0], ['Bluetooth Disconnects', '', 0],
-    ['Fridge Temperature', '°C', 1], ['Fridge Sensor Last Heard', 's', 0], ['Fridge Sensor Signal', 'dBm', 0], ['Fridge Sensor Battery', 'V', 2],
-    ['Freezer Temperature', '°C', 1], ['Freezer Sensor Last Heard', 's', 0], ['Freezer Sensor Signal', 'dBm', 0], ['Freezer Sensor Battery', 'V', 2]
+    ['Temperature 1', '°C', 1], ['Temperature 1 Last Heard', 's', 0], ['Temperature 1 Signal', 'dBm', 0], ['Temperature 1 Sensor Battery', 'V', 2],
+    ['Temperature 2', '°C', 1], ['Temperature 2 Last Heard', 's', 0], ['Temperature 2 Signal', 'dBm', 0], ['Temperature 2 Sensor Battery', 'V', 2],
+    ['Temperature 3', '°C', 1], ['Temperature 3 Last Heard', 's', 0], ['Temperature 3 Signal', 'dBm', 0], ['Temperature 3 Sensor Battery', 'V', 2],
+    ['Temperature 4', '°C', 1], ['Temperature 4 Last Heard', 's', 0], ['Temperature 4 Signal', 'dBm', 0], ['Temperature 4 Sensor Battery', 'V', 2]
   ];
   SENS.forEach(function (s) { add('sensor', s[0], 0, { uom: s[1], dp: s[2] }); });
   tankKeys.forEach(function (k) { add('sensor', slotName(k), sim.tank[k], { uom: '%', dp: 0 }); });
@@ -133,7 +135,8 @@
   add('text', 'Storage Keep On', saved.txt['Storage Keep On'] || '');
   add('binary_sensor', 'Battery Calibrating', false);
   var TEXTS = {
-    'Display MAC': 'D4:CA:6E:00:00:01', 'Fridge Sensor MAC': 'D4:CA:6E:00:0A:01', 'Freezer Sensor MAC': 'D4:CA:6E:00:0A:02',
+    'Display MAC': 'D4:CA:6E:00:00:01', 'Temperature Sensor 1': 'D4:CA:6E:00:0A:01 fridge', 'Temperature Sensor 2': 'D4:CA:6E:00:0A:02 freezer',
+    'Temperature Sensor 3': '', 'Temperature Sensor 4': '',
     'Page Title': 'Demo caravan',
     'Page Layout 1': '48.16~~~~~~d|48.17~~~~~~d|48.18~~~~~~d|48.19~~~~~~d|50.13~~~~o', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
     'Wi-Fi 1 Name': 'Van Wi-Fi', 'Wi-Fi 1 Password': '', 'Wi-Fi 2 Name': '', 'Wi-Fi 2 Password': '',
@@ -253,15 +256,15 @@
     set('sensor/Largest Free Block', 77824);
     set('sensor/Wi-Fi Signal', -54 - Math.round(Math.random() * 4));
     set('sensor/Bluetooth Signal', -60 - Math.round(Math.random() * 5));
-    // Two made-up RuuviTags, one in the fridge and one in the freezer.
-    var tags = { 'D4:CA:6E:00:0A:01': r(4 + Math.sin(sim.t / 60), 1), 'D4:CA:6E:00:0A:02': r(-18 + Math.sin(sim.t / 70), 1) };
+    // Three made-up RuuviTags: in the fridge, in the freezer and one not set up yet.
+    var tags = { 'D4:CA:6E:00:0A:01': r(4 + Math.sin(sim.t / 60), 1), 'D4:CA:6E:00:0A:02': r(-18 + Math.sin(sim.t / 70), 1), 'D4:CA:6E:00:0A:03': r(22 + Math.sin(sim.t / 50), 1) };
     set('text_sensor/Temperature Sensors Found', Object.keys(tags).map(function (m) { return m + ' ' + tags[m].toFixed(1) + ' -71'; }).join('; '));
-    ['Fridge', 'Freezer'].forEach(function (p) {
-      var v = tags[E['text/' + p + ' Sensor MAC'].v], none = v === undefined;
-      set('sensor/' + p + ' Temperature', none ? NaN : v);
-      set('sensor/' + p + ' Sensor Last Heard', none ? NaN : 1);
-      set('sensor/' + p + ' Sensor Signal', none ? NaN : -71);
-      set('sensor/' + p + ' Sensor Battery', none ? NaN : 2.98);
+    [1, 2, 3, 4].forEach(function (i) {
+      var v = tags[String(E['text/Temperature Sensor ' + i].v).slice(0, 17)], none = v === undefined, n = 'sensor/Temperature ' + i;
+      set(n, none ? NaN : v);
+      set(n + ' Last Heard', none ? NaN : 1);
+      set(n + ' Signal', none ? NaN : -71);
+      set(n + ' Sensor Battery', none ? NaN : 2.98);
     });
     set('text_sensor/Charging Stage', sim.soc >= 99.5 ? 'Float' : batt > 0 ? 'Bulk' : 'Not Charging');
     tankKeys.forEach(function (k) { set('sensor/' + slotName(k), Math.round(sim.tank[k])); });
@@ -375,6 +378,10 @@
     else if (dom === 'text' && q.value !== undefined) {
       if (/password|auth key/i.test(name)) set(id, '');   // never kept, as on the unit
       else { set(id, q.value); saved.txt[name] = q.value; persist(); }
+      if (/^Temperature Sensor \d$/.test(name) && q.value) [1, 2, 3, 4].forEach(function (i) {   // as on the unit: a tag has one place
+        var o = 'Temperature Sensor ' + i;
+        if (o !== name && String(E['text/' + o].v).slice(0, 17) === q.value.slice(0, 17)) { set('text/' + o, ''); saved.txt[o] = ''; persist(); }
+      });
       if (name === 'Dimmable Lights') addDimmers();
       if (name === 'All Lights Group') set('switch/All Lights', groupKeys().length > 0 && groupKeys().every(on));
     } else if (dom === 'update') log('I', 'update', 'Already on ' + VERSION);
@@ -418,7 +425,7 @@
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
     var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
-    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'fridge', 'battery', 'charger', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
+    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'temps', 'tadd', 'temp1', 'tpick1', 'battery', 'charger', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
       'bluetooth', 'pairing', 'wifi', 'phones', 'tailscale', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {
       if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus

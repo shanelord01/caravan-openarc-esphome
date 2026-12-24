@@ -12,10 +12,12 @@
 
 namespace esphome::ruuvi_temps {
 
-/// One place with a sensor in it, such as the fridge. Its text entity holds the tag's address.
+/// One sensor the owner has set up. Its text entity holds the tag's address, what it is for and, for
+/// "custom", a name: "CB:B8:33:4C:88:4F custom Bait fridge". Empty for none. Only the address
+/// matters here. The page and the apps read the rest.
 class Place {
  public:
-  Place(const char *name, text::Text *address) : name_(name), address_(address) {}
+  Place(int number, text::Text *setup) : number_(number), setup_(setup) {}
   void set_temperature(sensor::Sensor *s) { this->temperature_ = s; }
   void set_last_heard(sensor::Sensor *s) { this->last_heard_ = s; }
   void set_signal(sensor::Sensor *s) { this->signal_ = s; }
@@ -24,8 +26,8 @@ class Place {
  protected:
   friend class RuuviTemps;
 
-  const char *name_;
-  text::Text *address_;
+  int number_;
+  text::Text *setup_;
   sensor::Sensor *temperature_{nullptr};
   sensor::Sensor *last_heard_{nullptr};
   sensor::Sensor *signal_{nullptr};
@@ -65,7 +67,7 @@ class RuuviTemps final : public Component, public ble_device_base::ESPBTDeviceLi
   static constexpr size_t MAX_NEARBY = 6;
   static constexpr size_t MAX_PLACES = 4;   // as __init__.py allows
 
-  void choose_(Place &p, const std::string &address);
+  void choose_(Place &p, const std::string &setup);
   void tick_();
   void show_(Place &p, uint64_t now);
   void note_nearby_(uint64_t mac, const Reading &r, int rssi, uint64_t now);

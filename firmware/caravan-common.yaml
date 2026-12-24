@@ -206,25 +206,33 @@ esp32_ble_tracker:
                 id(display_found).publish_state(found);
             }
 
-# RuuviTag temperature sensors in the fridge and freezer. They broadcast, so they need no connection
-# and the display keeps the only one. The owner picks each tag under Settings, Your van. A tag not
-# heard for the timeout reads unknown.
+# RuuviTag temperature sensors: fridge, freezer, inside the van or a place the owner names. They
+# broadcast, so they need no connection and the display keeps the only one. The owner sets them up
+# under Settings, Your van. A tag not heard for the timeout reads unknown.
 ruuvi_temps:
   timeout: 10min
   found: {name: "Temperature Sensors Found", disabled_by_default: true}
-  places:
-    - label: Fridge
-      address_id: fridge_sensor_mac
-      temperature: {name: "Fridge Temperature"}
-      last_heard: {name: "Fridge Sensor Last Heard"}
-      signal: {name: "Fridge Sensor Signal"}
-      battery_voltage: {name: "Fridge Sensor Battery"}
-    - label: Freezer
-      address_id: freezer_sensor_mac
-      temperature: {name: "Freezer Temperature"}
-      last_heard: {name: "Freezer Sensor Last Heard"}
-      signal: {name: "Freezer Sensor Signal"}
-      battery_voltage: {name: "Freezer Sensor Battery"}
+  sensors:
+    - setup_id: temperature_sensor_1
+      temperature: {name: "Temperature 1"}
+      last_heard: {name: "Temperature 1 Last Heard"}
+      signal: {name: "Temperature 1 Signal"}
+      battery_voltage: {name: "Temperature 1 Sensor Battery"}
+    - setup_id: temperature_sensor_2
+      temperature: {name: "Temperature 2"}
+      last_heard: {name: "Temperature 2 Last Heard"}
+      signal: {name: "Temperature 2 Signal"}
+      battery_voltage: {name: "Temperature 2 Sensor Battery"}
+    - setup_id: temperature_sensor_3
+      temperature: {name: "Temperature 3"}
+      last_heard: {name: "Temperature 3 Last Heard"}
+      signal: {name: "Temperature 3 Signal"}
+      battery_voltage: {name: "Temperature 3 Sensor Battery"}
+    - setup_id: temperature_sensor_4
+      temperature: {name: "Temperature 4"}
+      last_heard: {name: "Temperature 4 Last Heard"}
+      signal: {name: "Temperature 4 Signal"}
+      battery_voltage: {name: "Temperature 4 Sensor Battery"}
 
 ble_client:
   - mac_address: "00:00:00:00:00:00"   # set at start-up from "Display MAC"
@@ -277,9 +285,12 @@ text:
     entity_category: config
     set_action:
       - lambda: id(redarc_hub).set_remote_mac(x);
-  # Which RuuviTag is in the fridge and which in the freezer, or empty for none.
-  - {platform: template, name: "Fridge Sensor MAC", id: fridge_sensor_mac, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 17, entity_category: config}
-  - {platform: template, name: "Freezer Sensor MAC", id: freezer_sensor_mac, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 17, entity_category: config}
+  # Each temperature sensor's address, what it is for and its name, such as
+  # "CB:B8:33:4C:88:4F custom Bait fridge", or empty for none (components/ruuvi_temps).
+  - {platform: template, name: "Temperature Sensor 1", id: temperature_sensor_1, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 80, entity_category: config}
+  - {platform: template, name: "Temperature Sensor 2", id: temperature_sensor_2, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 80, entity_category: config}
+  - {platform: template, name: "Temperature Sensor 3", id: temperature_sensor_3, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 80, entity_category: config}
+  - {platform: template, name: "Temperature Sensor 4", id: temperature_sensor_4, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 80, entity_category: config}
   # The page's own settings, kept on the unit so every phone shows the same page.
   - {platform: template, name: "Page Title", mode: text, optimistic: true, restore_value: true, initial_value: "Caravan", max_length: 32, entity_category: config}
   - {platform: template, name: "Page Layout 1", id: page_layout_1, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}
