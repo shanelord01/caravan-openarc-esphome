@@ -27,7 +27,7 @@ SAMPLE = re.compile(r'^(Module \d|Rogue \d|Water Tank \d|Grey Water$|Bed Light|K
                     r'Toilet Light|External Lights|Ceiling Lights Master|Fresh Water Pump|Fridge$|Inverter$|'
                     r'Starlink$|GPS$|Apple TV$|Demo caravan|Zone RV|Lounge tablet|\w+ chart$|http|tskey|D4:|'
                     r'\d\d/\d\d/\d{4}|\d{1,2}:\d\d)')
-NUMBER = re.compile(r'^[+\-]?[\d.,/:% ]+\s*(A|Ah|V|W|Wh|kWh|times|days ago|hours ago|on)?$')
+NUMBER = re.compile(r'^[+\-]?[\d.,/:% ]+\s*(A|Ah|V|°C|W|Wh|kWh|times|days ago|hours ago|on)?$')
 
 # Text with a number or name in it, as a pattern: (what the demo shows, the key to use).
 PATTERNS = [
@@ -54,6 +54,7 @@ PATTERNS = [
     (r'^\d+ switches learned$', '{n} switches learned'),
     (r'^AC limit .* A$', 'AC limit {n} A'),
     (r'^Off after .*$', 'Off after {time}'),
+    (r'^Sensor battery [\d.]+ V$', 'Sensor battery {volts} V'),
 ]
 # Messages built from parts in caravan_ui.js, which the demo does not show.
 EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
@@ -61,7 +62,9 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          '{name} low', '{name} template', '{n} switch learned', '{n} hidden', 'All shown', 'Always on', 'Screen always on', 'Off after {time}', '{n} phone paired',
          '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Standing by', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.',
-         'Highest {n}%', 'Lowest {n}%',
+         'Highest {n}%', 'Lowest {n}%', 'Auth key: {source}',
+         'Heard {n} min ago', 'Not heard for {n} min', 'Not heard for {n} hours', 'Not heard yet', 'Sensor has no reading',
+         'Fridge temperature unknown', 'Freezer temperature unknown', 'No sensors chosen', 'No sensors heard nearby yet.', 'Fridge', 'Freezer',
          'Switches work while the unit is connected to the display. Connecting...']
 
 

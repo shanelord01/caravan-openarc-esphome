@@ -135,6 +135,7 @@
   var SUBS = {
     loads: ['van', 'bolt', 'Loads', loadsCard],
     aircon: ['van', 'aircon', 'Air conditioner', acCard],
+    fridge: ['van', 'fridge', 'Fridge and freezer', fridgeCard],
     battery: ['van', 'battery', 'Battery', advCard],
     charger: ['van', 'bolt', 'Charger', advCard],
     night: ['van', 'moon', 'Night mode', advCard],
@@ -941,6 +942,51 @@
     return h + '</div>';
   }
 
+  // The temperature sensors in the fridge and freezer. The unit reads a sensor as unknown once it
+  // has not been heard for 10 minutes, and says how long it has been.
+  var PLACES = ['Fridge', 'Freezer'];
+  function place(p) {
+    var e = find(new RegExp('^' + p + ' sensor mac$', 'i'), 'text');
+    if (!e) return null;
+    var o = { name: p, mac: String(e.state || '').toUpperCase(), t: num(new RegExp('^' + p + ' temperature$', 'i')),
+      ago: num(new RegExp('^' + p + ' sensor last heard$', 'i')), batt: num(new RegExp('^' + p + ' sensor battery$', 'i')) };
+    var min = o.ago === null ? 0 : Math.floor(o.ago / 60);
+    var time = min < 120 ? min + ' min' : Math.floor(min / 60) + ' hours';
+    o.note = o.t !== null ? (min >= 2 ? 'Heard ' + time + ' ago' : '') :
+      o.ago === null ? 'Not heard yet' : min >= 10 ? 'Not heard for ' + time : 'Sensor has no reading';
+    return o;
+  }
+  function chosen() { return PLACES.map(place).filter(function (o) { return o && o.mac; }); }
+  function temps() {
+    var list = chosen();
+    if (!list.length) return '';
+    return '<h2>Fridge and freezer</h2><div class="tanks temps">' + list.map(function (o) {
+      return '<div class="glass tk"><b>' + fmt(o.t, 1, ' °C') + '</b><span>' + o.name + '</span>' +
+        (o.note ? '<small' + (o.t === null ? ' class="w"' : '') + '>' + o.note + '</small>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+  function fridgeCard() {
+    var near = [], re = /([0-9A-F:]{17}) (\S+) (-?\d+)/g, m, found = txt(/^temperature sensors found$/i);
+    while ((m = re.exec(found))) near.push({ mac: m[1], now: (m[2] === '?' ? '--' : m[2] + ' °C') + ', ' + m[3] + ' dBm' });
+    var h = '';
+    PLACES.map(place).forEach(function (o) {
+      if (!o) return;
+      var list = near.slice();
+      if (o.mac && !list.some(function (x) { return x.mac === o.mac; })) list.unshift({ mac: o.mac });
+      h += '<label>' + o.name + '<select data-act="tagsel" data-n="' + o.name + '"><option value="">No sensor</option>' + list.map(function (x) {
+        return '<option translate="no" value="' + esc(x.mac) + '"' + (x.mac === o.mac ? ' selected' : '') + '>' + esc(tagName(x.mac)) + '</option>';
+      }).join('') + '</select></label>';
+      if (o.mac) h += '<p class="mut"><span>' + fmt(o.t, 1, ' °C') + '</span>' + (o.note ? ' \u00b7 <span>' + o.note + '</span>' : '') +
+        (o.batt === null ? '' : ' \u00b7 <span>Sensor battery ' + o.batt.toFixed(2) + ' V</span>') + '</p>';
+    });
+    return h && '<section class="glass card">' + h + (near.length ? '<p class="mut"><b>Sensors in range</b></p>' + near.map(function (x) {
+        return '<p class="mut" translate="no">' + esc(tagName(x.mac) + ': ' + x.now) + '</p>';
+      }).join('') : '<p class="mut">No sensors heard nearby yet.</p>') +
+      '<p class="mut">Works with RuuviTag sensors. The list can include a neighbour\'s. To tell yours apart, hold one in your hand and watch its temperature rise. ' +
+      'Choose each sensor before it goes in the fridge, where its signal is weaker.</p></section>';
+  }
+  function tagName(mac) { return 'Ruuvi ' + mac.replace(/:/g, '').slice(-4); }
+
   // The Webasto aircon in Zone RV vans, sent by the AtomS3R's infrared LED. A tile on the home
   // page opens a sheet with the controls. The aircon can't reply, so both show what was last sent.
   // Changing it needs the same sign-in as the lights.
@@ -1054,7 +1100,7 @@
           'Connecting...') +
         ' <button class="lnk" data-act="checknow">Connect now</button></div>';
     }
-    return h + sources() + tanks() + aircon() + '</div><div class="hcol r">' + switches(sw) + '</div></main>' + acSheet();
+    return h + sources() + tanks() + temps() + aircon() + '</div><div class="hcol r">' + switches(sw) + '</div></main>' + acSheet();
   }
 
   /* -------------------------------------------------------------- sign-in */
@@ -1490,7 +1536,7 @@
       var ctpl = curTpl().name, f = txt(/active faults/i) || 'None', bad = !/^none$/i.test(f);
       h += undoNote() + rows('', navRow('view', 'customise', 'list', 'Switches and template',
         { t: newerTpl() ? 'Newer template available' : !ctpl ? 'No van template chosen yet' : ctpl === 'None' ? 'Names from RedVision' : ctpl + ' template' }) +
-        subRows(['loads', 'aircon']) +
+        subRows(['loads', 'aircon', 'fridge']) +
         '<div class="srow">' + ic('shield', 22) + '<div><b>Faults</b><span' + (bad ? ' class="w"' : '') + '>' + esc(f) + '</span></div></div>') +
         rows('RedVision settings', subRows(['battery', 'charger', 'night', 'storage']));
     } else if (spage === 'display') {
@@ -1540,6 +1586,13 @@
       return parts([ls && !isOn(ls) && 'Hidden', nl ? nl + (nl > 1 ? ' switches learned' : ' switch learned') : 'Nothing learned yet']);
     }
     if (k === 'aircon') return acCard() ? { t: isOn(find(/^air conditioner control$/i, 'switch')) ? 'Shown' : 'Hidden' } : null;
+    if (k === 'fridge') {
+      if (!PLACES.some(place)) return null;
+      var cs = chosen(), lost = cs.filter(function (o) { return o.t === null; });
+      return !cs.length ? { t: 'No sensors chosen' } : lost.length ? { t: lost[0].name + ' temperature unknown', w: 1 } :
+        { h: cs.map(function (o) {   // the name on its own, so it is translated as one
+          return '<i>' + o.name + '</i> <i>' + fmt(o.t, 1, ' °C') + '</i>'; }).join(' \u00b7 ') };
+    }
     if (k === 'look') {
       var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select');
       return th || md || find(/^page title$/i, 'text') ? parts([th && th.state, md && md.state]) : null;
@@ -2579,6 +2632,8 @@
     if (t.getAttribute('data-adv')) adv[t.getAttribute('data-adv')] = t.value;
     if (t.getAttribute('data-act') === 'numsel')
       post('number', t.getAttribute('data-n'), 'set', '?value=' + encodeURIComponent(t.value));
+    if (t.getAttribute('data-act') === 'tagsel')
+      setText(new RegExp('^' + t.getAttribute('data-n') + ' sensor mac$', 'i'), t.value).catch(function () {});   // post() has said why
     if (t.getAttribute('data-act') === 'swsel')
       post('switch', t.getAttribute('data-n'), t.value === 'on' ? 'turn_on' : 'turn_off');
     if (t.tagName === 'SELECT') t.blur();
@@ -2673,6 +2728,7 @@
     '.tk{border-radius:22px;padding:14px 8px;text-align:center}' +
     '.lvl{height:84px;width:38px;margin:0 auto 8px;border-radius:19px;background:var(--field);border:1px solid var(--edge);position:relative;overflow:hidden}' +
     '.lvl i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,#5aa9e6,#2f7fc4);transition:height .6s}.tk.grey .lvl i{background:linear-gradient(180deg,#a7a39c,#77736c)}.tk.warn .lvl i{background:linear-gradient(180deg,#ef8d7f,var(--warn))}' +
+    '.temps{grid-template-columns:repeat(2,1fr)}.temps b{font-size:22px}.temps small{display:block;margin-top:2px;font-size:12px;color:var(--mut)}.temps small.w{color:var(--warn)}' +
     '.tk b{display:block;font-size:17px}.tk span{font-size:12px;color:var(--mut)}' +
     '.note{margin-top:14px;padding:12px 14px;border-radius:18px;background:var(--wbg);color:var(--warn);font-size:14px}' +
     '.tchk{margin:0 0 14px}.tchk .row{margin-top:10px}.tbr{margin-top:16px}[hidden]{display:none!important}' +

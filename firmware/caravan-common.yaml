@@ -179,7 +179,7 @@ page_events:
 
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update, page_events]
+    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update, page_events, ruuvi_temps]
     refresh: 0s
 
 esp32_ble:
@@ -205,6 +205,26 @@ esp32_ble_tracker:
               if (id(display_found).state != found)
                 id(display_found).publish_state(found);
             }
+
+# RuuviTag temperature sensors in the fridge and freezer. They broadcast, so they need no connection
+# and the display keeps the only one. The owner picks each tag under Settings, Your van. A tag not
+# heard for the timeout reads unknown.
+ruuvi_temps:
+  timeout: 10min
+  found: {name: "Temperature Sensors Found", disabled_by_default: true}
+  places:
+    - label: Fridge
+      address_id: fridge_sensor_mac
+      temperature: {name: "Fridge Temperature"}
+      last_heard: {name: "Fridge Sensor Last Heard"}
+      signal: {name: "Fridge Sensor Signal"}
+      battery_voltage: {name: "Fridge Sensor Battery"}
+    - label: Freezer
+      address_id: freezer_sensor_mac
+      temperature: {name: "Freezer Temperature"}
+      last_heard: {name: "Freezer Sensor Last Heard"}
+      signal: {name: "Freezer Sensor Signal"}
+      battery_voltage: {name: "Freezer Sensor Battery"}
 
 ble_client:
   - mac_address: "00:00:00:00:00:00"   # set at start-up from "Display MAC"
@@ -257,6 +277,9 @@ text:
     entity_category: config
     set_action:
       - lambda: id(redarc_hub).set_remote_mac(x);
+  # Which RuuviTag is in the fridge and which in the freezer, or empty for none.
+  - {platform: template, name: "Fridge Sensor MAC", id: fridge_sensor_mac, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 17, entity_category: config}
+  - {platform: template, name: "Freezer Sensor MAC", id: freezer_sensor_mac, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 17, entity_category: config}
   # The page's own settings, kept on the unit so every phone shows the same page.
   - {platform: template, name: "Page Title", mode: text, optimistic: true, restore_value: true, initial_value: "Caravan", max_length: 32, entity_category: config}
   - {platform: template, name: "Page Layout 1", id: page_layout_1, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, entity_category: config, disabled_by_default: true}

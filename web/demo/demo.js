@@ -57,13 +57,16 @@
     ['Car Input Voltage', 'V', 1], ['Car Input Current', 'A', 1], ['Mains Input Voltage', 'V', 0],
     ['Mains Input Current', 'A', 1], ['Charger Output Current', 'A', 1], ['Display Last Heard', 's', 0],
     ['Free Memory', 'B', 0], ['Largest Free Block', 'B', 0], ['Wi-Fi Signal', 'dBm', 0],
-    ['Bluetooth Signal', 'dBm', 0], ['Bluetooth Disconnects', '', 0]
+    ['Bluetooth Signal', 'dBm', 0], ['Bluetooth Disconnects', '', 0],
+    ['Fridge Temperature', '°C', 1], ['Fridge Sensor Last Heard', 's', 0], ['Fridge Sensor Signal', 'dBm', 0], ['Fridge Sensor Battery', 'V', 2],
+    ['Freezer Temperature', '°C', 1], ['Freezer Sensor Last Heard', 's', 0], ['Freezer Sensor Signal', 'dBm', 0], ['Freezer Sensor Battery', 'V', 2]
   ];
   SENS.forEach(function (s) { add('sensor', s[0], 0, { uom: s[1], dp: s[2] }); });
   tankKeys.forEach(function (k) { add('sensor', slotName(k), sim.tank[k], { uom: '%', dp: 0 }); });
   ['Mains Connected', 'Car Charging', 'Solar Charging', 'Display Busy', 'Pairing Required', 'Fault Active']
     .forEach(function (n) { add('binary_sensor', n, n === 'Solar Charging'); });
   add('text_sensor', 'Display Found', 'RedVision display');
+  add('text_sensor', 'Temperature Sensors Found', '');
   add('text_sensor', 'Bluetooth Link Status', 'Streaming');
   add('text_sensor', 'Bluetooth Last Disconnect', 'never');
   add('text_sensor', 'Active Faults', 'None');
@@ -130,7 +133,8 @@
   add('text', 'Storage Keep On', saved.txt['Storage Keep On'] || '');
   add('binary_sensor', 'Battery Calibrating', false);
   var TEXTS = {
-    'Display MAC': 'D4:CA:6E:00:00:01', 'Page Title': 'Demo caravan',
+    'Display MAC': 'D4:CA:6E:00:00:01', 'Fridge Sensor MAC': 'D4:CA:6E:00:0A:01', 'Freezer Sensor MAC': 'D4:CA:6E:00:0A:02',
+    'Page Title': 'Demo caravan',
     'Page Layout 1': '48.16~~~~~~d|48.17~~~~~~d|48.18~~~~~~d|48.19~~~~~~d|50.13~~~~o', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
     'Wi-Fi 1 Name': 'Van Wi-Fi', 'Wi-Fi 1 Password': '', 'Wi-Fi 2 Name': '', 'Wi-Fi 2 Password': '',
     'Wi-Fi 3 Name': '', 'Wi-Fi 3 Password': '',
@@ -249,6 +253,16 @@
     set('sensor/Largest Free Block', 77824);
     set('sensor/Wi-Fi Signal', -54 - Math.round(Math.random() * 4));
     set('sensor/Bluetooth Signal', -60 - Math.round(Math.random() * 5));
+    // Two made-up RuuviTags, one in the fridge and one in the freezer.
+    var tags = { 'D4:CA:6E:00:0A:01': r(4 + Math.sin(sim.t / 60), 1), 'D4:CA:6E:00:0A:02': r(-18 + Math.sin(sim.t / 70), 1) };
+    set('text_sensor/Temperature Sensors Found', Object.keys(tags).map(function (m) { return m + ' ' + tags[m].toFixed(1) + ' -71'; }).join('; '));
+    ['Fridge', 'Freezer'].forEach(function (p) {
+      var v = tags[E['text/' + p + ' Sensor MAC'].v], none = v === undefined;
+      set('sensor/' + p + ' Temperature', none ? NaN : v);
+      set('sensor/' + p + ' Sensor Last Heard', none ? NaN : 1);
+      set('sensor/' + p + ' Sensor Signal', none ? NaN : -71);
+      set('sensor/' + p + ' Sensor Battery', none ? NaN : 2.98);
+    });
     set('text_sensor/Charging Stage', sim.soc >= 99.5 ? 'Float' : batt > 0 ? 'Bulk' : 'Not Charging');
     tankKeys.forEach(function (k) { set('sensor/' + slotName(k), Math.round(sim.tank[k])); });
     if (sim.t % 5 === 0) log('D', 'redarc_rbus', 'Battery ' + sim.soc.toFixed(1) + '% ' + volts.toFixed(2) + ' V, ' + batt.toFixed(1) + ' A');
@@ -404,7 +418,7 @@
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
     var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
-    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
+    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'fridge', 'battery', 'charger', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
       'bluetooth', 'pairing', 'wifi', 'phones', 'tailscale', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {
       if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus
