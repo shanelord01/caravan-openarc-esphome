@@ -33,7 +33,7 @@ Switches and tanks are read from RedVision, so it isn't tied to one brand of van
 - **Storage profile:** lowers the AC current limit and turns off every switch except the ones you choose to leave on.
 - **Access control:** an admin password for settings, an optional password for family and friends, and a kiosk mode for a tablet in the van. [Access and passwords](docs/sign-in.md).
 - **Remote access:** Tailscale on your caravan router, or on the unit itself with an AtomS3R or Freenove board. [Set it up](docs/remote-access.md).
-- **Openarc Remote app (optional, paid):** another way to reach the van from your phone, with no Tailscale account. You don't need it: the unit's web page is free and will stay free, on the van's Wi-Fi and over Tailscale. Details are at [openarc.au](https://openarc.au).
+- **Openarc Remote app (optional, paid):** another way to reach the van from your phone, with no Tailscale account. You don't need it: the unit's web page is free and will stay free, on the van's Wi-Fi and over Tailscale. The app is on the [App Store](https://apps.apple.com/app/id6848922802) and [Google Play](https://play.google.com/store/apps/details?id=app.openarc.remote), and details are at [openarc.au](https://openarc.au).
 - **Home Assistant:** once you add the unit, its entities are created automatically. [Set it up](docs/home-assistant.md).
 - **AtomS3R screen:** battery, charging, tanks and connection status, plus a QR code for the page. [The screen](docs/screen.md).
 - **Appearance:** four seasonal colour themes, in light or dark.
