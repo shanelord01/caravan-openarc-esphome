@@ -113,8 +113,10 @@ Marked `redarc-rbus-esphome:` in the code.
   an ID that changes with each start of the app. When it changes, the old direct path is dropped and the unit
   answers over the relay, which saves the phone about 5 seconds. Clients up to Tailcat v0.8.0 send none and
   work as before. Also in esphome-tailcat.
-- `ml_wg_mgr.c`: when a direct path expires its address is cleared in WireGuard with or without a session. A
-  peer that came back over the relay could otherwise connect and get no data. Also in esphome-tailcat.
+- `ml_wg_mgr.c`, `wireguard.h`, `wireguardif.c`, `wireguardif.h`: when a direct path expires its address is
+  cleared in WireGuard with or without a session. A peer that came back over the relay could otherwise
+  connect and get no data. An address learned only from the peer's packets (`wireguardif_expire_endpoint`)
+  goes after 15 seconds with nothing from it, unless the relay is down. Also in esphome-tailcat.
 - `microlink.h`, `microlink_internal.h`, `microlink.c`, `ml_wg_mgr.c`, `__init__.py`, `tailscale.h`,
   `tailscale.cpp`: direct connections use a UDP port made from the MAC address (from 49152 up), or
   `wireguard_port`, instead of 51820 on every unit, so two units behind one router can both connect directly.
