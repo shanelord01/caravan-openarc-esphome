@@ -109,6 +109,10 @@ Marked `redarc-rbus-esphome:` in the code.
   are derived, packets are encrypted or the device starts. From smartalock/wireguard-lwip (8db46df, aff369c,
   ca23ec9, 90076a2, cd329e5, f8818c0), without its return to the configured address: `ml_wg_mgr.c` owns the
   endpoint, and that address can be a direct path that no longer works. Also in esphome-tailcat.
+- `wireguardif.c`, `wireguard.h`: the WireGuard interface's link stays up after the first session. With it
+  down, lwIP sent what a TCP connection to a gone tailnet peer still resends out over Wi-Fi unencrypted.
+  Known limit: with a DNS server in 100.64.0.0/10 on the van's network, lookups go into the tunnel after
+  the first session, and a dropped connection cannot come back until a restart. Also in esphome-tailcat.
 - `ml_tailcat_wire.h`, `ml_tailcat_wire.c`, `ml_wg_mgr.c`, `microlink_internal.h`: newer Tailcat clients send
   an ID that changes with each start of the app. When it changes, the old direct path is dropped and the unit
   answers over the relay, which saves the phone about 5 seconds. Clients up to Tailcat v0.8.0 send none and
