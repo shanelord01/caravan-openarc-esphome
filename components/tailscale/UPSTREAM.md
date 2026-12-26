@@ -104,6 +104,25 @@ Marked `redarc-rbus-esphome:` in the code.
   later ones stayed on the relay. All of its list is read, not only the first 8 entries (`ep_read`), as its
   local addresses come after its public ones and can be past the eighth. Tailnet peers are handled as before. Host test:
   `test/tailcat_endpoints_test.c`.
+- `wireguard.c`, `wireguard.h`, `wireguardif.c`, `crypto/refc/*`: expired session keys, and what is left of
+  a peer's old session nine minutes after its last one, are wiped, and so are the copies made while keys
+  are derived, packets are encrypted or the device starts. From smartalock/wireguard-lwip (8db46df, aff369c,
+  ca23ec9, 90076a2, cd329e5, f8818c0), without its return to the configured address: `ml_wg_mgr.c` owns the
+  endpoint, and that address can be a direct path that no longer works. Also in esphome-tailcat.
+- `ml_tailcat_wire.h`, `ml_tailcat_wire.c`, `ml_wg_mgr.c`, `microlink_internal.h`: newer Tailcat clients send
+  an ID that changes with each start of the app. When it changes, the old direct path is dropped and the unit
+  answers over the relay, which saves the phone about 5 seconds. Clients up to Tailcat v0.8.0 send none and
+  work as before. Also in esphome-tailcat.
+- `ml_wg_mgr.c`: when a direct path expires its address is cleared in WireGuard with or without a session. A
+  peer that came back over the relay could otherwise connect and get no data. Also in esphome-tailcat.
+- `microlink.h`, `microlink_internal.h`, `microlink.c`, `ml_wg_mgr.c`, `__init__.py`, `tailscale.h`,
+  `tailscale.cpp`: direct connections use a UDP port made from the MAC address (from 49152 up), or
+  `wireguard_port`, instead of 51820 on every unit, so two units behind one router can both connect directly.
+  Also in esphome-tailcat.
+- `ml_coord.c`: the NAT type check compares two different STUN servers and starts over with each session.
+  `microlink.c`: every public key is derived from its private one, a key that could not be saved is
+  logged, and one that could not be read is not overwritten. `tailscale.cpp`: a restart waits for the old
+  instance as long as its teardown can take. Also in esphome-tailcat.
 
 CamM2325's microlink enforces the tailnet's access rules (ACLs) on traffic to the unit by default.
 A tailnet whose policy does not let Home Assistant reach the unit stops working until the policy
