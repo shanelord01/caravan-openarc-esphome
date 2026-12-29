@@ -496,7 +496,10 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   uint8_t master_channel_(uint8_t node) const;
   std::map<uint16_t, uint8_t> origins_;  // (node<<8|channel) -> origin from Digital IO Status
   std::map<uint16_t, uint8_t> io_states_;  // (node<<8|channel) -> state bits (0 off, 1 on)
-  std::set<uint16_t> logic_seen_;          // channels seen held on by RedVision logic (origin 5)
+  // Channels RedVision logic holds (origin 5) -> the state it holds them in, plus LOGIC_ON_SWITCH
+  // when it took over from normal control (origin 0).
+  std::map<uint16_t, uint8_t> logic_seen_;
+  static const uint8_t LOGIC_ON_SWITCH = 0x80;
   void publish_fixed_();
 #endif
 

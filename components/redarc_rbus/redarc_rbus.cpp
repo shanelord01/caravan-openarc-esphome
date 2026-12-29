@@ -1298,7 +1298,14 @@ void RedarcRbus::save_layout_from_labels_() {
         auto o = this->origins_.find(key);
         if (o == this->origins_.end())  // no IO status for it yet: keep what was saved
           used = was_output(old, ch);
-        else if (o->second == 62 || this->held_by_logic_(key, o->second))
+        else if (this->held_by_logic_(key, o->second) && (this->logic_seen_[key] & 0x03) == 0) {
+          // RedVision's logic holds it off. It can be a switch locked for now, such as one of two
+          // awning lights while the other is on, or a circuit the system runs by itself. It is a
+          // switch if it was saved as one, or was under normal control before.
+          used = was_output(old, ch) || (this->logic_seen_[key] & LOGIC_ON_SWITCH) != 0;
+          if (!used)
+            ESP_LOGW(TAG, "Layout: %u.%u left out while RedVision holds it off. If it is a switch, unlock it and read the names again", node, ch);
+        } else if (o->second == 62 || this->held_by_logic_(key, o->second))
           used = false;
         else if (held_off(o->second) && old >= 0) {
           // The Master Switch or Storage mode hides what it is set up as: keep what was saved. On a
@@ -2141,11 +2148,14 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
         if (origin == 0x3f) continue;
         uint16_t ck = ((uint16_t) hdr[3] << 8) | (uint8_t) (pay[0] + i);
         this->io_states_[ck] = pay[1 + i] & 0x03;
-        if (origin == 5)
-          this->logic_seen_.insert(ck);
-        else if (!held_off(origin))
-          this->logic_seen_.erase(ck);
         auto o = this->origins_.find(ck);
+        if (origin == 5) {
+          uint8_t &held = this->logic_seen_[ck];
+          const bool was_switch = (held & LOGIC_ON_SWITCH) || (o != this->origins_.end() && o->second == 0);
+          held = (pay[1 + i] & 0x03) | (was_switch ? LOGIC_ON_SWITCH : 0);
+        } else if (!held_off(origin)) {
+          this->logic_seen_.erase(ck);
+        }
         if (o == this->origins_.end() || o->second != origin) { this->origins_[ck] = origin; changed = true; }
       }
       if (changed) this->publish_fixed_();
