@@ -18,7 +18,7 @@ It runs on a small ESP32-S3 board (M5Stack Atom or Freenove) powered by USB, and
 
 ## Compatibility
 
-You need a REDARC RedVision display and a Manager with TVMS Rogues. The TVMS1280 should work but hasn't been tested.
+You need a REDARC RedVision display and a Manager with TVMS Rogues. The TVMS1280 works too: one owner has confirmed their switches and tanks with version 1.09.09.
 
 Switches and tanks are read from RedVision, so it isn't tied to one brand of van. [Templates](templates) fill in names, icons and the All Lights switch for a brand or model. Zone RV is the only one so far. You can save your own setup as a template and share it.
 
