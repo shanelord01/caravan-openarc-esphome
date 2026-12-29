@@ -872,6 +872,16 @@ void RedarcRbus::handle_label_(const uint8_t src, const uint8_t *pay) {
   this->labels_[(uint16_t) (src << 8) | pay[0]][pay[1]] = text;
 }
 
+// Device types, and the type an address stands for until the module gives its own.
+static const uint8_t TYPE_ROGUE = 0x16, TYPE_1280 = 0x0E;
+static uint8_t type_from_address(uint8_t node) {
+  if (node == 0x24)
+    return TYPE_1280;
+  if (node >= 0x30 && node <= 0x37)
+    return TYPE_ROGUE;
+  return 0;
+}
+
 void RedarcRbus::publish_labels_() {
   std::string all;
   for (auto &ch : this->labels_) {
@@ -892,14 +902,67 @@ void RedarcRbus::publish_labels_() {
     this->labels_sensor_->publish_state(all.empty() ? "none received" : all);
 }
 
-// Circuits the system holds on by itself ("Overridden by Logic", 5), and the same circuits while
-// Storage mode holds them off ("Overridden by Charging Mode", 9): not the switched outputs.
-// Published as "node.channel=state/origin ...", e.g. "48.12=1/5 49.16=0/9".
+// Outputs off for now, whatever they are set up as: "Overridden by Master Switch" (7) and, in
+// Storage mode, "Overridden by Charging Mode" (9). Until that ends, a switched output and a circuit
+// RedVision keeps on by itself report the same.
+static bool held_off(uint8_t origin) { return origin == 7 || origin == 9; }
+
+// A circuit the system holds on by itself ("Overridden by Logic", 5), also while the Master Switch
+// or Storage mode holds it off, if it was seen before that.
+bool RedarcRbus::held_by_logic_(uint16_t key, uint8_t origin) const {
+  return origin == 5 || (held_off(origin) && this->logic_seen_.count(key) != 0);
+}
+
+// The IO channel that carries the module's Master Switch, or 0 if not known for its type.
+uint8_t RedarcRbus::master_channel_(uint8_t node) const {
+  auto dt = this->device_type_.find(node);
+  const uint8_t code = dt != this->device_type_.end() ? dt->second : type_from_address(node);
+  return code == TYPE_ROGUE ? 11 : code == TYPE_1280 ? 15 : 0;
+}
+
+// "Master Power": "On", "Off", or "Partly off" when the modules differ. "Locked Outputs": the
+// outputs the Master Switch holds off, as "node.channel" list.
+void RedarcRbus::publish_master_() {
+  if (this->master_sensor_ == nullptr) return;
+  bool on = false, off = false;
+  for (auto &kv : this->io_states_) {
+    if ((kv.first & 0xff) != this->master_channel_(kv.first >> 8) || kv.second > 1) continue;
+    auto o = this->origins_.find(kv.first);
+    // Storage mode turns every channel off, so then it says nothing about the Master Switch.
+    if (o != this->origins_.end() && (o->second == 9 || o->second == 62)) continue;
+    (kv.second == 1 ? on : off) = true;
+  }
+  if (!on && !off) return;
+  const char *v = !off ? "On" : on ? "Partly off" : "Off";
+  if (!this->master_sensor_->has_state() || this->master_sensor_->state != v) this->master_sensor_->publish_state(v);
+}
+
+// Each module reports in a frame of its own, so wait for them all before publishing.
+void RedarcRbus::update_master_() {
+  this->set_timeout("master_power", 1500, [this]() { this->publish_master_(); });
+}
+
+void RedarcRbus::publish_locked_() {
+  if (this->locked_sensor_ == nullptr) return;
+  std::string out;
+  for (auto &kv : this->origins_) {
+    const uint8_t node = kv.first >> 8, ch = kv.first & 0xff;
+    if (kv.second != 7 || ch == this->master_channel_(node)) continue;
+    if (!out.empty()) out += ' ';
+    out += to_string(node) + "." + to_string(ch);
+  }
+  if (out.empty()) out = "none";
+  if (out != this->locked_sensor_->state) this->locked_sensor_->publish_state(out);
+}
+
+// Circuits the system holds on by itself, also while the Master Switch or Storage mode holds them
+// off: not the switched outputs. Published as "node.channel=state/origin ...", e.g.
+// "48.12=1/5 49.16=0/9".
 void RedarcRbus::publish_circuits_() {
   if (this->circuits_sensor_ == nullptr) return;
   std::string out;
   for (auto &kv : this->origins_) {
-    if (kv.second != 5 && !(kv.second == 9 && this->logic_seen_.count(kv.first))) continue;
+    if (!this->held_by_logic_(kv.first, kv.second)) continue;
     const uint8_t node = kv.first >> 8, ch = kv.first & 0xff;
     bool slot = false;
     if (this->layout_valid_)
@@ -924,7 +987,7 @@ void RedarcRbus::publish_fixed_() {
   if (this->fixed_sensor_ == nullptr) return;
   std::string out;
   for (auto &kv : this->origins_) {
-    if (kv.second != 5 && kv.second != 62) continue;
+    if (kv.second != 62 && !this->held_by_logic_(kv.first, kv.second)) continue;
     if (!out.empty()) out += ' ';
     out += to_string(kv.first >> 8) + "." + to_string(kv.first & 0xff);
   }
@@ -983,14 +1046,6 @@ static const ModuleType MODULE_TYPES[] = {
     // TVMS1280: channels from community notes on its CAN traffic, not yet seen on a van here.
     {0x0E, "Prime", 4, 11, 21, 6},
 };
-static const uint8_t TYPE_ROGUE = 0x16, TYPE_1280 = 0x0E;
-static uint8_t type_from_address(uint8_t node) {
-  if (node == 0x24)
-    return TYPE_1280;
-  if (node >= 0x30 && node <= 0x37)
-    return TYPE_ROGUE;
-  return 0;
-}
 static const ModuleType *module_type(uint8_t code) {
   for (const auto &t : MODULE_TYPES)
     if (t.code == code)
@@ -1243,8 +1298,16 @@ void RedarcRbus::save_layout_from_labels_() {
         auto o = this->origins_.find(key);
         if (o == this->origins_.end())  // no IO status for it yet: keep what was saved
           used = was_output(old, ch);
-        else if (o->second == 5 || o->second == 62)
+        else if (o->second == 62 || this->held_by_logic_(key, o->second))
           used = false;
+        else if (held_off(o->second) && old >= 0) {
+          // The Master Switch or Storage mode hides what it is set up as: keep what was saved. On a
+          // module's first read it counts as a switch, and the page hides it later if RedVision
+          // turns out to hold it on.
+          used = was_output(old, ch);
+          if (!used)
+            ESP_LOGW(TAG, "Layout: %u.%u left out while its module is held off. Read the names again after", node, ch);
+        }
 #endif
       }
       if (used && n_out < SLOT_OUTPUTS)
@@ -1348,16 +1411,26 @@ void RedarcRbus::save_layout_from_labels_() {
     }
   }
   // Names of the circuits the system holds on itself, for the page's Storage mode details.
+#ifdef USE_TEXT_SENSOR
   for (auto &kv : this->origins_) {
-    if (kv.second != 5) continue;
+    if (!this->held_by_logic_(kv.first, kv.second)) {
+      // Held off for now, so it may be one of them: outputs only.
+      if (!held_off(kv.second)) continue;
+      auto dt = this->device_type_.find(kv.first >> 8);
+      const ModuleType *t = module_type(dt != this->device_type_.end() ? dt->second : type_from_address(kv.first >> 8));
+      const uint8_t ch = kv.first & 0xff;
+      if (t == nullptr || ch < t->out_first || ch >= t->out_first + t->outs) continue;
+    }
     auto n = names.find(kv.first);
     if (n == names.end() || n->second.empty()) continue;
+    if (!this->held_by_logic_(kv.first, kv.second) && is_default_name(n->second, "Dimmable Output")) continue;
     std::string e = std::to_string(kv.first >> 8) + "." + std::to_string(kv.first & 0xff) + "=" + n->second;
     const std::string key = std::to_string(kv.first >> 8) + "." + std::to_string(kv.first & 0xff) + "=";
     if (kept.compare(0, key.size(), key) != 0 && kept.find("; " + key) == std::string::npos &&
         kept.size() + e.size() + 2 < sizeof(SlotNames::text))
       kept += (kept.empty() ? "" : "; ") + e;
   }
+#endif
   this->save_slot_names_(kept);
   if (this->layout_valid_ && memcmp(&l, &this->layout_, sizeof(l)) == 0) {
     ESP_LOGI(TAG, "Layout unchanged");
@@ -1447,7 +1520,18 @@ static bool key_in(const std::string &keys, uint8_t node, uint8_t channel) {
   return false;
 }
 
-// On only while every output in the group is on (and the group has at least one).
+// Is this output held off by the Master Switch? Switching it on would do nothing.
+bool RedarcRbus::master_locked_(uint8_t node, uint8_t ch) const {
+#ifdef USE_TEXT_SENSOR
+  auto o = this->origins_.find(((uint16_t) node << 8) | ch);
+  return o != this->origins_.end() && o->second == 7;
+#else
+  return false;
+#endif
+}
+
+// On only while every output in the group is on (and the group has at least one). Outputs the
+// Master Switch holds off don't count.
 bool RedarcRbus::group_on(const std::string &keys) const {
   if (!this->layout_valid_)
     return false;
@@ -1456,20 +1540,25 @@ bool RedarcRbus::group_on(const std::string &keys) const {
     const uint8_t ch = this->out_channel_(s.module, s.output);
     if (ch == 0 || !key_in(keys, this->layout_.node[s.module], ch))
       continue;
-    if (!s.sw->state)
+    if (!s.sw->state) {
+      if (this->master_locked_(this->layout_.node[s.module], ch))
+        continue;
       return false;
+    }
     any = true;
   }
   return any;
 }
 
-void RedarcRbus::group_set(const std::string &keys, bool on) {
+void RedarcRbus::group_set(const std::string &keys, bool on, bool skip_locked) {
   if (!this->layout_valid_)
     return;
   // Back to back, as the display's own All Lights sends them.
   for (auto &s : this->slot_switches_) {
     const uint8_t ch = this->out_channel_(s.module, s.output);
     if (ch == 0 || !key_in(keys, this->layout_.node[s.module], ch))
+      continue;
+    if (on && skip_locked && this->master_locked_(this->layout_.node[s.module], ch))
       continue;
     on ? s.sw->turn_on() : s.sw->turn_off();
   }
@@ -2052,12 +2141,17 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
         if (origin == 0x3f) continue;
         uint16_t ck = ((uint16_t) hdr[3] << 8) | (uint8_t) (pay[0] + i);
         this->io_states_[ck] = pay[1 + i] & 0x03;
-        if (origin == 5) this->logic_seen_.insert(ck);
+        if (origin == 5)
+          this->logic_seen_.insert(ck);
+        else if (!held_off(origin))
+          this->logic_seen_.erase(ck);
         auto o = this->origins_.find(ck);
         if (o == this->origins_.end() || o->second != origin) { this->origins_[ck] = origin; changed = true; }
       }
       if (changed) this->publish_fixed_();
       this->publish_circuits_();
+      this->publish_locked_();
+      this->update_master_();
 #endif
     }
   }
@@ -2081,6 +2175,10 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
     if (it == this->device_type_.end() || it->second != pay[6]) {
       this->device_type_[hdr[3]] = pay[6];
       ESP_LOGI(TAG, "Device at node 0x%02x is type 0x%02x", hdr[3], pay[6]);
+#ifdef USE_TEXT_SENSOR
+      this->publish_locked_();
+      this->update_master_();  // the type says which channel is the Master Switch
+#endif
     }
   }
   if (pgn == PGN_IO_CHANNEL_GET_LABEL)

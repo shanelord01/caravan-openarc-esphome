@@ -70,6 +70,12 @@
   add('text_sensor', 'Charging Stage', 'Bulk');
   add('text_sensor', 'Switch Names', NAMES.map(function (n) { return n[0] + '=' + n[1]; }).join('; '));
   add('text_sensor', 'Fixed Channels', '');
+  // "?master=off" in the demo's address shows the page with RedVision's Master Switch holding
+  // everything off but the fridge and inverter, as Zone RV sets it up.
+  var MASTER_OFF = /[?&]master=off\b/.test(location.search);
+  var LOCKED = MASTER_OFF ? switchKeys.filter(function (k) { return !/fridge|inverter/i.test(label[k]); }) : [];
+  add('text_sensor', 'Master Power', MASTER_OFF ? 'Off' : 'On');
+  add('text_sensor', 'Locked Outputs', LOCKED.join(' ') || 'none');
   // History the display keeps, newest first: a sunny month with a couple of cloudy spells.
   (function () {
     var wave = function (i, a, b) { return Math.sin(i * a + b) * 0.5 + 0.5; }, hrs = [], lo = [], hi = [], sd = [], sh = [], i;
@@ -94,7 +100,7 @@
   add('text_sensor', 'Module Types', '48=Rogue;49=Rogue;50=Rogue');
   add('text_sensor', 'Channel Map', NAMES.map(function (n) { return slotName(n[0]) + '=' + n[0]; }).join(';'));
   switchKeys.forEach(function (k) {
-    add('switch', slotName(k), saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
+    add('switch', slotName(k), LOCKED.indexOf(k) >= 0 ? false : saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
   });
   add('switch', 'All Lights', false);
   add('switch', 'Show Load Split', saved.sw['Show Load Split'] !== undefined ? saved.sw['Show Load Split'] : true);
@@ -266,6 +272,7 @@
   }
   function setSwitch(name, v) {
     if (name === 'All Lights') { setAllLights(v); return; }
+    if (LOCKED.indexOf(keyOf(name)) >= 0) return;
     if (v && E['number/' + name + ' Brightness']) set('number/' + name + ' Brightness', 100);   // switching on brings it back at 100%
     if (name === 'Storage Profile') {   // as on the unit: only the kept outputs stay on, the rest come back after
       var keep = ' ' + (E['text/Storage Keep On'].v || '') + ' ';

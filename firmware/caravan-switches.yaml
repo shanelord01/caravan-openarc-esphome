@@ -102,7 +102,7 @@ switch:
     icon: "mdi:lightbulb-group"
     lambda: return id(redarc_hub).group_on(id(all_lights_group).state);
     turn_on_action:
-      - lambda: id(redarc_hub).group_set(id(all_lights_group).state, true);
+      - lambda: id(redarc_hub).group_set(id(all_lights_group).state, true, true);
     turn_off_action:
       - lambda: id(redarc_hub).group_set(id(all_lights_group).state, false);
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 1 Output 1", slot: {module: 1, output: 1}, restore_mode: DISABLED, energy: {name: "Module 1 Output 1 Energy"}, brightness: {name: "Module 1 Output 1 Brightness"}}

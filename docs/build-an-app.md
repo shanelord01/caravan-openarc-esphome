@@ -161,6 +161,8 @@ Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Ba
 | `Channel Map` | `Module 1 Output 3=48.15;Module 1 Tank 1=48.1`: the `node.channel` behind each output and tank entity |
 | `Module Types` | `48=Rogue;49=Prime`, or `IO module` for a type not known yet: the type of each IO module, by node |
 | `Fixed Channels` | `48.12 49.14`: outputs the system holds on or off itself, so switching them does nothing. `none` if there are none |
+| `Master Power` | `On`, `Off` when RedVision's Master Switch holds its outputs off, or `Partly off` when the IO modules differ. Empty until the unit has heard it, and on a type of module it doesn't know. Keeps its last value in Storage mode |
+| `Locked Outputs` | `48.16 48.17`: outputs the Master Switch holds off. They don't turn on until master power is back. `none` if there are none |
 | `Learned Loads` | `base=0.40;1.3=1.80/12;2.6=4.10/5f;`: the load with nothing switched on, then by `module.output` the amps each output draws and how many times it was measured. `f` marks a load that cycles by itself, like a fridge ([how it works](loads.md)) |
 
 To show an output with its RedVision name, look up its `node.channel` in `Channel Map`, then that in `Switch Names`.

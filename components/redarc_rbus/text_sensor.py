@@ -12,6 +12,8 @@ CONF_CHANNEL = "channel"
 CONF_CHANNEL_NAMES = "channel_names"
 CONF_FIXED_CHANNELS = "fixed_channels"
 CONF_LOGIC_CIRCUITS = "logic_circuits"
+CONF_MASTER_POWER = "master_power"
+CONF_LOCKED_OUTPUTS = "locked_outputs"
 CONF_ACTIVE_FAULTS = "active_faults"
 CONF_LAST_CRASH = "last_crash"
 
@@ -107,6 +109,12 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_LOGIC_CIRCUITS): text_sensor.text_sensor_schema(
             icon="mdi:power-plug-outline", entity_category="diagnostic"
         ),
+        # RedVision's Master Switch: "On", "Off", or "Partly off" when the IO modules differ.
+        cv.Optional(CONF_MASTER_POWER): text_sensor.text_sensor_schema(icon="mdi:power"),
+        # Outputs the Master Switch holds off, as "node.channel" list, e.g. "48.16 48.17", or "none".
+        cv.Optional(CONF_LOCKED_OUTPUTS): text_sensor.text_sensor_schema(
+            icon="mdi:lock", entity_category="diagnostic"
+        ),
         **{
             cv.Optional(key): text_sensor.text_sensor_schema(icon=d[1], entity_category="diagnostic")
             for key, d in DIAGNOSTICS.items()
@@ -145,6 +153,12 @@ async def to_code(config):
     if CONF_LOGIC_CIRCUITS in config:
         sens = await text_sensor.new_text_sensor(config[CONF_LOGIC_CIRCUITS])
         cg.add(parent.set_circuits_sensor(sens))
+    if CONF_MASTER_POWER in config:
+        sens = await text_sensor.new_text_sensor(config[CONF_MASTER_POWER])
+        cg.add(parent.set_master_sensor(sens))
+    if CONF_LOCKED_OUTPUTS in config:
+        sens = await text_sensor.new_text_sensor(config[CONF_LOCKED_OUTPUTS])
+        cg.add(parent.set_locked_sensor(sens))
     if CONF_TIME_REMAINING_TEXT in config:
         sens = await text_sensor.new_text_sensor(config[CONF_TIME_REMAINING_TEXT])
         cg.add(parent.set_time_remaining_text_sensor(sens))

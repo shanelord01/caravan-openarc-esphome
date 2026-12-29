@@ -62,7 +62,9 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Standing by', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.',
          'Highest {n}%', 'Lowest {n}%',
-         'Switches work while the unit is connected to the display. Connecting...']
+         'Switches work while the unit is connected to the display. Connecting...',
+         'Locked by Master Switch', 'Locked by Master Switch. To unlock, press the power button on the display twice.',
+         'Master power off', 'Master power partly off', 'Asks before turning off']
 
 
 def load(p):

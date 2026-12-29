@@ -37,7 +37,8 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Night Mode, Night Mode Start, Night Mode End | Turns the electrical system fan off between the two times. Under Configuration |
 | Storage Profile, Storage AC Limit, Storage Keep On | While on, the AC limit drops to Storage AC Limit and every output not in Storage Keep On goes off. Off puts both back. It doesn't change the system mode, and can't be changed while the display isn't connected. Set the outputs to keep on in the page's Settings, **Your van**, **Storage profile**. Under Configuration |
 | Air Conditioner, Aircon Last Sent, Air Conditioner Control | AtomS3R in a Zone RV van only. The aircon as last sent (it can't report back), when the unit last sent to it or why it refused, and the setting that turns aircon control on. Aircon Last Sent is under Diagnostic and Air Conditioner Control under Configuration. See [air conditioner](aircon.md) |
-| Logic Circuits | The circuits RedVision keeps on by itself, which only Storage mode turns off, with their state. Disabled by default, under Diagnostic |
+| Master Power | RedVision's Master Switch: On, Off, or Partly off when the IO modules differ. Shows the state only. Turn it on or off at the display |
+| Logic Circuits | The circuits RedVision keeps on by itself, which Storage mode turns off, and the Master Switch if they are set up that way, with their state. Disabled by default, under Diagnostic |
 
 Switches and tanks are named by where they are wired: **Module 2 Output 6** is output 6 on the second IO module the unit found, which can be a TVMS Rogue or a TVMS1280. Only the ones your van uses appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Your van**, **Switches and template**, each switch has a tag like **Rogue 2 out 6**, showing the module's type and where it is wired. The tag's tooltip gives its name in Home Assistant, like **Module 2 Output 6**.
 
@@ -49,7 +50,7 @@ The system doesn't report the vehicle and AC current limits or night mode, so th
 
 Other entity names match the unit's own settings, not the names you gave switches on the page.
 
-**Switch Names**, **Channel Map** and **Fixed Channels** are turned off in Home Assistant, as they are long text for the page's own use.
+**Switch Names**, **Channel Map**, **Fixed Channels** and **Locked Outputs** are turned off in Home Assistant, as they are long text for the page's own use.
 
 ## How often readings update
 

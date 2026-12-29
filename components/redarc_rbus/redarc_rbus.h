@@ -255,6 +255,8 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void set_labels_sensor(text_sensor::TextSensor *s) { this->labels_sensor_ = s; }
   void set_fixed_sensor(text_sensor::TextSensor *s) { this->fixed_sensor_ = s; }
   void set_circuits_sensor(text_sensor::TextSensor *s) { this->circuits_sensor_ = s; }
+  void set_master_sensor(text_sensor::TextSensor *s) { this->master_sensor_ = s; }
+  void set_locked_sensor(text_sensor::TextSensor *s) { this->locked_sensor_ = s; }
 #endif
 
   // Link diagnostics, so HA history shows when and why the link dropped or the bond was lost.
@@ -310,7 +312,9 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // Groups of slot switches, as "48.16 48.17 ..." (node.channel). group_on: any of them on.
   // group_set: switches each one, back to back, as the display's own All Lights does.
   bool group_on(const std::string &keys) const;
-  void group_set(const std::string &keys, bool on);
+  bool master_locked_(uint8_t node, uint8_t ch) const;
+  // With skip_locked, not the ones the Master Switch holds off when switching on.
+  void group_set(const std::string &keys, bool on, bool skip_locked = false);
   // The outputs that are on now, as "48.16 50.17". Empty if none or before the layout is known.
   std::string on_keys() const;
   // Switches off every output that is on and not in `keep`, back to back.
@@ -482,7 +486,14 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   text_sensor::TextSensor *labels_sensor_{nullptr};
   text_sensor::TextSensor *fixed_sensor_{nullptr};
   text_sensor::TextSensor *circuits_sensor_{nullptr};
+  text_sensor::TextSensor *master_sensor_{nullptr};
+  text_sensor::TextSensor *locked_sensor_{nullptr};
   void publish_circuits_();
+  void publish_master_();
+  void update_master_();
+  void publish_locked_();
+  bool held_by_logic_(uint16_t key, uint8_t origin) const;
+  uint8_t master_channel_(uint8_t node) const;
   std::map<uint16_t, uint8_t> origins_;  // (node<<8|channel) -> origin from Digital IO Status
   std::map<uint16_t, uint8_t> io_states_;  // (node<<8|channel) -> state bits (0 off, 1 on)
   std::set<uint16_t> logic_seen_;          // channels seen held on by RedVision logic (origin 5)
