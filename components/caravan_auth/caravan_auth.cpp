@@ -1,10 +1,14 @@
 #include "caravan_auth.h"
 #include "esphome/core/application.h"
+#ifdef USE_CONTROLLER_REGISTRY
+#include "esphome/core/controller_registry.h"
+#endif
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/components/sha256/sha256.h"
 #include <esp_http_server.h>
+#include <esp_netif.h>
 #include <cstring>
 #include <lwip/sockets.h>
 #include <freertos/FreeRTOS.h>
@@ -350,7 +354,7 @@ std::string CaravanAuth::new_session_(Role role, const std::string &name) {
   x.role = role;
   strncpy(x.name, name.c_str(), NAME_LEN - 1);
   this->recovered_ &= ~(1 << slot);
-  this->admin_seen_[slot] = role == ROLE_ADMIN ? (millis() | 1) : 0;
+  this->admin_seen_[slot] = role == ROLE_ADMIN ? stamp(millis()) : 0;
   this->store_.next_session = (slot + 1) % SESSIONS;
   return std::string(tok, 32);
 }
@@ -414,6 +418,68 @@ bool CaravanAuth::tailnet_peer_(AsyncWebServerRequest *req) const {
   }
 #endif
   return v4 != nullptr && v4[0] == 100 && (v4[1] & 0xC0) == 64;
+}
+
+// A request from a device on the van Wi-Fi itself: its address is on the network the unit has
+// joined. Not the unit's own Tailscale or Tailcat, the hotspot, or a port forwarded from the
+// internet. Something on the van network that passes on others' requests (a Tailscale subnet router,
+// a proxy) looks local, so an admin's sign-in, or a paired phone the admin has allowed, is needed as well.
+bool CaravanAuth::van_wifi_(AsyncWebServerRequest *req) const {
+  if (this->hotspot_() || this->tailnet_peer_(req)) return false;
+  int fd = httpd_req_to_sockfd(*req);
+  struct sockaddr_storage a {};
+  socklen_t l = sizeof(a);
+  if (fd < 0 || lwip_getpeername(fd, (struct sockaddr *) &a, &l) != 0) return false;
+  uint32_t ip = 0;  // network byte order
+  if (a.ss_family == AF_INET) ip = ((struct sockaddr_in *) &a)->sin_addr.s_addr;
+#if LWIP_IPV6
+  if (a.ss_family == AF_INET6) {
+    const uint8_t *six = ((struct sockaddr_in6 *) &a)->sin6_addr.un.u8_addr;
+    static const uint8_t MAPPED[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    if (memcmp(six, MAPPED, 12) != 0) return false;
+    memcpy(&ip, six + 12, 4);
+  }
+#endif
+  uint32_t own, mask;
+  return ip != 0 && this->van_net_(own, mask) && (ip & mask) == (own & mask);
+}
+
+bool CaravanAuth::van_net_(uint32_t &ip, uint32_t &mask) const {
+  if (this->hotspot_()) return false;
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  esp_netif_ip_info_t net{};
+  if (sta == nullptr || !esp_netif_is_netif_up(sta) || esp_netif_get_ip_info(sta, &net) != ESP_OK) return false;
+  ip = net.ip.addr;
+  mask = net.netmask.addr;
+  return ip != 0 && mask != 0;
+}
+
+// Sends an accepted change of master power, once, and follows what the van reports for 10 seconds.
+void CaravanAuth::start_master_(bool on, const char *id) {
+  this->change_ = {};
+  strncpy(this->change_.id, id, sizeof(this->change_.id) - 1);
+  this->change_.on = on;
+  this->change_.status = CHANGE_PENDING;
+  const std::string mine(id);
+  this->defer("master", [this, on, mine]() {
+    this->master_action_(on);
+    const uint32_t sent = millis();
+    this->set_interval("master_watch", 250, [this, mine, sent]() {
+      const bool done = this->master_confirmed_ && this->master_confirmed_();
+      if (!done && millis() - sent < 10000) return;
+      {
+        std::lock_guard<std::mutex> lock(this->mu_);
+        if (mine == this->change_.id) this->change_.status = done ? CHANGE_DONE : CHANGE_UNCONFIRMED;
+      }
+      this->cancel_interval("master_watch");
+    });
+  });
+}
+
+// Master power: a signed-in admin on the van Wi-Fi. Never the open page of a unit with no password.
+bool CaravanAuth::master_allowed_(AsyncWebServerRequest *req, int s, Level lv) const {
+  return this->master_action_ && lv == LEVEL_ADMIN && this->store_.has_pw && s >= 0 && this->admin_fresh_(s) &&
+         this->van_wifi_(req);
 }
 
 bool CaravanAuth::hotspot_() const {
@@ -496,7 +562,60 @@ Level CaravanAuth::needed_(AsyncWebServerRequest *req) const {
   return LEVEL_ADMIN;
 }
 
+// The switch or brightness a request would turn on while the Master Switch holds it off, or null.
+EntityBase *CaravanAuth::locked_target_(AsyncWebServerRequest *req) const {
+  if (!this->lock_check_ || req->method() != HTTP_POST) return nullptr;
+  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  StringRef u = req->url_to(url_buf);
+  std::string url(u.c_str(), u.size());
+  size_t a = url.find('/', 1), b = a == std::string::npos ? a : url.find('/', a + 1);
+  if (b == std::string::npos) return nullptr;
+  const std::string dom = url.substr(1, a - 1), act = url.substr(b + 1);
+  StringRef name(url.c_str() + a + 1, b - a - 1);
+#ifdef USE_SWITCH
+  if (dom == "switch" && (act == "turn_on" || act == "toggle")) {
+    for (auto *sw : App.get_switches())
+      if (!sw->is_internal() && sw->name_equals(name))
+        return (act == "turn_on" || !sw->state) && this->lock_check_(sw) ? sw : nullptr;
+  }
+#endif
+#ifdef USE_NUMBER
+  if (dom == "number" && act == "set") {
+    for (auto *n : App.get_numbers())
+      if (!n->is_internal() && n->name_equals(name)) return this->lock_check_(n) ? n : nullptr;
+  }
+#endif
+  return nullptr;
+}
+
+// 423 Locked, not 401 or 403: the app reads those as a sign-in problem. Then the real state goes
+// out again on /events, for a page or app that already shows the switch as on.
+void CaravanAuth::send_locked_(AsyncWebServerRequest *req) {
+  EntityBase *e = this->locked_target_(req);
+  this->send_json_(req, 423, "{\"error\":\"Locked by Master Switch. To unlock, press the power button on the display twice.\",\"locked\":true}");
+#ifdef USE_CONTROLLER_REGISTRY
+  if (e == nullptr) return;
+  this->defer([e]() {
+#ifdef USE_SWITCH
+    for (auto *sw : App.get_switches())
+      if (sw == e && sw->has_state()) ControllerRegistry::notify_switch_update(sw);
+#endif
+#ifdef USE_NUMBER
+    for (auto *n : App.get_numbers())
+      if (n == e && n->has_state()) ControllerRegistry::notify_number_update(n);
+#endif
+  });
+#endif
+}
+
 bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
+  // An address nothing answers, such as an icon a browser looks for, gets a 404. Without this the
+  // connection closes with no answer. Set here, on the web server's own task and before it is read:
+  // every request nothing else took has come through here.
+  if (!this->not_found_set_) {
+    this->base_->get_server()->onNotFound([](AsyncWebServerRequest *req) { req->send(404); });
+    this->not_found_set_ = true;
+  }
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef url = request->url_to(url_buf);
   if (strncmp(url.c_str(), "/auth/", 6) == 0 || strncmp(url.c_str(), "/app/v1/", 8) == 0) return true;
@@ -515,7 +634,7 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
     return true;
   if (tunnel) {  // a paired phone over Tailcat: family access, whatever cookie it sends
     const_cast<CaravanAuth *>(this)->tunnel_seen_(key);
-    if (this->needed_(request) > LEVEL_CONTROL) return true;
+    if (this->needed_(request) > LEVEL_CONTROL || this->locked_target_(request) != nullptr) return true;
     if (stream) note_stream(httpd_req_to_sockfd(*request));
     return false;
   }
@@ -527,7 +646,8 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   Level need = this->needed_(request);
   if (this->level_of_(s, this->tailnet_peer_(request)) >= need) {
     // An admin change keeps the admin sign-in alive for another 15 minutes.
-    if (need == LEVEL_ADMIN && this->admin_fresh_(s)) const_cast<CaravanAuth *>(this)->admin_seen_[s] = millis() | 1;
+    if (need == LEVEL_ADMIN && this->admin_fresh_(s)) const_cast<CaravanAuth *>(this)->admin_seen_[s] = stamp(millis());
+    if (this->locked_target_(request) != nullptr) return true;
     if (stream) note_stream(httpd_req_to_sockfd(*request));
     return false;  // allowed: let the normal page answer
   }
@@ -538,7 +658,7 @@ void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::st
   httpd_req_t *r = *req;
   const char *st = code == 200 ? "200 OK" : code == 202 ? "202 Accepted" : code == 401 ? "401 Unauthorized"
                  : code == 403 ? "403 Forbidden" : code == 404 ? "404 Not Found" : code == 410 ? "410 Gone"
-                 : code == 429 ? "429 Too Many Requests" : "400 Bad Request";
+                 : code == 409 ? "409 Conflict" : code == 423 ? "423 Locked" : code == 429 ? "429 Too Many Requests" : "400 Bad Request";
   httpd_resp_set_status(r, st);
   httpd_resp_set_type(r, "application/json");
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
@@ -602,7 +722,7 @@ CaravanAuth::Tries *CaravanAuth::tries_(AsyncWebServerRequest *req) {
   }
   *pick = Tries{};
   memcpy(pick->addr, addr, 16);
-  pick->last = now | 1;
+  pick->last = stamp(now);
   return pick;
 }
 bool CaravanAuth::unit_tries_left_(uint32_t now, uint32_t *wait_ms) {
@@ -637,7 +757,7 @@ bool CaravanAuth::locked_(AsyncWebServerRequest *req) {
 void CaravanAuth::failed_(AsyncWebServerRequest *req) {
   Tries *t = this->tries_(req);
   uint32_t now = millis();
-  t->last = now | 1;
+  t->last = stamp(now);
   if (t->fails < 250) t->fails++;
   if (t->fails >= 5) {  // 30 s, doubling to 15 min
     uint32_t s = 30u << std::min<uint8_t>(t->fails - 5, 5);
@@ -755,6 +875,7 @@ void CaravanAuth::state_(AsyncWebServerRequest *req, int s, Level lv) {
       first = false;
     }
     j += "]";
+    if (this->master_action_) j += std::string(",\"master\":") + (this->master_allowed_(req, s, lv) ? "true" : "false");
   }
   this->send_json_(req, 200, j + "}");
 }
@@ -797,7 +918,9 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   }
 
   bool is_auth = url.compare(0, 6, "/auth/") == 0;
-  if (!is_auth) {  // a page or entity request this level may not make
+  if (!is_auth) {  // a page or entity request this level may not make, or a locked output
+    // A change this level may make only comes here when the output is locked (see canHandle()).
+    if (post && lv >= this->needed_(req)) { this->send_locked_(req); return; }
     // On the hotspot every address a phone tries gets the sign-in page, so its captive portal
     // check shows it.
     if (lv == LEVEL_NONE && !post && (url == "/" || url == "/index.html" || this->hotspot_())) {
@@ -819,7 +942,24 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
     this->send_json_(req, lv == LEVEL_NONE ? 401 : 403, "{\"error\":\"Sign in as admin to change this.\",\"admin\":true}");
     return;
   }
-  if (s >= 0 && this->admin_fresh_(s)) this->admin_seen_[s] = millis() | 1;
+  if (s >= 0 && this->admin_fresh_(s)) this->admin_seen_[s] = stamp(millis());
+
+  if (url == "/auth/master") {  // the page's Master power buttons, after it has asked
+    if (!this->master_allowed_(req, s, lv)) {
+      this->send_json_(req, 403, "{\"error\":\"Master power can only be switched by an admin on the van Wi-Fi.\"}");
+      return;
+    }
+    const std::string act = req->arg("do");
+    if (act != "on" && act != "off") { this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}"); return; }
+    uint8_t raw[8];
+    random_bytes(raw, sizeof(raw));
+    char id[17];
+    format_hex_to(id, sizeof(id), raw, sizeof(raw));
+    ESP_LOGI(TAG, "Master power %s, from the page", act.c_str());
+    this->start_master_(act == "on", id);
+    this->send_json_(req, 200, "{\"ok\":true}");
+    return;
+  }
 
 #ifdef USE_CRASH_REPORT
   if (url == "/auth/crash") {  // the crash report in Settings: read it, turn it on or off, clear it
@@ -929,7 +1069,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
     bool had = s >= 0;
     if (had) keep = this->store_.sessions[s];
     this->clear_sessions_(true);
-    if (had) { this->store_.sessions[s] = keep; this->admin_seen_[s] = millis() | 1; }
+    if (had) { this->store_.sessions[s] = keep; this->admin_seen_[s] = stamp(millis()); }
     this->save_();
     this->send_json_(req, 200, "{\"ok\":true}");
     return;

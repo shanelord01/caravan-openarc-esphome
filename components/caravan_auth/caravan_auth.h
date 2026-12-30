@@ -4,6 +4,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
 #include "esphome/components/web_server_base/web_server_base.h"
+#include <functional>
 #include <string>
 #include <mutex>
 #ifdef USE_CARAVAN_PAIRING
@@ -11,6 +12,10 @@
 #endif
 
 namespace esphome::caravan_auth {
+
+// A time to keep where 0 means never. Never later than the time given: a time even 1 ms ahead
+// would read as 49 days ago.
+inline uint32_t stamp(uint32_t ms) { return ms != 0 ? ms : 1; }
 
 static const uint8_t SESSIONS = 12;
 static const uint8_t CODES = 8;
@@ -70,6 +75,14 @@ struct PhoneStore {
   Phone phones[PHONES];
 } __attribute__((packed));
 
+// The phones that may switch master power, by key. Kept apart from PhoneStore so older firmware
+// still reads that.
+struct MasterStore {
+  uint32_t magic;
+  uint8_t keys[PHONES][32];
+  uint32_t added[PHONES];  // that phone's Phone::added, so pairing it again starts over
+} __attribute__((packed));
+
 // Open connections to the page's web server; -1 before it starts (caravan_auth.cpp).
 int web_connections();
 // Whether anyone has the page or Openarc Remote open: both keep a live update stream (/events)
@@ -88,11 +101,25 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
   void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) override;
+  /// Which switches and brightness numbers can't be turned on now. Asked from the web server's task.
+  void set_lock_check(std::function<bool(EntityBase *)> &&f) { this->lock_check_ = std::move(f); }
+  /// Turns master power on or off. Called from the main loop, once for each accepted request.
+  void set_master_action(std::function<void(bool)> &&f) { this->master_action_ = std::move(f); }
+  /// block: why master power can't be switched now, or null. state: "on", "off", "partly" or
+  /// "unknown". Both are asked from the web server's task. confirmed: every module the last change
+  /// went to reports it, asked from the main loop.
+  void set_master_status(std::function<const char *()> &&block, std::function<const char *()> &&state,
+                         std::function<bool()> &&confirmed) {
+    this->master_block_ = std::move(block);
+    this->master_state_ = std::move(state);
+    this->master_confirmed_ = std::move(confirmed);
+  }
 #ifdef USE_CARAVAN_PAIRING
   void set_tailscale(tailscale::TailscaleComponent *ts) { this->ts_ = ts; }
 #endif
 
  protected:
+  mutable bool not_found_set_{false};  // web server task only
   uint32_t httpd_low_{0};  // least free web server stack seen, bytes
 
  public:
@@ -109,6 +136,25 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool setup_open_() const { return this->setup_open_flag_.load(); }  // an unowned unit takes its admin password only for a while
   void setup_closed_page_(AsyncWebServerRequest *req);
   bool hotspot_() const;  // the Wi-Fi setup hotspot is up
+  bool van_wifi_(AsyncWebServerRequest *req) const;
+  EntityBase *locked_target_(AsyncWebServerRequest *req) const;
+  void send_locked_(AsyncWebServerRequest *req);
+  bool master_allowed_(AsyncWebServerRequest *req, int s, Level lv) const;
+  std::function<bool(EntityBase *)> lock_check_{};
+  bool van_net_(uint32_t &ip, uint32_t &mask) const;  // the unit's van Wi-Fi address, network byte order
+  std::function<void(bool)> master_action_{};
+  std::function<const char *()> master_block_{};
+  std::function<const char *()> master_state_{};
+  std::function<bool()> master_confirmed_{};
+  // The last change of master power that was accepted, from the page or a phone (mu_ held).
+  enum ChangeStatus : uint8_t { CHANGE_NONE = 0, CHANGE_PENDING, CHANGE_DONE, CHANGE_UNCONFIRMED };
+  struct MasterChange {
+    char id[17];
+    bool on;
+    ChangeStatus status;
+  };
+  MasterChange change_{};
+  void start_master_(bool on, const char *id);
   bool host_ok_(AsyncWebServerRequest *req) const;
   Level needed_(AsyncWebServerRequest *req) const;
   bool admin_fresh_(int s) const;
@@ -141,6 +187,22 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool tunnel_key_(AsyncWebServerRequest *req, uint8_t key[32]) const;  // takes no lock
   void tunnel_seen_(const uint8_t key[32]);
   void app_(AsyncWebServerRequest *req, const std::string &url, bool tunnel);
+  // Kept out of app_()'s own stack frame: the web server's task has 8 KB.
+  __attribute__((noinline)) void app_master_(AsyncWebServerRequest *req, const std::string &url, const uint8_t *key);
+  int phone_slot_(const uint8_t key[32]) const;  // index of a paired phone, or -1
+  int master_slot_(const uint8_t key[32]) const;  // index in master_phones_, or -1
+  void set_master_phone_(const uint8_t key[32], bool allow);
+  // A phone's request to switch master power, waiting to be handed back over the van Wi-Fi.
+  struct MasterAsk {
+    uint8_t key[32];
+    char id[17];
+    char token[23];  // empty when none is open
+    bool on;
+    uint32_t made;  // millis
+  };
+  MasterAsk ask_{};
+  MasterStore master_phones_{};
+  ESPPreferenceObject master_phones_pref_;
   bool pair_admin_(AsyncWebServerRequest *req, const std::string &url);
   void clear_phones_();
   void setup_pairing_();
@@ -156,7 +218,8 @@ class CaravanAuth : public AsyncWebHandler, public Component {
     char id[17];  // 16 hex digits, empty when the slot is free
     uint8_t key[32];
     char name[PHONE_NAME];
-    char check[8];  // "XXX-XXX"
+    char check[16];  // "XXXX-XXXX-XXXX", or "XXX-XXX" for an app that only knows the short one
+    bool long_check;
     uint32_t created;  // millis
     uint32_t decided;  // millis of approve or reject, 0 while pending
     uint8_t status;    // PairStatus

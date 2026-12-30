@@ -70,7 +70,8 @@ switch:
     entity_category: config
     # At boot the display is not connected yet: the restored state is kept and only the AC limit
     # hold is set, nothing is sent. After that, a change while the display is not connected is
-    # refused, so the switch never shows a state the van is not in.
+    # refused, so the switch never shows a state the van is not in. So is one while the Master
+    # Switch holds an output off: it could not be put back, and the ones on underneath aren't known.
     turn_on_action:
       - lambda: |-
           if (!id(redarc_hub).ready()) {
@@ -81,10 +82,15 @@ switch:
               return;
             }
             ESP_LOGW("storage", "Display not connected: storage profile not changed");
-            id(storage_profile).publish_state(id(storage_profile).state);
+            id(redarc_hub).resend_state(id(storage_profile));
             return;
           }
           id(storage_restored) = true;
+          if (id(redarc_hub).outputs_held()) {
+            ESP_LOGW("storage", "Outputs locked by the Master Switch, or not reported yet: storage profile not changed");
+            id(redarc_hub).resend_state(id(storage_profile));
+            return;
+          }
           if (id(storage_profile).state)
             return;  // already on: keep the outputs saved when it went on
           if (!id(ac_limit).has_state()) {
@@ -115,10 +121,15 @@ switch:
               return;
             }
             ESP_LOGW("storage", "Display not connected: storage profile not changed");
-            id(storage_profile).publish_state(id(storage_profile).state);
+            id(redarc_hub).resend_state(id(storage_profile));
             return;
           }
           id(storage_restored) = true;
+          if (id(redarc_hub).outputs_held()) {
+            ESP_LOGW("storage", "Outputs locked by the Master Switch, or not reported yet: storage profile not changed");
+            id(redarc_hub).resend_state(id(storage_profile));
+            return;
+          }
           id(ac_limit).set_held(false);
           if (id(ac_limit).has_state())
             id(ac_limit).apply(id(ac_limit).state);

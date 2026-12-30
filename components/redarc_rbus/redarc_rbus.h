@@ -35,6 +35,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <set>
@@ -255,6 +256,8 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void set_labels_sensor(text_sensor::TextSensor *s) { this->labels_sensor_ = s; }
   void set_fixed_sensor(text_sensor::TextSensor *s) { this->fixed_sensor_ = s; }
   void set_circuits_sensor(text_sensor::TextSensor *s) { this->circuits_sensor_ = s; }
+  void set_master_sensor(text_sensor::TextSensor *s) { this->master_sensor_ = s; }
+  void set_locked_sensor(text_sensor::TextSensor *s) { this->locked_sensor_ = s; }
 #endif
 
   // Link diagnostics, so HA history shows when and why the link dropped or the bond was lost.
@@ -309,7 +312,27 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   const std::vector<OutputEnergy> &output_energy() const { return this->output_energy_; }
   // Groups of slot switches, as "48.16 48.17 ..." (node.channel). group_on: any of them on.
   // group_set: switches each one, back to back, as the display's own All Lights does.
-  bool group_on(const std::string &keys) const;
+  bool group_on(const std::string &keys);
+  // Every output of the group group_on() last looked at is locked. Safe from any task.
+  bool group_locked() const { return this->group_locked_.load(); }
+  bool master_locked_(uint8_t node, uint8_t ch) const;
+  // Switching this output on would be refused (see refuse_()).
+  bool on_refused(uint8_t node, uint8_t ch) const;
+  // This output switch or brightness is held off by the Master Switch. Safe from any task.
+  bool entity_locked(const EntityBase *e) const;
+  // Some output slot is locked or, in the first minute after connecting, not reported yet.
+  bool outputs_held() const;
+  // Sends a switch's state to the page, the app and Home Assistant again, though it has not changed.
+  static void resend_state(switch_::Switch *sw);
+  // Master power on or off, for an admin on the page or an allowed phone in the app. False if nothing or not all was sent.
+  bool set_master(bool on);
+  // Whether every module set_master() last sent to reports the new state. Main loop only.
+  bool master_confirmed();
+  // Why master power can't be switched now ("not_connected", "storage_mode", "no_master"), or null.
+  // Refreshed a few times a second. Safe from any task.
+  const char *master_block() const { return this->master_block_.load(); }
+  // "on", "off", "partly" when the modules differ, or "unknown". Safe from any task.
+  const char *master_state() const { return this->master_state_.load(); }
   void group_set(const std::string &keys, bool on);
   // The outputs that are on now, as "48.16 50.17". Empty if none or before the layout is known.
   std::string on_keys() const;
@@ -321,6 +344,15 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool slot_cycles(uint8_t module, uint8_t output) const;
 
  protected:
+  bool refuse_(const std::vector<uint8_t> &frame) const;
+  bool master_sending_{false};  // only while set_master() sends
+  std::vector<uint8_t> master_sent_;  // the modules set_master() last sent to
+  bool master_want_{false};
+  std::atomic<const char *> master_block_{"not_connected"};
+  std::atomic<const char *> master_state_{"unknown"};
+  const char *master_targets_(std::vector<uint8_t> &nodes) const;
+  void refresh_master_();
+  std::atomic<bool> group_locked_{false};
   struct SlotLayout {
     uint8_t version;
     uint8_t count;                               // IO modules in use
@@ -482,10 +514,24 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   text_sensor::TextSensor *labels_sensor_{nullptr};
   text_sensor::TextSensor *fixed_sensor_{nullptr};
   text_sensor::TextSensor *circuits_sensor_{nullptr};
+  text_sensor::TextSensor *master_sensor_{nullptr};
+  text_sensor::TextSensor *locked_sensor_{nullptr};
   void publish_circuits_();
+  void publish_master_();
+  void update_master_();
+  void publish_locked_();
+  bool held_by_logic_(uint16_t key, uint8_t origin) const;
+  void update_locks_();
+  uint8_t master_channel_(uint8_t node) const;
+  bool io_heard_now_(uint8_t node, uint8_t ch) const;
+  uint32_t connected_ms_{0};     // when the display connection last became ready
+  std::set<uint16_t> io_heard_;  // (node<<8|first channel) of the IO status frames since connecting
   std::map<uint16_t, uint8_t> origins_;  // (node<<8|channel) -> origin from Digital IO Status
   std::map<uint16_t, uint8_t> io_states_;  // (node<<8|channel) -> state bits (0 off, 1 on)
-  std::set<uint16_t> logic_seen_;          // channels seen held on by RedVision logic (origin 5)
+  // Channels RedVision logic holds (origin 5) -> the state it holds them in, plus LOGIC_ON_SWITCH
+  // when it took over from normal control (origin 0).
+  std::map<uint16_t, uint8_t> logic_seen_;
+  static const uint8_t LOGIC_ON_SWITCH = 0x80;
   void publish_fixed_();
 #endif
 
@@ -595,6 +641,7 @@ class RedarcRbusSwitch : public switch_::Switch, public Component, public RawLis
   void dump_config() override;
   bool assumed_state() override { return this->channel_ == 0; }
   void on_raw(uint32_t raw) override;
+  std::atomic<bool> locked{false};  // held off by the Master Switch, for the web server's task
 
  protected:
   void write_state(bool state) override;
@@ -621,6 +668,7 @@ class RedarcRbusBrightness : public number::Number, public RawListener {
     this->channel_ = channel;
   }
   void on_raw(uint32_t raw) override;
+  std::atomic<bool> locked{false};  // as RedarcRbusSwitch
 
  protected:
   void control(float value) override;

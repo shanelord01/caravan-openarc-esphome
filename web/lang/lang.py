@@ -62,7 +62,14 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          '{n} phones paired', '{n} crash recorded', '{n} crashes recorded', 'Shown', 'Hidden', 'Paused', 'Display saved', 'Screen', 'Streaming', 'Standing by', 'Language', 'English',
          'Automatic follows your phone or computer. Set on this device only.',
          'Highest {n}%', 'Lowest {n}%',
-         'Switches work while the unit is connected to the display. Connecting...']
+         'Switches work while the unit is connected to the display. Connecting...',
+         'Locked by Master Switch', 'Locked by Master Switch. To unlock, press the power button on the display twice.',
+         'wants to pair', 'Master power off', 'Master power partly off', 'Partly off', 'Asks before turning off',
+         'Master power can only be switched by an admin on the van Wi-Fi.',
+         'Turn master power on?\n\nOutputs that were on before it went off can come back on.',
+         'Turn master power off?\n\nEvery output your van has on the Master Switch turns off. That can include the fridge, water pump and lights.',
+         'Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge. It works on the van Wi-Fi, or from anywhere if your router shares the van\'s network over Tailscale.',
+         'Can switch master power on the van Wi-Fi (Beta)', 'Can\'t switch master power', 'Don\'t allow']
 
 
 def load(p):

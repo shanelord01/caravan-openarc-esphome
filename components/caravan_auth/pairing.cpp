@@ -25,6 +25,9 @@ static const uint32_t PHONES_KEY = 0x5CA4A0A1;
 static const uint32_t CODE_MS = 5 * 60 * 1000;     // a one-time code lasts 5 minutes
 static const uint32_t REQUEST_MS = 5 * 60 * 1000;  // a request waits this long for the admin
 static const uint32_t ANSWER_MS = 5 * 60 * 1000;   // the answer stays readable this long after
+static const uint32_t MASTER_MAGIC = 0xCA2A9002;
+static const uint32_t MASTER_KEY = 0x5CA4A0A2;
+static const uint32_t TOKEN_MS = 15 * 1000;  // a phone has this long to hand its master token back
 static const size_t BODY_MAX = 1024;
 enum PairStatus : uint8_t { PAIR_FREE = 0, PAIR_PENDING, PAIR_APPROVED, PAIR_REJECTED };
 
@@ -56,6 +59,10 @@ static void copy_name(char *dst, size_t cap, const std::string &src) {
     i += len;
   }
   dst[n] = 0;
+}
+
+static bool no_key(const uint8_t *k) {
+  return std::all_of(k, k + 32, [](uint8_t b) { return b == 0; });
 }
 
 static std::string b64url(const uint8_t *d, size_t n) {
@@ -97,7 +104,29 @@ static bool parse_key(const std::string &s, uint8_t out[32]) {
   return !std::all_of(out, out + 32, [](uint8_t b) { return b == 0; });
 }
 
-// The check code both sides show: SHA-256 of the raw key, first 3 bytes, "XXX-XXX".
+// The check code both sides show: the first 60 bits of SHA-256 of the raw key and the one-time
+// code, "XXXX-XXXX-XXXX". Too long to make another key that gives the same one.
+static void check_code_long(const uint8_t key[32], const std::string &code, char out[15]) {
+  static const char TEXT[] = "openarc-pair-2";
+  static const char DIGITS[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  sha256::SHA256 h;
+  h.init();
+  h.add((const uint8_t *) TEXT, sizeof(TEXT));  // with its closing zero byte
+  h.add(key, 32);
+  h.add((const uint8_t *) code.data(), code.size());
+  h.calculate();
+  uint8_t d[32];
+  h.get_bytes(d);
+  uint64_t v = 0;
+  for (int i = 0; i < 8; i++) v = v << 8 | d[i];
+  for (int i = 0; i < 12; i++, v <<= 5) {
+    if (i == 4 || i == 8) *out++ = '-';
+    *out++ = DIGITS[v >> 59];
+  }
+  *out = 0;
+}
+
+// The one for apps from before the long code: SHA-256 of the raw key, first 3 bytes, "XXX-XXX".
 static void check_code(const uint8_t key[32], char out[8]) {
   sha256::SHA256 h;
   h.init();
@@ -250,6 +279,23 @@ void CaravanAuth::setup_pairing_() {
     this->phones_.magic = PHONES_MAGIC;
   }
   for (auto &p : this->phones_.phones) p.name[PHONE_NAME - 1] = 0;
+  this->master_phones_pref_ = global_preferences->make_preference<MasterStore>(MASTER_KEY, true);
+  if (!this->master_phones_pref_.load(&this->master_phones_) || this->master_phones_.magic != MASTER_MAGIC) {
+    memset(&this->master_phones_, 0, sizeof(this->master_phones_));
+    this->master_phones_.magic = MASTER_MAGIC;
+  }
+  // A phone removed, or removed and paired again, by firmware that doesn't know this list loses its
+  // place here too.
+  bool stale = false;
+  for (int i = 0; i < PHONES; i++) {
+    uint8_t *k = this->master_phones_.keys[i];
+    if (no_key(k)) continue;
+    const int slot = this->phone_slot_(k);
+    if (slot >= 0 && this->phones_.phones[slot].added == this->master_phones_.added[i]) continue;
+    memset(k, 0, 32);
+    stale = true;
+  }
+  if (stale) this->save_phones_();
   this->push_allow_();
   // Last seen times change on every visit; they reach flash at most every 30 minutes.
   this->set_interval("phones_seen", 30 * 60 * 1000, [this]() {
@@ -266,11 +312,14 @@ void CaravanAuth::setup_pairing_() {
 void CaravanAuth::save_phones_() {
   this->defer("save_phones", [this]() {
     PhoneStore copy;
+    MasterStore master;
     {
       std::lock_guard<std::mutex> lock(this->mu_);
       copy = this->phones_;
+      master = this->master_phones_;
     }
     this->phones_pref_.save(&copy);
+    this->master_phones_pref_.save(&master);
     global_preferences->sync();
   });
 }
@@ -301,6 +350,8 @@ void CaravanAuth::reset_pairing_() { this->clear_phones_(); }
 
 void CaravanAuth::clear_phones_() {
   memset(this->phones_.phones, 0, sizeof(this->phones_.phones));
+  memset(this->master_phones_.keys, 0, sizeof(this->master_phones_.keys));
+  memset(&this->ask_, 0, sizeof(this->ask_));
   memset(this->requests_, 0, sizeof(this->requests_));
   memset(this->code_, 0, sizeof(this->code_));
   this->seen_dirty_ = false;
@@ -312,6 +363,130 @@ void CaravanAuth::clear_phones_() {
   });
 #endif
   ESP_LOGW(TAG, "Paired phones cleared; remote access gets a new address");
+}
+
+int CaravanAuth::phone_slot_(const uint8_t key[32]) const {
+  for (int i = 0; i < PHONES; i++)
+    if (!no_key(key) && memcmp(this->phones_.phones[i].key, key, 32) == 0) return i;
+  return -1;
+}
+
+int CaravanAuth::master_slot_(const uint8_t key[32]) const {
+  for (int i = 0; i < PHONES; i++)
+    if (!no_key(key) && memcmp(this->master_phones_.keys[i], key, 32) == 0) return i;
+  return -1;
+}
+
+void CaravanAuth::set_master_phone_(const uint8_t key[32], bool allow) {
+  int i = this->master_slot_(key);
+  if (allow && i < 0) {
+    const int slot = this->phone_slot_(key);
+    for (int n = 0; slot >= 0 && n < PHONES; n++) {
+      if (!no_key(this->master_phones_.keys[n])) continue;
+      memcpy(this->master_phones_.keys[n], key, 32);
+      this->master_phones_.added[n] = this->phones_.phones[slot].added;
+      return;
+    }
+  }
+  if (allow) return;
+  if (i >= 0) memset(this->master_phones_.keys[i], 0, 32);
+  if (memcmp(this->ask_.key, key, 32) == 0) memset(&this->ask_, 0, sizeof(this->ask_));
+}
+
+// Master power for a paired phone the admin has allowed (mu_ held). The app's requests come through
+// Tailcat even in the van, so the phone proves it is there: it asks through the tunnel, gets a
+// one-time token, and hands that back over the van Wi-Fi. key: the tunnel's phone, null outside it.
+void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url, const uint8_t *key) {
+  const bool post = req->method() == HTTP_POST, get = req->method() == HTTP_GET;
+  const uint32_t now = millis();
+  auto refuse = [&](int code, const char *reason, const char *words) {
+    this->send_json_(req, code, std::string("{\"error\":\"") + words + "\",\"reason\":\"" + reason + "\"}");
+  };
+  // What must hold when a phone asks and again when it hands the token back.
+  auto blocked = [&](const uint8_t *k) -> bool {
+    uint32_t ip, mask;
+    const char *why = this->master_block_ ? this->master_block_() : "not_connected";
+    if (this->phone_slot_(k) < 0 || this->master_slot_(k) < 0) {
+      refuse(403, "not_allowed", "The van's admin hasn't allowed master power on this phone.");
+    } else if (why != nullptr) {
+      refuse(409, why, strcmp(why, "storage_mode") == 0 ? "The system is in Storage mode."
+                       : strcmp(why, "no_master") == 0  ? "The system has not reported a Master Switch."
+                                                        : "Not connected to the display.");
+    } else if (!this->van_net_(ip, mask)) {
+      refuse(409, "no_wifi", "The unit isn't on the van Wi-Fi.");
+    } else if (this->change_.status == CHANGE_PENDING) {
+      refuse(409, "busy", "Master power is already changing.");
+    } else {
+      return false;
+    }
+    return true;
+  };
+  if (this->ask_.token[0] && now - this->ask_.made >= TOKEN_MS) memset(&this->ask_, 0, sizeof(this->ask_));
+
+  if (url == "/app/v1/master/confirm" && post) {
+    char origin[8];
+    if (req->get_header_to("Origin", origin) != 0) {  // the app sends none
+      this->send_json_(req, 400, "{\"error\":\"Request from a website refused.\"}");
+      return;
+    }
+    if (this->locked_(req)) return;
+    const std::string token = req->arg("token");
+    const bool open = this->ask_.token[0] != 0;
+    const bool right = open && token.size() == strlen(this->ask_.token) &&
+                       constant_time_equals((const uint8_t *) token.data(), (const uint8_t *) this->ask_.token, token.size());
+    const MasterAsk ask = this->ask_;
+    if (right) memset(&this->ask_, 0, sizeof(this->ask_));  // used up, whatever comes next
+    if (!this->van_wifi_(req)) { refuse(403, "not_wifi", "Master power only works on the van's Wi-Fi."); return; }
+    if (!right) {
+      if (open) this->failed_(req);  // a wrong token while one is open counts as a wrong try
+      refuse(410, "token", "That took too long or was already used. Try again.");
+      return;
+    }
+    if (blocked(ask.key)) return;
+    ESP_LOGI(TAG, "Master power %s, from %s", ask.on ? "on" : "off", this->phones_.phones[this->phone_slot_(ask.key)].name);
+    this->start_master_(ask.on, ask.id);
+    this->send_json_(req, 202, std::string("{\"id\":\"") + ask.id + "\"}");
+    return;
+  }
+
+  if (url != "/app/v1/master" || !(post || get)) { this->send_json_(req, 404, "{\"error\":\"Unknown request.\"}"); return; }
+  if (key == nullptr || this->phone_slot_(key) < 0) {
+    refuse(403, "not_tunnel", "Only a paired phone can ask this, through Tailcat.");
+    return;
+  }
+  this->tunnel_seen_(key);
+  if (get) {
+    static const char *const STATUS[] = {"", "pending", "done", "unconfirmed"};
+    std::string j = std::string("{\"v\":1,\"allowed\":") + (this->master_slot_(key) >= 0 ? "true" : "false") + ",\"state\":\"" +
+                    (this->master_state_ ? this->master_state_() : "unknown") + "\",\"change\":";
+    if (this->change_.status == CHANGE_NONE) {
+      j += "null}";
+    } else {
+      j += std::string("{\"id\":\"") + this->change_.id + "\",\"do\":\"" + (this->change_.on ? "on" : "off") +
+           "\",\"status\":\"" + STATUS[this->change_.status] + "\"}}";
+    }
+    this->send_json_(req, 200, j);
+    return;
+  }
+  const std::string act = req->arg("do");
+  if (act != "on" && act != "off") { this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}"); return; }
+  if (blocked(key)) return;
+  uint32_t ip = 0, mask = 0;
+  this->van_net_(ip, mask);
+  const uint8_t *b = (const uint8_t *) &ip;
+  char at[16];
+  snprintf(at, sizeof(at), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+  uint8_t raw[16];
+  memset(&this->ask_, 0, sizeof(this->ask_));
+  memcpy(this->ask_.key, key, 32);
+  random_bytes(raw, 8);
+  format_hex_to(this->ask_.id, sizeof(this->ask_.id), raw, 8);
+  random_bytes(raw, sizeof(raw));
+  strncpy(this->ask_.token, b64url(raw, sizeof(raw)).c_str(), sizeof(this->ask_.token) - 1);  // 22 characters
+  this->ask_.on = act == "on";
+  this->ask_.made = now;
+  this->send_json_(req, 200, std::string("{\"id\":\"") + this->ask_.id + "\",\"token\":\"" + this->ask_.token +
+                                 "\",\"at\":\"" + at + "\",\"expires_in\":" + to_string(TOKEN_MS / 1000) + "}");
 }
 
 void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool tunnel) {
@@ -353,12 +528,18 @@ void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool 
   uint32_t now = millis();
   for (auto &r : this->requests_) {
     if (r.id[0] == 0) continue;
-    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = now | 1; r.created = 0; }
+    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = stamp(now); r.created = 0; }
     if (r.status != PAIR_PENDING && r.decided != 0 && now - r.decided >= ANSWER_MS) memset(&r, 0, sizeof(r));
   }
 
   if (this->code_[0] && now - this->code_made_ >= CODE_MS) memset(this->code_, 0, sizeof(this->code_));
   if (!(url == "/app/v1/pair" && post)) { this->body_.clear(); this->body_over_ = false; }
+
+  if (this->master_action_ && url.compare(0, 14, "/app/v1/master") == 0) {
+    uint8_t key[32];
+    this->app_master_(req, url, tunnel && this->tunnel_key_(req, key) ? key : nullptr);
+    return;
+  }
 
   if (url == "/app/v1/pair" && post) {
     // Pairing happens on the van Wi-Fi only: over the tunnel a phone is already paired.
@@ -402,12 +583,19 @@ void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool 
     memcpy(slot->key, key, 32);
     copy_name(slot->name, PHONE_NAME, phone_name(*name));
     if (slot->name[0] == 0) strcpy(slot->name, "Phone");
-    check_code(key, slot->check);
+    const std::string *k = field(f, "k");
+    slot->long_check = k != nullptr && *k == "2";
+    if (slot->long_check) {
+      check_code_long(key, *code, slot->check);
+    } else {
+      check_code(key, slot->check);
+    }
     slot->created = now;
     slot->status = PAIR_PENDING;
     ESP_LOGI(TAG, "Phone asks to pair: %s (%s)", slot->name, slot->check);
     this->send_json_(req, 202, std::string("{\"request\":\"") + slot->id + "\",\"check\":\"" + slot->check +
-                                   "\",\"expires_in\":" + to_string(REQUEST_MS / 1000) + "}");
+                                   "\"" + (slot->long_check ? ",\"k\":2" : "") + ",\"expires_in\":" +
+                                   to_string(REQUEST_MS / 1000) + "}");
     return;
   }
 
@@ -429,7 +617,8 @@ void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool 
 
 // The admin's side, under /auth/ (mu_ held, admin already checked). False if the URL isn't one.
 bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url) {
-  if (url.compare(0, 11, "/auth/pair_") != 0 && url != "/auth/phone_remove") return false;
+  if (url.compare(0, 11, "/auth/pair_") != 0 && url != "/auth/phone_remove" && url != "/auth/phone_master")
+    return false;
 #ifndef USE_CARAVAN_PAIRING
   this->send_json_(req, 400, "{\"error\":\"This firmware has no remote access.\"}");
   return true;
@@ -437,7 +626,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
   uint32_t now = millis();
   for (auto &r : this->requests_) {
     if (r.id[0] == 0) continue;
-    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = now | 1; r.created = 0; }
+    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = stamp(now); r.created = 0; }
     if (r.status != PAIR_PENDING && r.decided != 0 && now - r.decided >= ANSWER_MS) memset(&r, 0, sizeof(r));
   }
   if (this->code_[0] && now - this->code_made_ >= CODE_MS) memset(this->code_, 0, sizeof(this->code_));
@@ -467,7 +656,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     char nm[65];
     copy_name(nm, sizeof(nm), App.get_friendly_name().c_str());
     if (nm[0] == 0) strcpy(nm, "Openarc");
-    std::string payload = std::string("{\"v\":1,\"a\":") + json_esc(addr) + ",\"c\":" + json_esc(code) +
+    std::string payload = std::string("{\"v\":1,\"k\":2,\"a\":") + json_esc(addr) + ",\"c\":" + json_esc(code) +
                           ",\"n\":" + json_esc(nm) + ",\"l\":" + json_esc(lan) + "}";
     std::string link = "openarc-remote://pair#" + b64url((const uint8_t *) payload.data(), payload.size());
     // The QR code goes to the page as rows of hex, one bit per module; the page draws it.
@@ -507,7 +696,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     for (auto &r : this->requests_) {
       if (r.id[0] == 0 || r.status != PAIR_PENDING) continue;
       j += std::string(first ? "" : ",") + "{\"id\":\"" + r.id + "\",\"name\":" + json_esc(r.name) + ",\"check\":\"" +
-           r.check + "\"}";
+           r.check + "\"" + (r.long_check ? ",\"k\":2" : "") + "}";
       first = false;
     }
     j += "],\"phones\":[";
@@ -518,7 +707,8 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
       char ck[8];
       check_code(p.key, ck);
       j += std::string(first ? "" : ",") + "{\"id\":" + to_string(i) + ",\"name\":" + json_esc(p.name) +
-           ",\"check\":\"" + ck + "\",\"added\":" + to_string(p.added) + ",\"seen\":" + to_string(p.seen) + "}";
+           ",\"check\":\"" + ck + "\",\"added\":" + to_string(p.added) + ",\"seen\":" + to_string(p.seen) +
+           (this->master_action_ ? std::string(",\"master\":") + (this->master_slot_(p.key) >= 0 ? "true" : "false") : "") + "}";
       first = false;
     }
     this->send_json_(req, 200, j + "],\"max\":" + to_string(PHONES) + "}");
@@ -535,15 +725,13 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     }
     if (url == "/auth/pair_reject") {
       r->status = PAIR_REJECTED;
-      r->decided = now | 1;
+      r->decided = stamp(now);
       ESP_LOGI(TAG, "Pairing turned down: %s", r->name);
       this->send_json_(req, 200, "{\"ok\":true}");
       return true;
     }
     // The same phone again replaces its old entry; otherwise a free slot.
-    int slot = -1;
-    for (int i = 0; i < PHONES && slot < 0; i++)
-      if (memcmp(this->phones_.phones[i].key, r->key, 32) == 0) slot = i;
+    int slot = this->phone_slot_(r->key);
     for (int i = 0; i < PHONES && slot < 0; i++)
       if (std::all_of(this->phones_.phones[i].key, this->phones_.phones[i].key + 32, [](uint8_t b) { return b == 0; }))
         slot = i;
@@ -556,8 +744,9 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     memcpy(p.key, r->key, 32);
     memcpy(p.name, r->name, PHONE_NAME);
     p.added = unix_now();
+    this->set_master_phone_(r->key, false);  // master power needs the admin's OK again
     r->status = PAIR_APPROVED;
-    r->decided = now | 1;
+    r->decided = stamp(now);
     this->save_phones_();
     this->push_allow_();
     ESP_LOGI(TAG, "Phone paired: %s", p.name);
@@ -569,7 +758,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     this->send_json_(req, 200, "{\"ok\":true}");
     return true;
   }
-  if (url == "/auth/phone_remove") {
+  if (url == "/auth/phone_remove" || url == "/auth/phone_master") {
     std::string a = req->arg("id");
     int i = a.empty() ? -1 : atoi(a.c_str());
     if (i < 0 || i >= PHONES ||
@@ -577,6 +766,19 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
       this->send_json_(req, 400, "{\"error\":\"No such phone.\"}");
       return true;
     }
+    if (url == "/auth/phone_master") {  // may this phone switch master power?
+      const std::string act = req->arg("do");
+      if (!this->master_action_ || !this->store_.has_pw || (act != "on" && act != "off")) {
+        this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}");
+        return true;
+      }
+      this->set_master_phone_(this->phones_.phones[i].key, act == "on");
+      ESP_LOGI(TAG, "Master power %s for phone: %s", act == "on" ? "allowed" : "not allowed", this->phones_.phones[i].name);
+      this->save_phones_();
+      this->send_json_(req, 200, "{\"ok\":true}");
+      return true;
+    }
+    this->set_master_phone_(this->phones_.phones[i].key, false);
     ESP_LOGI(TAG, "Phone removed: %s", this->phones_.phones[i].name);
     memset(&this->phones_.phones[i], 0, sizeof(Phone));
     this->save_phones_();

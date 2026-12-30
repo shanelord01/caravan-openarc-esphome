@@ -70,6 +70,12 @@
   add('text_sensor', 'Charging Stage', 'Bulk');
   add('text_sensor', 'Switch Names', NAMES.map(function (n) { return n[0] + '=' + n[1]; }).join('; '));
   add('text_sensor', 'Fixed Channels', '');
+  // "?master=off" in the demo's address shows the page with RedVision's Master Switch holding
+  // everything off but the fridge and inverter, as Zone RV sets it up.
+  var MASTER_OFF = /[?&]master=off\b/.test(location.search);
+  var LOCKED = MASTER_OFF ? switchKeys.filter(function (k) { return !/fridge|inverter/i.test(label[k]); }) : [];
+  add('text_sensor', 'Master Power', MASTER_OFF ? 'Off' : 'On');
+  add('text_sensor', 'Locked Outputs', LOCKED.join(' ') || 'none');
   // History the display keeps, newest first: a sunny month with a couple of cloudy spells.
   (function () {
     var wave = function (i, a, b) { return Math.sin(i * a + b) * 0.5 + 0.5; }, hrs = [], lo = [], hi = [], sd = [], sh = [], i;
@@ -94,7 +100,7 @@
   add('text_sensor', 'Module Types', '48=Rogue;49=Rogue;50=Rogue');
   add('text_sensor', 'Channel Map', NAMES.map(function (n) { return slotName(n[0]) + '=' + n[0]; }).join(';'));
   switchKeys.forEach(function (k) {
-    add('switch', slotName(k), saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
+    add('switch', slotName(k), LOCKED.indexOf(k) >= 0 ? false : saved.sw[slotName(k)] !== undefined ? saved.sw[slotName(k)] : !!START_ON[k]);
   });
   add('switch', 'All Lights', false);
   add('switch', 'Show Load Split', saved.sw['Show Load Split'] !== undefined ? saved.sw['Show Load Split'] : true);
@@ -266,6 +272,7 @@
   }
   function setSwitch(name, v) {
     if (name === 'All Lights') { setAllLights(v); return; }
+    if (LOCKED.indexOf(keyOf(name)) >= 0) return;
     if (v && E['number/' + name + ' Brightness']) set('number/' + name + ' Brightness', 100);   // switching on brings it back at 100%
     if (name === 'Storage Profile') {   // as on the unit: only the kept outputs stay on, the rest come back after
       var keep = ' ' + (E['text/Storage Keep On'].v || '') + ' ';
@@ -318,7 +325,7 @@
     });
     return o;
   }
-  var authState = { set: true, access: false, guest: 'control', signed_in: true, role: 'admin', level: 3, admin: true, codes: 5, recovered: false,
+  var authState = { set: true, master: true, access: false, guest: 'control', signed_in: true, role: 'admin', level: 3, admin: true, codes: 5, recovered: false,
     kiosks: [{ id: 3, name: 'Lounge tablet' }] };
   var demoNow = Math.floor(Date.now() / 1000);
   var crashState = { on: false, board: 'atoms3r', crashes: [], restarts: [
@@ -339,6 +346,7 @@
         if (q['do'] === 'clear') { crashState.crashes = []; crashState.restarts = crashState.restarts.slice(0, 1); }
         return reply(crashState);
       }
+      if (name === 'master') { set('text_sensor/Master Power', q['do'] === 'on' ? 'On' : 'Off'); return reply({ ok: true }); }
       if (name === 'kiosk') return reply({ error: 'The demo stays an admin, so you can keep exploring.' }, 400);
       return reply({ error: 'Signing out does nothing in the demo.' }, 400);
     }
@@ -404,7 +412,7 @@
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
     var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
-    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
+    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'master', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
       'bluetooth', 'pairing', 'wifi', 'phones', 'tailscale', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {
       if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus

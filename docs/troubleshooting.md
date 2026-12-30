@@ -35,6 +35,8 @@ The unit talks to the RedVision display over Bluetooth, and the display can only
 
 ## A switch does nothing
 
+A padlock and **Locked by Master Switch** mean RedVision's Master Switch is holding the switch off. Turn master power back on at the display: press its power button twice. An admin can also do it on the unit's page, on the van Wi-Fi: Settings, **Your van**, **Master power**. So can a phone the admin has allowed, in the app (Beta): Settings, **Connection**, **Openarc Remote**, **Allow master power**. If you have just paired the phone and don't see that button, reload the page. **If your router is on the Master Switch, turning master power off also cuts your Wi-Fi.** The page and the app can't reach the unit then, so you have to turn it back on at the display. The small shield is something else. It marks a switch that asks before turning off, such as the fridge.
+
 Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The unit can't override that, so it leaves them out.
 
 Some switches are only fitted to some vans, like the fresh water pump. They are marked **Option** and hidden by default. Show them in Settings, **Your van**, **Switches and template** if your van has one.
@@ -46,6 +48,10 @@ Names come from your RedVision setup, or from the template you chose. Rename any
 ## A switch or tank is missing
 
 The unit finds them by reading RedVision. It counts an output as a switch when RedVision gives it a name of its own, so an output still called something like "Dimmable Output 7" is left out. Give it a name in RedVision, then tap **Read names from RedVision** in Settings, **Your van**, **Switches and template**. The unit saves what it finds and restarts, and the switch appears a minute later.
+
+Read the names with master power on and the system in Touring mode. While the Master Switch or Storage mode holds outputs off, the unit can't tell a new switch from a circuit RedVision keeps on by itself, so it leaves the new one out. On first setup it adds them all instead, so if outputs were held off then, read the names again.
+
+Some vans lock one light while another is on, such as amber and white awning lights. If one is missing, turn both off, then read the names again.
 
 ## All Lights does nothing
 
