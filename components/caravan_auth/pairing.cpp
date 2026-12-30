@@ -97,7 +97,29 @@ static bool parse_key(const std::string &s, uint8_t out[32]) {
   return !std::all_of(out, out + 32, [](uint8_t b) { return b == 0; });
 }
 
-// The check code both sides show: SHA-256 of the raw key, first 3 bytes, "XXX-XXX".
+// The check code both sides show: the first 60 bits of SHA-256 of the raw key and the one-time
+// code, "XXXX-XXXX-XXXX". Too long to make another key that gives the same one.
+static void check_code_long(const uint8_t key[32], const std::string &code, char out[15]) {
+  static const char TEXT[] = "openarc-pair-2";
+  static const char DIGITS[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  sha256::SHA256 h;
+  h.init();
+  h.add((const uint8_t *) TEXT, sizeof(TEXT));  // with its closing zero byte
+  h.add(key, 32);
+  h.add((const uint8_t *) code.data(), code.size());
+  h.calculate();
+  uint8_t d[32];
+  h.get_bytes(d);
+  uint64_t v = 0;
+  for (int i = 0; i < 8; i++) v = v << 8 | d[i];
+  for (int i = 0; i < 12; i++, v <<= 5) {
+    if (i == 4 || i == 8) *out++ = '-';
+    *out++ = DIGITS[v >> 59];
+  }
+  *out = 0;
+}
+
+// The one for apps from before the long code: SHA-256 of the raw key, first 3 bytes, "XXX-XXX".
 static void check_code(const uint8_t key[32], char out[8]) {
   sha256::SHA256 h;
   h.init();
@@ -353,7 +375,7 @@ void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool 
   uint32_t now = millis();
   for (auto &r : this->requests_) {
     if (r.id[0] == 0) continue;
-    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = now | 1; r.created = 0; }
+    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = stamp(now); r.created = 0; }
     if (r.status != PAIR_PENDING && r.decided != 0 && now - r.decided >= ANSWER_MS) memset(&r, 0, sizeof(r));
   }
 
@@ -402,12 +424,19 @@ void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool 
     memcpy(slot->key, key, 32);
     copy_name(slot->name, PHONE_NAME, phone_name(*name));
     if (slot->name[0] == 0) strcpy(slot->name, "Phone");
-    check_code(key, slot->check);
+    const std::string *k = field(f, "k");
+    slot->long_check = k != nullptr && *k == "2";
+    if (slot->long_check) {
+      check_code_long(key, *code, slot->check);
+    } else {
+      check_code(key, slot->check);
+    }
     slot->created = now;
     slot->status = PAIR_PENDING;
     ESP_LOGI(TAG, "Phone asks to pair: %s (%s)", slot->name, slot->check);
     this->send_json_(req, 202, std::string("{\"request\":\"") + slot->id + "\",\"check\":\"" + slot->check +
-                                   "\",\"expires_in\":" + to_string(REQUEST_MS / 1000) + "}");
+                                   "\"" + (slot->long_check ? ",\"k\":2" : "") + ",\"expires_in\":" +
+                                   to_string(REQUEST_MS / 1000) + "}");
     return;
   }
 
@@ -437,7 +466,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
   uint32_t now = millis();
   for (auto &r : this->requests_) {
     if (r.id[0] == 0) continue;
-    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = now | 1; r.created = 0; }
+    if (r.status == PAIR_PENDING && now - r.created >= REQUEST_MS) { r.status = PAIR_REJECTED; r.decided = stamp(now); r.created = 0; }
     if (r.status != PAIR_PENDING && r.decided != 0 && now - r.decided >= ANSWER_MS) memset(&r, 0, sizeof(r));
   }
   if (this->code_[0] && now - this->code_made_ >= CODE_MS) memset(this->code_, 0, sizeof(this->code_));
@@ -467,7 +496,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     char nm[65];
     copy_name(nm, sizeof(nm), App.get_friendly_name().c_str());
     if (nm[0] == 0) strcpy(nm, "Openarc");
-    std::string payload = std::string("{\"v\":1,\"a\":") + json_esc(addr) + ",\"c\":" + json_esc(code) +
+    std::string payload = std::string("{\"v\":1,\"k\":2,\"a\":") + json_esc(addr) + ",\"c\":" + json_esc(code) +
                           ",\"n\":" + json_esc(nm) + ",\"l\":" + json_esc(lan) + "}";
     std::string link = "openarc-remote://pair#" + b64url((const uint8_t *) payload.data(), payload.size());
     // The QR code goes to the page as rows of hex, one bit per module; the page draws it.
@@ -507,7 +536,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     for (auto &r : this->requests_) {
       if (r.id[0] == 0 || r.status != PAIR_PENDING) continue;
       j += std::string(first ? "" : ",") + "{\"id\":\"" + r.id + "\",\"name\":" + json_esc(r.name) + ",\"check\":\"" +
-           r.check + "\"}";
+           r.check + "\"" + (r.long_check ? ",\"k\":2" : "") + "}";
       first = false;
     }
     j += "],\"phones\":[";
@@ -535,7 +564,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     }
     if (url == "/auth/pair_reject") {
       r->status = PAIR_REJECTED;
-      r->decided = now | 1;
+      r->decided = stamp(now);
       ESP_LOGI(TAG, "Pairing turned down: %s", r->name);
       this->send_json_(req, 200, "{\"ok\":true}");
       return true;
@@ -557,7 +586,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
     memcpy(p.name, r->name, PHONE_NAME);
     p.added = unix_now();
     r->status = PAIR_APPROVED;
-    r->decided = now | 1;
+    r->decided = stamp(now);
     this->save_phones_();
     this->push_allow_();
     ESP_LOGI(TAG, "Phone paired: %s", p.name);

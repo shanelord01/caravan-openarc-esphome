@@ -5,6 +5,9 @@
 #ifdef USE_ESP32
 
 #include "esphome/core/application.h"
+#ifdef USE_CONTROLLER_REGISTRY
+#include "esphome/core/controller_registry.h"
+#endif
 #include "esphome/core/defines.h"
 #ifdef USE_LEAN_UPDATE
 #include "esphome/components/lean_update/lean_update.h"
@@ -23,6 +26,9 @@ namespace esphome {
 namespace redarc_rbus {
 
 static const char *const TAG = "redarc_rbus";
+
+static const uint16_t SPN_IO_STATE = 203;  // Digital IO State: an output on (1) or off (0)
+static const uint16_t SPN_IO_LEVEL = 346;  // level of a dimmable output, 1-100
 
 // Initial write the app sends to char 8001 before the filter burst: "Keep Awake" (PGN 0xE6xx,
 // broadcast). The app only sends it when it connects; the keep-awake watchdog re-sends it.
@@ -436,6 +442,9 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
       this->passkey_pending_ = false;
       this->seen_pgns_.clear();
       this->source_addr_.clear();
+#ifdef USE_TEXT_SENSOR
+      this->io_heard_.clear();
+#endif
       this->labels_.clear();
       this->label_phase_ = LabelPhase::IDLE;  // reconnect re-sends the standard filters
       this->history_next_ms_ = 0;
@@ -602,6 +611,8 @@ bool RedarcRbus::send_command(const std::vector<uint8_t> &frame) {
     ESP_LOGW(TAG, "Not connected/ready; command dropped");
     return false;
   }
+  if (this->refuse_(frame))
+    return false;
   esp_err_t err = esp_ble_gattc_write_char(
       this->parent()->get_gattc_if(), this->parent()->get_conn_id(), this->notify_handle_,
       frame.size(), const_cast<uint8_t *>(frame.data()), ESP_GATT_WRITE_TYPE_NO_RSP,
@@ -612,6 +623,46 @@ bool RedarcRbus::send_command(const std::vector<uint8_t> &frame) {
   }
   this->blink_activity_();
   return true;
+}
+
+// Every command to the system goes through send_command(), so this holds for the page, the app, Home
+// Assistant, groups, brightness and buttons alike. An IO module remembers a switch-on it gets while
+// the Master Switch holds the output off, and does it when master power returns. So it is never
+// sent. Switching off is always sent: it can only leave the output off, and it cancels a
+// remembered switch-on. The Master Switch itself only changes through set_master().
+bool RedarcRbus::refuse_(const std::vector<uint8_t> &frame) const {
+#ifdef USE_TEXT_SENSOR
+  if (frame.size() != 13 || frame[0] != 0x2f || frame[1] != 0x00 || frame[4] != 0x08)
+    return false;
+  const uint8_t dest = frame[2], ch = frame[8];
+  const uint16_t spn = frame[5] | (frame[6] << 8);
+  if (spn != SPN_IO_STATE && spn != SPN_IO_LEVEL)
+    return false;
+  if (ch == this->master_channel_(dest)) {
+    if (this->master_sending_)
+      return false;
+    ESP_LOGW(TAG, "Refused: %u.%u is the Master Switch", dest, ch);
+    return true;
+  }
+  const bool off = spn == SPN_IO_STATE && (frame[9] | frame[10] | frame[11] | frame[12]) == 0;
+  if (off || !this->on_refused(dest, ch))
+    return false;
+  ESP_LOGW(TAG, "Refused: %u.%u is %s, not switched on", dest, ch,
+           this->master_locked_(dest, ch) ? "locked by the Master Switch" : "not reported yet since connecting");
+  return true;
+#else
+  return false;
+#endif
+}
+
+// Would switching this output on be refused? While the Master Switch holds it off, and after
+// connecting until its module has reported it: the last known state may be from before.
+bool RedarcRbus::on_refused(uint8_t node, uint8_t ch) const {
+#ifdef USE_TEXT_SENSOR
+  return this->master_locked_(node, ch) || !this->io_heard_now_(node, ch);
+#else
+  return false;
+#endif
 }
 
 // "RBUS Parameter Set" (PGN 65536, PDU1) as built by the app's toRBusFrameSetSPN, e.g. the
@@ -631,8 +682,10 @@ bool RedarcRbus::set_parameter(uint8_t dest, uint16_t spn, uint8_t index, uint32
                                 (uint8_t) ((value >> 8) & 0xFF),
                                 (uint8_t) ((value >> 16) & 0xFF),
                                 (uint8_t) ((value >> 24) & 0xFF)};
+  if (!this->send_command(frame))
+    return false;
   ESP_LOGI(TAG, "Set SPN %u index %u = %u -> node 0x%02x", spn, index, (unsigned) value, dest);
-  return this->send_command(frame);
+  return true;
 }
 
 // Reading channel labels mirrors the RedVision app's channel-detail read (ReadConfigService:
@@ -953,6 +1006,14 @@ void RedarcRbus::publish_locked_() {
   }
   if (out.empty()) out = "none";
   if (out != this->locked_sensor_->state) this->locked_sensor_->publish_state(out);
+}
+
+// Has the module reported this channel since connecting? A status frame carries 7 channels.
+bool RedarcRbus::io_heard_now_(uint8_t node, uint8_t ch) const {
+  auto it = this->io_heard_.upper_bound(((uint16_t) node << 8) | ch);
+  if (it == this->io_heard_.begin()) return false;
+  --it;
+  return (*it >> 8) == node && ch - (*it & 0xff) < 7;
 }
 
 // Circuits the system holds on by itself, also while the Master Switch or Storage mode holds them
@@ -1527,6 +1588,99 @@ static bool key_in(const std::string &keys, uint8_t node, uint8_t channel) {
   return false;
 }
 
+#ifdef USE_TEXT_SENSOR
+// For the web server, which runs in a task of its own: which entities are locked now.
+void RedarcRbus::update_locks_() {
+  if (!this->layout_valid_)
+    return;
+  const SlotLayout &L = this->layout_;
+  for (auto &s : this->slot_switches_) {
+    const uint8_t ch = this->out_channel_(s.module, s.output);
+    s.sw->locked.store(ch != 0 && this->master_locked_(L.node[s.module], ch));
+  }
+#ifdef USE_NUMBER
+  for (auto &b : this->slot_brightness_) {
+    const uint8_t ch = this->out_channel_(b.module, b.output);
+    b.b->locked.store(ch != 0 && this->master_locked_(L.node[b.module], ch));
+  }
+#endif
+}
+#endif
+
+bool RedarcRbus::entity_locked(const EntityBase *e) const {
+  for (auto &s : this->slot_switches_)
+    if (s.sw == e)
+      return s.sw->locked.load();
+#ifdef USE_NUMBER
+  for (auto &b : this->slot_brightness_)
+    if (b.b == e)
+      return b.b->locked.load();
+#endif
+  return false;
+}
+
+bool RedarcRbus::outputs_held() const {
+  if (!this->layout_valid_)
+    return false;
+  // Just after connecting, and while no module has reported (the system may be asleep), wait for
+  // every output's first report. After that, one with no report belongs to a module that has gone,
+  // which must not hold the rest up.
+  const bool settling = millis() - this->connected_ms_ < 60000 || this->io_heard_.empty();
+  for (auto &s : this->slot_switches_) {
+    const uint8_t ch = this->out_channel_(s.module, s.output);
+    const uint8_t node = this->layout_.node[s.module];
+    if (ch != 0 && (this->master_locked_(node, ch) || (settling && !this->io_heard_now_(node, ch))))
+      return true;
+  }
+  return false;
+}
+
+void RedarcRbus::resend_state(switch_::Switch *sw) {
+#ifdef USE_CONTROLLER_REGISTRY
+  if (sw->has_state())
+    ControllerRegistry::notify_switch_update(sw);
+#endif
+}
+
+// Turns master power on or off on every IO module that has reported its Master Switch since
+// connecting, back to back, as the display does. Sent once and never repeated: only for an admin's
+// tap on the page.
+bool RedarcRbus::set_master(bool on) {
+#ifdef USE_TEXT_SENSOR
+  if (!this->ready()) {
+    ESP_LOGW(TAG, "Master Switch not changed: not connected");
+    return false;
+  }
+  std::vector<uint8_t> nodes;
+  for (auto &kv : this->io_states_) {
+    const uint8_t node = kv.first >> 8, ch = kv.first & 0xff;
+    if (ch != this->master_channel_(node) || kv.second > 1 || !this->io_heard_now_(node, ch))
+      continue;
+    auto o = this->origins_.find(kv.first);
+    if (o == this->origins_.end() || o->second == 62)
+      continue;
+    if (o->second == 9) {
+      ESP_LOGW(TAG, "Master Switch not changed: the system is in Storage mode");
+      return false;
+    }
+    nodes.push_back(node);
+  }
+  if (nodes.empty()) {
+    ESP_LOGW(TAG, "Master Switch not changed: no IO module has reported one");
+    return false;
+  }
+  ESP_LOGI(TAG, "Master Switch %s, from the page", on ? "on" : "off");
+  bool ok = true;
+  this->master_sending_ = true;
+  for (uint8_t node : nodes)
+    ok = this->set_parameter(node, SPN_IO_STATE, this->master_channel_(node), on ? 1 : 0) && ok;
+  this->master_sending_ = false;
+  return ok;
+#else
+  return false;
+#endif
+}
+
 // Is this output held off by the Master Switch? Switching it on would do nothing.
 bool RedarcRbus::master_locked_(uint8_t node, uint8_t ch) const {
 #ifdef USE_TEXT_SENSOR
@@ -1538,34 +1692,34 @@ bool RedarcRbus::master_locked_(uint8_t node, uint8_t ch) const {
 }
 
 // On only while every output in the group is on (and the group has at least one). Outputs the
-// Master Switch holds off don't count.
-bool RedarcRbus::group_on(const std::string &keys) const {
+// Master Switch holds off don't count. Also notes whether every output in the group is locked.
+bool RedarcRbus::group_on(const std::string &keys) {
   if (!this->layout_valid_)
     return false;
-  bool any = false;
+  bool any = false, all_on = true, found = false, all_locked = true;
   for (auto &s : this->slot_switches_) {
     const uint8_t ch = this->out_channel_(s.module, s.output);
     if (ch == 0 || !key_in(keys, this->layout_.node[s.module], ch))
       continue;
-    if (!s.sw->state) {
-      if (this->master_locked_(this->layout_.node[s.module], ch))
-        continue;
-      return false;
-    }
-    any = true;
+    found = true;
+    const bool locked = this->master_locked_(this->layout_.node[s.module], ch);
+    all_locked = all_locked && locked;
+    if (s.sw->state)
+      any = true;
+    else if (!locked)
+      all_on = false;
   }
-  return any;
+  this->group_locked_.store(found && all_locked);
+  return any && all_on;
 }
 
-void RedarcRbus::group_set(const std::string &keys, bool on, bool skip_locked) {
+void RedarcRbus::group_set(const std::string &keys, bool on) {
   if (!this->layout_valid_)
     return;
   // Back to back, as the display's own All Lights sends them.
   for (auto &s : this->slot_switches_) {
     const uint8_t ch = this->out_channel_(s.module, s.output);
     if (ch == 0 || !key_in(keys, this->layout_.node[s.module], ch))
-      continue;
-    if (on && skip_locked && this->master_locked_(this->layout_.node[s.module], ch))
       continue;
     on ? s.sw->turn_on() : s.sw->turn_off();
   }
@@ -1617,12 +1771,21 @@ void RedarcRbusSwitch::write_state(bool state) {
   }
   const uint8_t dest = this->node_address_ >= 0 ? (uint8_t) this->node_address_
                                                 : this->parent_->source_of(130304, 0x24);
-  // SPN 203 = Digital IO State; index = IO channel (app: ControlNotifier.toggleChannelState).
-  if (this->parent_->set_parameter(dest, 203, this->channel_, state ? 1 : 0)) {
+  // Index = IO channel (app: ControlNotifier.toggleChannelState).
+  if (this->parent_->set_parameter(dest, SPN_IO_STATE, this->channel_, state ? 1 : 0)) {
     this->commanded_ = state;
     this->hold_until_ = deadline_after(millis(), COMMAND_HOLD_MS);
     this->publish_state(state);
+    return;
   }
+  // Not sent. Locked is off, whatever was asked just before the lock. Then say the state again, so
+  // whoever asked shows the real one.
+  if (state && this->parent_->master_locked_(dest, this->channel_)) {
+    this->commanded_ = false;
+    this->hold_until_ = 0;
+    this->publish_state(false);
+  }
+  RedarcRbus::resend_state(this);
 }
 
 void RedarcRbusSwitch::on_raw(uint32_t raw) {
@@ -1649,11 +1812,13 @@ void RedarcRbusBrightness::control(float value) {
   if (this->parent_ == nullptr || this->channel_ == 0 || std::isnan(value))
     return;
   const uint8_t level = (uint8_t) std::max(1.0f, std::min(100.0f, std::round(value)));
-  // SPN 346 = output level; index = IO channel.
-  if (this->parent_->set_parameter(this->node_, 346, this->channel_, level)) {
+  // Index = IO channel. Setting a level turns the output on.
+  if (this->parent_->set_parameter(this->node_, SPN_IO_LEVEL, this->channel_, level)) {
     this->commanded_ = level;
     this->hold_until_ = deadline_after(millis(), COMMAND_HOLD_MS);
     this->publish_state(level);
+  } else if (this->has_state()) {
+    this->publish_state(this->state);  // not sent: whoever asked goes back to the real level
   }
 }
 
@@ -1916,6 +2081,7 @@ void RedarcRbus::start_notify_() {
   if (this->notify_started_ || !this->have_handles_ || !this->bonded_)
     return;
   this->notify_started_ = true;
+  this->connected_ms_ = millis();
   ESP_LOGD(TAG, "Registering for notifications on 8001");
   esp_ble_gattc_register_for_notify(this->parent()->get_gattc_if(),
                                     this->parent()->get_remote_bda(), this->notify_handle_);
@@ -2135,6 +2301,9 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
   }
   if (pgn == 130304) {
     const uint16_t key = ((uint16_t) hdr[3] << 8) | pay[0];
+#ifdef USE_TEXT_SENSOR
+    this->io_heard_.insert(key);
+#endif
     auto it = this->io_status_seen_.find(key);
     if (it == this->io_status_seen_.end() || it->second != payload) {
       this->io_status_seen_[key] = payload;
@@ -2161,6 +2330,7 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
       if (changed) this->publish_fixed_();
       this->publish_circuits_();
       this->publish_locked_();
+      this->update_locks_();
       this->update_master_();
 #endif
     }

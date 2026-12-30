@@ -139,6 +139,7 @@
     aircon: ['van', 'aircon', 'Air conditioner', acCard],
     battery: ['van', 'battery', 'Battery', advCard],
     charger: ['van', 'bolt', 'Charger', advCard],
+    master: ['van', 'lock', 'Master power', masterCard],
     night: ['van', 'moon', 'Night mode', advCard],
     storage: ['van', 'shield', 'Storage profile', advCard],
     look: ['display', 'palette', 'Appearance', lookCard],
@@ -1510,7 +1511,7 @@
         { t: newerTpl() ? 'Newer template available' : !ctpl ? 'No van template chosen yet' : ctpl === 'None' ? 'Names from RedVision' : ctpl + ' template' }) +
         subRows(['loads', 'aircon']) +
         '<div class="srow">' + ic('shield', 22) + '<div><b>Faults</b><span' + (bad ? ' class="w"' : '') + '>' + esc(f) + '</span></div></div>') +
-        rows('RedVision settings', subRows(['battery', 'charger', 'night', 'storage']));
+        rows('RedVision settings', subRows(['master', 'battery', 'charger', 'night', 'storage']));
     } else if (spage === 'display') {
       h += rows('', subRows(['look'])) + rows('Screen on the unit', subRows(['bright', 'pages', 'chip'])) +
         rows('RedVision display', subRows(['bluetooth', 'pairing']));
@@ -1557,6 +1558,7 @@
       var ls = find(/^show load split$/i, 'switch');
       return parts([ls && !isOn(ls) && 'Hidden', nl ? nl + (nl > 1 ? ' switches learned' : ' switch learned') : 'Nothing learned yet']);
     }
+    if (k === 'master') return masterNow() ? { t: masterNow() } : null;
     if (k === 'aircon') return acCard() ? { t: isOn(find(/^air conditioner control$/i, 'switch')) ? 'Shown' : 'Hidden' } : null;
     if (k === 'look') {
       var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select');
@@ -1700,6 +1702,36 @@
     });
     return h;
   }
+  // RedVision's Master Switch: "On", "Off", "Partly off", or '' when the unit hasn't heard it.
+  function masterNow() { return txt(/^master power$/i); }
+  var masterWait = null;   // the master power just asked for, until the system reports it: {want, t}
+  function masterCard() {
+    var now = masterNow();
+    if (!now) return '';
+    var h = '<section class="glass card"><p>Master power: <b>' + esc(now) + '</b></p>' +
+      '<p class="mut">RedVision\'s Master Switch, the same as the power button on the display. Off turns off every output your van has on it and locks them until it is on again.</p>';
+    if (!(auth && auth.master)) return h + '<p class="mut">You can only switch it as admin on the van Wi-Fi, with the page opened by the unit\'s address or openarc.local.</p></section>';
+    if (masterWait) return h + '<p class="mut">Waiting for the system to report it.</p></section>';
+    if (now !== 'On') h += '<button class="b wide" data-act="master" data-n="on">Turn master power on</button>';
+    if (now !== 'Off') h += '<button class="b wide" data-act="master" data-n="off">Turn master power off</button>';
+    return h + '</section>';
+  }
+  // Asks first, then sends it once. Never sent again by itself: no report means a message only.
+  function masterSend(want) {
+    if (masterWait) return;
+    if (!linkOk()) { say('Not connected to the display yet. Tap Connect now.'); return; }
+    if (!confirm(want === 'on' ? 'Turn master power on?\n\nOutputs that were on before it went off can come back on.' :
+      'Turn master power off?\n\nEvery output your van has on the Master Switch turns off. That can include the fridge, water pump and lights.')) return;
+    var w = masterWait = { want: want === 'on' ? 'On' : 'Off' };
+    w.t = setTimeout(function () { masterDone(w, masterNow() === w.want ? '' : 'The system has not reported the change. Check the display.'); }, 10000);
+    authPost('/auth/master', 'do=' + want).catch(function (e) { masterDone(w, e.message); loadAuth(); });
+    schedule();
+  }
+  function masterDone(w, m) {
+    if (masterWait !== w) return;
+    clearTimeout(w.t); masterWait = null;
+    if (m) say(m); else schedule();
+  }
   // The rows of a card changed on this page and not applied yet.
   function advChanged(c) {
     return c[2].filter(function (r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined && adv[k] !== advNow(r) && (adv[k] !== '' || r[0] === 'keep'); });
@@ -1720,6 +1752,7 @@
     }
     function drop() { filled.forEach(function (k) { delete adv[k]; }); }
     if (!linkOk()) { drop(); say('Connect to the display first.'); return; }
+    if (card === 'storage' && adv['switch/Storage Profile'] !== undefined && Object.keys(locked()).length) { drop(); say('Turn master power on first.'); return; }
     if (card === 'storage' && String(adv['keep/Storage Keep On'] || '').length > 255) { say('Too many outputs ticked to stay on.'); return; }
     var names = {};
     keepOuts().forEach(function (x) { names[x.key] = x.name; });
@@ -2149,7 +2182,8 @@
     }
     (pair.pending || []).forEach(function (r) {
       h += '<div class="pair ask"><p><b>' + esc(r.name) + '</b> wants to pair</p>' +
-        '<p class="mut">Check code <b>' + esc(r.check) + '</b>. Approve only if the phone shows the same code.</p>' +
+        '<p class="mut">Check code <b>' + esc(r.check) + '</b>. <span>' + (r.k === 2 ? 'Approve only if the phone shows the same code.' :
+          'This phone says its app is an older version. Approve only if the phone shows the same short code. If it shows a longer one, reject.') + '</span></p>' +
         '<div class="row"><button class="b" data-act="pairno" data-n="' + esc(r.id) + '">Reject</button>' +
         '<button class="b acc" data-act="pairyes" data-n="' + esc(r.id) + '">Approve</button></div></div>';
     });
@@ -2335,6 +2369,7 @@
     if (drag && Date.now() - drag.at < 15000) return;   // a finger on the dimmer slider: redrawing would swap it under the finger
     if (view === 'home' && !wizAuto && live && needsSetup()) { wizAuto = true; view = 'setup'; step = 0; }
     if (!isAdmin() && /^(setup|logs|customise)$/.test(view) && auth && auth.set) view = 'settings';
+    if (masterWait && masterNow() === masterWait.want) masterDone(masterWait);
     var html = (view === 'setup' ? wizard() : view === 'settings' ? settings() : view === 'logs' ? logsView() : view === 'help' ? helpView() : view === 'history' ? historyView() : view === 'loads' ? loadsView() : view === 'customise' ? custView() : home()) +
       (toast ? '<div class="toast">' + esc(toast) + '</div>' : '');
     root.className = 'v-' + view;
@@ -2572,6 +2607,7 @@
       adv['keep/Storage Keep On'] = keepKeys(ks.join(' '));
     }
     else if (a === 'advapply') advApply(n);
+    else if (a === 'master') masterSend(n);
     else if (a === 'wizagain') { step = 0; view = 'setup'; location.hash = 'setup'; window.scrollTo(0, 0); }
     else if (a === 'pick') pickFor = n;
     else if (a === 'pickclose') pickFor = null;

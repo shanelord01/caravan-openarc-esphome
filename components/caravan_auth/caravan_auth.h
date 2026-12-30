@@ -4,6 +4,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
 #include "esphome/components/web_server_base/web_server_base.h"
+#include <functional>
 #include <string>
 #include <mutex>
 #ifdef USE_CARAVAN_PAIRING
@@ -11,6 +12,10 @@
 #endif
 
 namespace esphome::caravan_auth {
+
+// A time to keep where 0 means never. Never later than the time given: a time even 1 ms ahead
+// would read as 49 days ago.
+inline uint32_t stamp(uint32_t ms) { return ms != 0 ? ms : 1; }
 
 static const uint8_t SESSIONS = 12;
 static const uint8_t CODES = 8;
@@ -88,11 +93,16 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
   void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) override;
+  /// Which switches and brightness numbers can't be turned on now. Asked from the web server's task.
+  void set_lock_check(std::function<bool(EntityBase *)> &&f) { this->lock_check_ = std::move(f); }
+  /// Turns master power on or off. Called from the main loop, once for each accepted request.
+  void set_master_action(std::function<void(bool)> &&f) { this->master_action_ = std::move(f); }
 #ifdef USE_CARAVAN_PAIRING
   void set_tailscale(tailscale::TailscaleComponent *ts) { this->ts_ = ts; }
 #endif
 
  protected:
+  mutable bool not_found_set_{false};  // web server task only
   uint32_t httpd_low_{0};  // least free web server stack seen, bytes
 
  public:
@@ -109,6 +119,12 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool setup_open_() const { return this->setup_open_flag_.load(); }  // an unowned unit takes its admin password only for a while
   void setup_closed_page_(AsyncWebServerRequest *req);
   bool hotspot_() const;  // the Wi-Fi setup hotspot is up
+  bool van_wifi_(AsyncWebServerRequest *req) const;
+  EntityBase *locked_target_(AsyncWebServerRequest *req) const;
+  void send_locked_(AsyncWebServerRequest *req);
+  bool master_allowed_(AsyncWebServerRequest *req, int s, Level lv) const;
+  std::function<bool(EntityBase *)> lock_check_{};
+  std::function<void(bool)> master_action_{};
   bool host_ok_(AsyncWebServerRequest *req) const;
   Level needed_(AsyncWebServerRequest *req) const;
   bool admin_fresh_(int s) const;
@@ -156,7 +172,8 @@ class CaravanAuth : public AsyncWebHandler, public Component {
     char id[17];  // 16 hex digits, empty when the slot is free
     uint8_t key[32];
     char name[PHONE_NAME];
-    char check[8];  // "XXX-XXX"
+    char check[16];  // "XXXX-XXXX-XXXX", or "XXX-XXX" for an app that only knows the short one
+    bool long_check;
     uint32_t created;  // millis
     uint32_t decided;  // millis of approve or reject, 0 while pending
     uint8_t status;    // PairStatus

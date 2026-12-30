@@ -325,7 +325,7 @@
     });
     return o;
   }
-  var authState = { set: true, access: false, guest: 'control', signed_in: true, role: 'admin', level: 3, admin: true, codes: 5, recovered: false,
+  var authState = { set: true, master: true, access: false, guest: 'control', signed_in: true, role: 'admin', level: 3, admin: true, codes: 5, recovered: false,
     kiosks: [{ id: 3, name: 'Lounge tablet' }] };
   var demoNow = Math.floor(Date.now() / 1000);
   var crashState = { on: false, board: 'atoms3r', crashes: [], restarts: [
@@ -346,6 +346,7 @@
         if (q['do'] === 'clear') { crashState.crashes = []; crashState.restarts = crashState.restarts.slice(0, 1); }
         return reply(crashState);
       }
+      if (name === 'master') { set('text_sensor/Master Power', q['do'] === 'on' ? 'On' : 'Off'); return reply({ ok: true }); }
       if (name === 'kiosk') return reply({ error: 'The demo stays an admin, so you can keep exploring.' }, 400);
       return reply({ error: 'Signing out does nothing in the demo.' }, 400);
     }
@@ -411,7 +412,7 @@
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
     var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
-    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
+    ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'master', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
       'bluetooth', 'pairing', 'wifi', 'phones', 'tailscale', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {
       if (document.activeElement) document.activeElement.blur();   // the page waits while a field has focus

@@ -64,7 +64,10 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          'Highest {n}%', 'Lowest {n}%',
          'Switches work while the unit is connected to the display. Connecting...',
          'Locked by Master Switch', 'Locked by Master Switch. To unlock, press the power button on the display twice.',
-         'Master power off', 'Master power partly off', 'Asks before turning off']
+         'wants to pair', 'Master power off', 'Master power partly off', 'Partly off', 'Asks before turning off',
+         'Master power can only be switched by an admin on the van Wi-Fi.',
+         'Turn master power on?\n\nOutputs that were on before it went off can come back on.',
+         'Turn master power off?\n\nEvery output your van has on the Master Switch turns off. That can include the fridge, water pump and lights.']
 
 
 def load(p):

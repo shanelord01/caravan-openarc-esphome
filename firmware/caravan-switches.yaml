@@ -14,6 +14,18 @@
 # Names: the page shows the names set in RedVision, or the ones a van template or the owner gives.
 # Home Assistant shows the slot names below until they are renamed there.
 
+esphome:
+  on_boot:
+    # What the page's web server asks the hub: which outputs the Master Switch holds off (switching
+    # one on is answered with 423 Locked), and master power itself, for an admin on the van Wi-Fi.
+    - priority: 700
+      then:
+        - lambda: |-
+            id(page_auth).set_lock_check([](EntityBase *e) {
+              return id(redarc_hub).entity_locked(e) || (e == id(all_lights) && id(redarc_hub).group_locked());
+            });
+            id(page_auth).set_master_action([](bool on) { id(redarc_hub).set_master(on); });
+
 sensor:
   - platform: redarc_rbus
     id: !extend redarc_hub
@@ -96,13 +108,17 @@ switch:
     disabled_by_default: true
   # Switches the outputs in "All Lights Group" together, like the display's own button. Shows on
   # only while every one of them is on: with some on, a tap turns the rest on, and a second tap
-  # turns them all off. Does nothing until a template (or the page) sets the group.
+  # turns them all off. While the Master Switch holds some off, it switches the rest; with all of
+  # them held off it can't be turned on. Does nothing until a template (or the page) sets the group.
   - platform: template
     name: "All Lights"
+    id: all_lights
     icon: "mdi:lightbulb-group"
     lambda: return id(redarc_hub).group_on(id(all_lights_group).state);
     turn_on_action:
-      - lambda: id(redarc_hub).group_set(id(all_lights_group).state, true, true);
+      - lambda: |-
+          id(redarc_hub).group_set(id(all_lights_group).state, true);
+          if (id(redarc_hub).group_locked()) id(redarc_hub).resend_state(id(all_lights));
     turn_off_action:
       - lambda: id(redarc_hub).group_set(id(all_lights_group).state, false);
   - {platform: redarc_rbus, redarc_rbus_id: redarc_hub, name: "Module 1 Output 1", slot: {module: 1, output: 1}, restore_mode: DISABLED, energy: {name: "Module 1 Output 1 Energy"}, brightness: {name: "Module 1 Output 1 Brightness"}}

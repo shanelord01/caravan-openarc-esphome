@@ -22,7 +22,7 @@ Pairing happens on the van Wi-Fi, and the van's admin approves each phone.
 1. The admin opens Settings, **Connection**, **Openarc Remote**, and taps **Pair a phone**. The page shows a QR code that lasts 5 minutes.
 2. The app scans it and reads the link.
 3. The app checks the unit with `GET /app/v1/info`, then asks to pair with `POST /app/v1/pair`.
-4. Both the app and the page show the same check code, like `3F9-A21`. The admin checks they match and taps **Approve**.
+4. Both the app and the page show the same check code, like `5PPF-FDA9-5FYY`. The admin checks they match and taps **Approve**.
 5. The app sees `approved` and connects to the unit through Tailcat.
 
 ### The QR code
@@ -38,6 +38,7 @@ The payload is base64url (no padding) of a JSON object:
 | Field | What it is |
 |---|---|
 | `v` | Always `1` |
+| `k` | `2` on firmware that uses the long check code. Missing on older firmware |
 | `a` | The unit's Tailcat address. It holds a pre-shared key, so keep it like a password |
 | `c` | The one-time code: 22 characters, used once, gone after 5 minutes |
 | `n` | The unit's name |
@@ -58,14 +59,14 @@ Open to anyone on the van Wi-Fi. A unit without remote access answers `404`.
 Send JSON with `Content-Type: application/json`, at most 1 KB:
 
 ```json
-{"v": 1, "code": "<c from the QR code>", "public_key": "nodekey:<64 hex characters>", "name": "Sam's iPhone"}
+{"v": 1, "k": 2, "code": "<c from the QR code>", "public_key": "nodekey:<64 hex characters>", "name": "Sam's iPhone"}
 ```
 
-`public_key` is your app's Tailcat node key. `name` is 1 to 64 characters, shown to the admin.
+Send `"k": 2` only when the QR code has it. `public_key` is your app's Tailcat node key. `name` is 1 to 64 characters, shown to the admin.
 
 | Answer | Meaning |
 |---|---|
-| `202 {"request": "<16 hex>", "check": "3F9-A21", "expires_in": 300}` | Waiting for the admin. Show the check code |
+| `202 {"request": "<16 hex>", "check": "5PPF-FDA9-5FYY", "k": 2, "expires_in": 300}` | Waiting for the admin. Show the check code |
 | `400` | The request isn't valid |
 | `403` | Sent through Tailcat. Pairing is on the van Wi-Fi only |
 | `410` | The code is wrong, used or expired. Ask for a new QR code |
@@ -73,7 +74,11 @@ Send JSON with `Content-Type: application/json`, at most 1 KB:
 
 Every error answer is JSON with an `error` to show.
 
-The check code is SHA-256 of the 32 raw bytes of your node key, first 3 bytes in upper case hex, split `XXX-XXX`. Work it out in the app and show that, so the admin compares two codes made on different devices.
+The check code is SHA-256 of these bytes, one after the other: the 14 characters `openarc-pair-2`, one zero byte, the 32 raw bytes of your node key, and `c` from the QR code as its 22 characters (not decoded). Take the first 60 bits, highest first, as 12 groups of 5, each written with the alphabet `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, and split them `XXXX-XXXX-XXXX`. Work it out in the app and show that, so the admin compares two codes made on different devices.
+
+To check your code, the key `000102...1e1f` (32 bytes, counting up from 0) with 22 times `A` as `c` gives `5PPF-FDA9-5FYY`.
+
+When the QR code has no `k`, leave it out of the request. Older firmware and its page use a short code: SHA-256 of the 32 raw bytes of your node key, first 3 bytes in upper case hex, split `XXX-XXX`. When the QR code has `"k": 2`, never show the short code: the long one is what stops another device on the van Wi-Fi from posing as your phone.
 
 A wrong code while a QR code is open counts as a wrong password try, with the same wait (see [security](security.md)).
 
@@ -109,6 +114,8 @@ Entity paths are ESPHome's: `/<domain>/<name>` with the entity's name, URL encod
 | `GET /events` | Live updates (below) |
 
 Post form fields as `application/x-www-form-urlencoded`. Send a `Content-Length` on every POST, 0 for an empty body: without it the unit answers `411`. A request that isn't allowed gets `401` (sign in first) or `403` with a JSON `error` to show the user.
+
+Turning on an output that RedVision's Master Switch holds off gets `423`, with a JSON `error` and `"locked": true`. The same goes for `toggle` and for setting its brightness, since a level turns the light on. The unit sends nothing to the van, then sends the switch's real state again on `/events`. `All Lights` gets `423` only when every light in it is locked. Otherwise it switches the rest. Turning off always works. In the first seconds after the unit connects to the display it also sends no switch-on until the van has reported that output: the answer is `200`, and the real state follows on `/events`.
 
 POSTs, and reads from a device that isn't signed in, are refused when the `Host` header names another website. An IP address, a single-word name, or a name ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box`, `.router` or `.ts.net` is fine. Apps that send no `Origin` header pass the cross-site check.
 
@@ -162,7 +169,7 @@ Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Ba
 | `Module Types` | `48=Rogue;49=Prime`, or `IO module` for a type not known yet: the type of each IO module, by node |
 | `Fixed Channels` | `48.12 49.14`: outputs the system holds on or off itself, so switching them does nothing. `none` if there are none |
 | `Master Power` | `On`, `Off` when RedVision's Master Switch holds its outputs off, or `Partly off` when the IO modules differ. Empty until the unit has heard it, and on a type of module it doesn't know. Keeps its last value in Storage mode |
-| `Locked Outputs` | `48.16 48.17`: outputs the Master Switch holds off. They don't turn on until master power is back. `none` if there are none |
+| `Locked Outputs` | `48.16 48.17`: outputs the Master Switch holds off. The unit refuses to turn them on (`423`) until master power is back. `none` if there are none |
 | `Learned Loads` | `base=0.40;1.3=1.80/12;2.6=4.10/5f;`: the load with nothing switched on, then by `module.output` the amps each output draws and how many times it was measured. `f` marks a load that cycles by itself, like a fridge ([how it works](loads.md)) |
 
 To show an output with its RedVision name, look up its `node.channel` in `Channel Map`, then that in `Switch Names`.
