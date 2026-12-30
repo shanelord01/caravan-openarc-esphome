@@ -17,7 +17,7 @@
 esphome:
   on_boot:
     # What the page's web server asks the hub: which outputs the Master Switch holds off (switching
-    # one on is answered with 423 Locked), and master power itself, for an admin or an allowed phone on the van Wi-Fi.
+    # one on is answered with 423 Locked), and master power itself, for an admin or an allowed phone.
     - priority: 700
       then:
         - lambda: |-
@@ -28,6 +28,7 @@ esphome:
             id(page_auth).set_master_status([]() { return id(redarc_hub).master_block(); },
                                             []() { return id(redarc_hub).master_state(); },
                                             []() { return id(redarc_hub).master_confirmed(); });
+            id(page_auth).set_master_switch(id(master_switch));
 
 sensor:
   - platform: redarc_rbus
@@ -91,7 +92,12 @@ text_sensor:
     entity_category: diagnostic
     disabled_by_default: true   # for the page; too long for Home Assistant
     update_interval: 60s
-    lambda: return id(redarc_hub).channel_map();
+    # "Master Switch" is for Home Assistant. The page and the app have their own control for it, and
+    # leave out a switch marked "!" here.
+    lambda: |-
+      std::string map = id(redarc_hub).channel_map();
+      if (!map.empty()) map += ";Master Switch=ha!";
+      return map;
   # The type of each IO module ("48=Rogue;36=Prime"), so the page can name them.
   - platform: template
     name: "Module Types"
@@ -108,7 +114,20 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     entity_category: config
-    disabled_by_default: true
+  - platform: template
+    name: "Master Switch"
+    id: master_switch
+    icon: "mdi:power"
+    restore_mode: DISABLED   # never sends anything at start-up
+    # RedVision's Master Switch, for Home Assistant. Off while any IO module's is off.
+    lambda: |-
+      const char *s = id(redarc_hub).master_state();
+      if (*s == 'u') return {};   // not heard yet
+      return strcmp(s, "on") == 0;
+    turn_on_action:
+      - lambda: if (!id(page_auth).master_from_home(true)) id(redarc_hub).resend_state(id(master_switch));
+    turn_off_action:
+      - lambda: if (!id(page_auth).master_from_home(false)) id(redarc_hub).resend_state(id(master_switch));
   # Switches the outputs in "All Lights Group" together, like the display's own button. Shows on
   # only while every one of them is on: with some on, a tap turns the rest on, and a second tap
   # turns them all off. While the Master Switch holds some off, it switches the rest; with all of
@@ -178,6 +197,5 @@ button:
   - platform: template
     name: "Relearn Loads"
     entity_category: config
-    disabled_by_default: true
     on_press:
       - lambda: id(loads).forget();

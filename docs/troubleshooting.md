@@ -35,7 +35,7 @@ The unit talks to the RedVision display over Bluetooth, and the display can only
 
 ## A switch does nothing
 
-A padlock and **Locked by Master Switch** mean RedVision's Master Switch is holding the switch off. Turn master power back on at the display: press its power button twice. An admin can also do it on the unit's page, on the van Wi-Fi: Settings, **Your van**, **Master power**. So can a phone the admin has allowed, in the app (Beta): Settings, **Connection**, **Openarc Remote**, **Allow master power**. If you have just paired the phone and don't see that button, reload the page. **If your router is on the Master Switch, turning master power off also cuts your Wi-Fi.** The page and the app can't reach the unit then, so you have to turn it back on at the display. The small shield is something else. It marks a switch that asks before turning off, such as the fridge.
+A padlock and **Locked by Master Switch** mean RedVision's Master Switch is holding the switch off. Turn master power back on at the display: press its power button twice. An admin can also do it on the unit's page, once master power is shown there: Settings, **Your van**, **Master power**. So can Home Assistant, and a phone the admin has allowed, in the app (Beta): Settings, **Connection**, **Openarc Remote**, **Allow master power**. **If your router, or the unit itself, is on the Master Switch, turning master power off also cuts it off. You can't turn it back on from away: someone has to do it at the display.** The small shield is something else. It marks a switch that asks before turning off, such as the fridge.
 
 Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The unit can't override that, so it leaves them out.
 

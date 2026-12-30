@@ -665,12 +665,10 @@ text_sensor:
       disabled_by_default: true
     logic_circuits:
       name: "Logic Circuits"
-      disabled_by_default: true
     master_power:
       name: "Master Power"
     locked_outputs:
       name: "Locked Outputs"
-      disabled_by_default: true
     # History from the display, newest first, comma separated.
     soc_hourly_log:
       name: "Battery Hourly Log"

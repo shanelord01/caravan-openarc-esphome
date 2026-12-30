@@ -125,38 +125,35 @@ Switching an output, `All Lights`, a light's brightness, the aircon, `Check Now`
 
 ### Master power (Beta)
 
-A paired phone can turn RedVision's Master Switch on or off, if the admin has allowed it for that phone: Settings, **Connection**, **Openarc Remote**, **Allow master power**. It is off for every phone to start with, and it only works on the van Wi-Fi. A router that shares the van's network over Tailscale ([option A](remote-access.md)) puts a phone on that network from anywhere, so an allowed phone with Tailscale on can switch it from away too.
+A paired phone can turn RedVision's Master Switch on or off from anywhere, if the admin has allowed it for that phone: Settings, **Connection**, **Openarc Remote**, **Allow master power**. It is off for every phone to start with. Every request goes through Tailcat.
 
-Requests through Tailcat look the same from anywhere, so the phone proves it is in the van. It asks through Tailcat, gets a one-time token, and hands the token back over the van Wi-Fi.
-
-1. `GET /app/v1/master`, through Tailcat. Older firmware answers `404`: leave the control out.
+1. After the user confirms, `GET /app/v1/master`. Older firmware answers `404`: leave the control out.
 
    ```json
-   {"v": 1, "allowed": true, "state": "on", "change": {"id": "<16 hex>", "do": "on", "status": "done"}}
+   {"v": 1, "allowed": true, "state": "on", "anywhere": true, "ticket": "<text>", "change": {"id": "<16 hex>", "do": "on", "status": "done"}}
    ```
 
-   `state` is `on`, `off`, `partly` when the IO modules differ, or `unknown`. `change` is the last change the unit accepted, from any phone or the page, or `null` if there has been none since it started. If its `id` isn't yours, someone made a newer change on the page or another phone: show `state` and stop waiting.
-2. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat. Nothing is sent to the van yet.
+   `state` is `on`, `off`, `partly` when the IO modules differ, or `unknown`. `change` is the last change the unit accepted, from a phone, the page or Home Assistant, or `null` if there has been none since it started. Without `"anywhere": true` the unit runs 1.09.10, see below.
+2. Straight away, `POST /app/v1/master/set` with `do=on` or `do=off`, `id=<16 lowercase hex you make for this press>` and `ticket=<from step 1>`. Send no `Origin` header. The unit answers `202 {"id": "<id>"}` and sends the command to the van once.
 
-   ```json
-   {"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}
-   ```
+   If step 1 took more than a few seconds, stop and let the user press again. The ticket works for 15 seconds, and only until master power changes or the unit accepts another change. So a request held up on a slow link can't switch the van later. The same `id` again, while it is still the last change, gets the same `202` and nothing more is sent.
+3. Read `GET /app/v1/master` until `change.status` is `done` or `unconfirmed`. `done` means every module the command went to reports it. `unconfirmed` means 10 seconds passed without that. The change may still have worked, so tell the user to check the display. If the `id` isn't yours, someone made a newer change, and `null` means the unit has restarted: show `state` and stop waiting.
 
-   The token is for this phone and this direction. There is one at a time: a new request replaces it.
-3. `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the van Wi-Fi and not through Tailcat. Send no `Origin` header. The unit answers `202 {"id": "<id>"}` and sends the command to the van once.
-4. Read `GET /app/v1/master` until `change.status` is `done` or `unconfirmed`. `done` means every module the command went to reports it. `unconfirmed` means 10 seconds passed without that. The change may still have worked, so tell the user to check the display.
+Never send a request again by yourself. If the answer is lost, read the state and look for your `id`.
 
-Never send a request again by yourself. If the van's router is on the Master Switch, turning the master off cuts its Wi-Fi, and only the display can turn it back on. Tell the user before you turn it off. If you lose the connection, read the state once you are back.
+**Turning master power off can cut the van's internet, or the unit's own power, if they are on the Master Switch. It can't be turned back on from away then.** Tell the user before you turn it off.
+
+**Shown or hidden:** the admin chooses on the unit's page, as for the other switches. In the `Page Layout` texts it is the entry `master~<name>~<icon>~1`. Show master power only when that entry's fourth field is `1` and `allowed` is true. No entry means hidden.
 
 Refusals have a `reason` next to the `error`:
 
 | Answer | `reason` |
 |---|---|
-| `403` | `not_allowed`: the admin hasn't allowed this phone. `not_wifi`: the token came from outside the van Wi-Fi. `not_tunnel`: steps 1 and 2 need a paired phone, through Tailcat |
-| `409` | `not_connected` to the display, `storage_mode`, `no_master` (no module has reported one), `no_wifi` (the unit isn't on the van Wi-Fi), `busy` (another change is under way) |
-| `410` | `token`: missing, wrong, used or older than 15 seconds |
+| `403` | `not_allowed`: the admin hasn't allowed this phone. `not_tunnel`: this needs a paired phone, through Tailcat |
+| `409` | `not_connected` to the display, `storage_mode`, `no_master` (no module has reported one), `busy` (another change is under way), `stale` (the ticket is too old, or master power changed since) |
 | `400` | The request isn't valid |
-| `429` with `wait` | Too many wrong tokens or passwords from this device |
+
+**Units on 1.09.10** only take it on the van Wi-Fi, with a one-time token. Later firmware still accepts this. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat, answers `{"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}`. Then `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the van Wi-Fi and not through Tailcat, with no `Origin` header, answers `202 {"id": "<id>"}`. Extra refusals: `403` `not_wifi`, `409` `no_wifi` (the unit isn't on the van Wi-Fi), `410` `token` (missing, wrong, used or older than 15 seconds), and `429` with `wait` after too many wrong tokens or passwords.
 
 ### Signing in on the van Wi-Fi
 
@@ -200,7 +197,7 @@ Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Ba
 | `Battery Daily Lowest Log`, `Battery Daily Highest Log` | As above, one a day, about 30 days |
 | `Solar Hourly Log`, `Solar Daily Log` | Comma separated, newest first, Wh per hour or per day |
 | `Switch Names` | `48.15=Fridge; 48.16=Water pump`: the name RedVision gives each output, by `node.channel` |
-| `Channel Map` | `Module 1 Output 3=48.15;Module 1 Tank 1=48.1`: the `node.channel` behind each output and tank entity |
+| `Channel Map` | `Module 1 Output 3=48.15;Module 1 Tank 1=48.1`: the `node.channel` behind each output and tank entity. `!` at the end means hidden unless the admin shows it. Leave out the switch `Master Switch`: it is for Home Assistant, and changing it over the web gets `403`. Use [master power](#master-power-beta) instead |
 | `Module Types` | `48=Rogue;49=Prime`, or `IO module` for a type not known yet: the type of each IO module, by node |
 | `Fixed Channels` | `48.12 49.14`: outputs the system holds on or off itself, so switching them does nothing. `none` if there are none |
 | `Master Power` | `On`, `Off` when RedVision's Master Switch holds its outputs off, or `Partly off` when the IO modules differ. Empty until the unit has heard it, and on a type of module it doesn't know. Keeps its last value in Storage mode |

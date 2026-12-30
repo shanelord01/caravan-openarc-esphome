@@ -183,7 +183,7 @@
     var dom = id.slice(0, id.indexOf('/')), name = id.slice(id.indexOf('/') + 1);
     var e = ents[id] || (ents[id] = { domain: dom, name: name });
     // Settings switches are not outputs: they live on their settings pages, not the home page.
-    if (dom === 'switch' && order.indexOf(name) < 0 && !/^(vpn|screen) /i.test(name) && !/^(show load split|storage profile|air conditioner control)$/i.test(name)) order.push(name);
+    if (dom === 'switch' && order.indexOf(name) < 0 && !/^(vpn|screen) /i.test(name) && !/^(show load split|storage profile|air conditioner control|master switch)$/i.test(name)) order.push(name);
     if (dom === 'climate') {
       e.mode = d.mode; e.fan = d.fan_mode; e.preset = d.preset; e.target = parseFloat(d.target_temperature);
       if (/^air conditioner$/i.test(name) && /^(COOL|HEAT|HEAT_COOL|DRY|FAN_ONLY)$/.test(d.mode)) {
@@ -312,6 +312,7 @@
   function chanMap() {
     var m = parsePairs(txt(/^channel map$/i), ';');
     optionalNow = {};
+    delete m['Master Switch'];   // Home Assistant's own; the page's is masterLook()
     for (var k in m) if (/!$/.test(m[k])) { m[k] = m[k].slice(0, -1); optionalNow[m[k]] = true; }
     return m;
   }
@@ -351,6 +352,16 @@
     var fx = !!(key && fixedNow[key]), opt = !!(key && (optionalNow[key] || l.o));
     return { key: key, cfg: n, auto: auto, name: name, icon: l.i || guess(name), fixed: fx, optional: opt, dim: !!l.d,
       shown: l.s !== undefined ? l.s : !(fx || opt) };
+  }
+  // Master power on the home page: like any other switch, but hidden until an admin shows it. Kept in
+  // the page layout under "master".
+  function masterLook(lay) {
+    var l = (lay || layout()).master || {};
+    return { name: l.n || 'Master power', icon: l.i || 'power', shown: l.s === true };
+  }
+  function masterPart(lay) {   // its layout entry as saved, for whatever rewrites the layout
+    var l = lay.master;
+    return l && (l.n || l.i || l.s) ? [layPart('master', l.n || '', l.i || '', l.s ? 1 : '')] : [];
   }
   function guess(n) {
     var r = [[/^all /i, 'group'], [/ceiling/i, 'ceiling'], [/reading/i, 'lamp'], [/bed/i, 'bed'], [/kitchen/i, 'kitchen'],
@@ -594,6 +605,7 @@
       var pos = ords ? '' : cur[k].p || '', dm = dims ? !!dset[k] : !!cur[k].d;
       if (!seen[k] && (pos || dm)) parts.push(layPart(k, '', '', '', false, pos, dm));
     });
+    parts = parts.concat(masterPart(cur));   // a template never shows or hides master power
     var g = keyList((t.groups || {})['All Lights'] || []);
     var slots = packLayout(parts);
     if (!slots) { say('That template is too big to fit.'); return Promise.resolve(); }
@@ -610,7 +622,7 @@
     });
     var cur = layout(), parts = [];
     Object.keys(cur).forEach(function (k) { if (cur[k].p || cur[k].d) parts.push(layPart(k, '', '', '', false, cur[k].p || '', cur[k].d)); });
-    var slots = packLayout(parts) || ['', '', '', ''];
+    var slots = packLayout(parts.concat(masterPart(cur))) || ['', '', '', ''];
     return changeTemplate('None', slots.concat([keyList(g), 'None', null]), 'Using the names from RedVision.');
   }
   function exportTemplate() {
@@ -787,8 +799,8 @@
     var soc = num(/state of charge|battery so[ch]/i), cur = num(/^battery current$/i);
     if (calibrating()) c.push(['battery', 'Battery calibrating', '']);
     else if (soc !== null) c.push([cur !== null && cur > 0.3 ? 'bolt' : 'battery', Math.round(soc) + '%' + (cur !== null && cur > 0.3 ? ' charging' : ''), soc <= 25 ? 'warn' : '']);
-    [['Mains', /mains connected|ac input active/i, 'plug'], ['Car', /car charging|dc input active/i, 'car'], ['Solar', /solar charging|solar input active/i, 'sun']]
-      .forEach(function (s) { if (isOn(find(s[1], 'binary_sensor'))) c.push([s[2], s[0], 'on src-' + s[0].toLowerCase()]); });
+    [['Mains', /mains connected|ac input active/i, 'plug'], ['Vehicle', /car charging|dc input active/i, 'car'], ['Solar', /solar charging|solar input active/i, 'sun']]
+      .forEach(function (s) { if (isOn(find(s[1], 'binary_sensor'))) c.push([s[2], s[0], 'on src-' + (s[2] === 'car' ? 'car' : s[0].toLowerCase())]); });
     var lights = sw.filter(function (x) { return x.shown && !/^all /i.test(x.cfg) && group(x.name) === 'Lights' && shownOn(x.cfg); }).length;
     if (lights) c.push(['light', lights + (lights === 1 ? ' light on' : ' lights on'), 'on']);
     sw.forEach(function (x) { if (x.shown && /pump/i.test(x.name) && shownOn(x.cfg)) c.push(['pump', x.name + ' on', 'on']); });
@@ -907,7 +919,7 @@
   function sources() {
     var s = [
       { n: 'Mains', c: 'mains', i: 'plug', on: isOn(find(/mains connected|ac input active/i, 'binary_sensor')), v: num(/mains input current|ac input current/i), u: ' A' },
-      { n: 'Car', c: 'car', i: 'car', on: isOn(find(/car charging|dc input active/i, 'binary_sensor')), v: num(/car input current|dc input current/i), u: ' A' },
+      { n: 'Vehicle', c: 'car', i: 'car', on: isOn(find(/car charging|dc input active/i, 'binary_sensor')), v: num(/car input current|dc input current/i), u: ' A' },
       { n: 'Solar', c: 'solar', i: 'sun', on: isOn(find(/solar charging|solar input active/i, 'binary_sensor')), v: num(/^solar power$/i), u: ' W' }
     ];
     var h = '<h2>Charging</h2><div class="glass srcs" role="list">';
@@ -1022,10 +1034,10 @@
     var groups = { 'Lights': [], 'Water': [], 'Power and devices': [] };
     sw.forEach(function (x) { if (x.shown) groups[group(x.name)].push(x); });
     groups.Lights.sort(function (a, b) { return (/^all /i.test(b.cfg) ? 1 : 0) - (/^all /i.test(a.cfg) ? 1 : 0); });
-    var h = '';
+    var h = '', mt = masterTile();
     ['Lights', 'Water', 'Power and devices'].forEach(function (g) {
-      var list = groups[g];
-      if (!list.length) return;
+      var list = groups[g], last = g === 'Power and devices' ? mt : '';
+      if (!list.length && !last) return;
       var count = list.filter(function (x) { return !/^all /i.test(x.cfg) && shownOn(x.cfg); }).length;
       h += '<h2>' + g + (count ? '<span>' + count + ' on</span>' : '') + '</h2><div class="grid">';
       list.forEach(function (x) {
@@ -1038,7 +1050,7 @@
           ic(x.icon, 22) + '</span><span class="nm">' + esc(x.name) + '</span>' +
           '<small>' + (lkd ? ic('lock', 14) + '<span>Locked by Master Switch</span>' : pr ? (on ? 'Turning on' : 'Turning off') : on ? 'On' + (lv !== null ? ', ' + lv + '%' : '') : 'Off') + (asks && !lkd ? ' <span class="asks" title="Asks before turning off">' + ic('guard', 11) + '</span>' : '') + '</small></button>';
       });
-      h += '</div>';
+      h += last + '</div>';
     });
     var dx = dimFor && sw.filter(function (y) { return y.cfg === dimFor; })[0], dl = dx ? bright(dx.cfg) : null;
     if (dx && dl !== null && !ask) {
@@ -1054,7 +1066,7 @@
     }
     if (ask) {
       var a = sw.filter(function (x) { return x.cfg === ask; })[0];
-      h += '<div class="scrim" data-act="cancel"></div><div class="glass sheet"><p>Turn off the ' + esc((a ? a.name : ask).toLowerCase()) + '?</p><div class="row">' +
+      h += '<div class="scrim" data-act="cancel"></div><div class="glass sheet"><p>' + (ask === MASTER ? 'Turn off master power?' : 'Turn off the ' + esc((a ? a.name : ask).toLowerCase()) + '?') + '</p><div class="row">' +
         '<button class="b" data-act="cancel">Cancel</button><button class="b warn" data-act="confirm">Turn off</button></div></div>';
     }
     return h;
@@ -1080,9 +1092,23 @@
   // 0 sign-in page only, 1 view, 2 also switch outputs and pick colours, 3 admin (everything).
   function level() { return auth ? auth.level : 2; }
   function isAdmin() { return level() >= 3; }
+  var pageFw = '', newFw = false;   // the firmware this page came from, and whether the unit has moved on
+  // Not while someone is in the middle of something a reload would lose.
+  function reloadIfIdle() {
+    var ae = document.activeElement, typed = function (o) { return Object.keys(o).some(function (k) { return o[k]; }); };
+    if (!newFw || codes || pairLink || ask || masterWait || masterWarn || view === 'setup' || custDirty() || Object.keys(adv).length || typed(edit) ||
+      ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
+    newFw = false;
+    location.reload();
+  }
   function loadAuth() {
     return fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); })
-      .then(function (j) { auth = j; schedule(); if (j.admin) loadCrash(); }).catch(function () {});
+      .then(function (j) {
+        // The unit has new firmware since this page was opened: load the page that goes with it.
+        if (pageFw && j.firmware && j.firmware !== pageFw) { newFw = true; reloadIfIdle(); }
+        pageFw = pageFw || j.firmware;
+        auth = j; schedule(); if (j.admin) loadCrash();
+      }).catch(function () {});
   }
   // The crash report in Settings: read it, or turn it on or off, or clear it (act).
   function loadCrash(act, done) {
@@ -1558,7 +1584,7 @@
       var ls = find(/^show load split$/i, 'switch');
       return parts([ls && !isOn(ls) && 'Hidden', nl ? nl + (nl > 1 ? ' switches learned' : ' switch learned') : 'Nothing learned yet']);
     }
-    if (k === 'master') return masterNow() ? { t: masterNow() } : null;
+    if (k === 'master') return masterNow() ? { t: masterLook().shown ? masterNow() : 'Hidden' } : null;
     if (k === 'aircon') return acCard() ? { t: isOn(find(/^air conditioner control$/i, 'switch')) ? 'Shown' : 'Hidden' } : null;
     if (k === 'look') {
       var th = find(/^page theme$/i, 'select'), md = find(/^page mode$/i, 'select');
@@ -1705,26 +1731,56 @@
   // RedVision's Master Switch: "On", "Off", "Partly off", or '' when the unit hasn't heard it.
   function masterNow() { return txt(/^master power$/i); }
   var masterWait = null;   // the master power just asked for, until the system reports it: {want, t}
+  var MASTER = '@master';  // "ask" for master power: no switch has this name
+  var masterWarn = '', masterYes = false;   // the warning is open, from the "save" button or the "cust" list, and is it ticked
   function masterCard() {
     var now = masterNow();
     if (!now) return '';
+    var on = masterLook().shown;
     var h = '<section class="glass card"><p>Master power: <b>' + esc(now) + '</b></p>' +
       '<p class="mut">RedVision\'s Master Switch, the same as the power button on the display. Off turns off every output your van has on it and locks them until it is on again.</p>';
-    if (!(auth && auth.master)) return h + '<p class="mut">You can only switch it as admin on the van Wi-Fi, with the page opened by the unit\'s address or openarc.local.</p></section>';
-    if (masterWait) return h + '<p class="mut">Waiting for the system to report it.</p></section>';
-    if (now !== 'On') h += '<button class="b wide" data-act="master" data-n="on">Turn master power on</button>';
-    if (now !== 'Off') h += '<button class="b wide" data-act="master" data-n="off">Turn master power off</button>';
-    return h + '</section>';
+    if (on) h += '<p class="mut">' + MASTER_RISK + '</p>';
+    if (!isAdmin() || !find(/^page layout 1$/i, 'text')) return h + '</section>';
+    return h + '<button class="b wide" data-act="mastershow" data-n="' + (on ? 'off">Hide master power' : 'on">Show master power') + '</button>' +
+      '<p class="mut">' + (on ? 'It is with your other switches on the home page.' : 'Shows it with your other switches, on the home page and in the app.') + '</p></section>' + masterSheet();
   }
-  // Asks first, then sends it once. Never sent again by itself: no report means a message only.
+  var MASTER_RISK = 'If your router or Openarc unit is on the Master Switch, turning it off cuts your connection. You can\'t turn it back on from away. Someone has to do it at the display.';
+  // Once, when it is made visible.
+  function masterSheet() {
+    if (!masterWarn) return '';
+    return '<div class="scrim" data-act="masterno"></div><div class="glass sheet"><p>Show master power?</p><p class="mut">' + MASTER_RISK + '</p>' +
+      '<button class="b wide" role="checkbox" aria-checked="' + masterYes + '" data-act="masteryes"><span class="tick' + (masterYes ? ' on' : '') + '">' + (masterYes ? '&#10003;' : '') + '</span>I understand</button>' +
+      '<div class="row"><button class="b" data-act="masterno">Cancel</button><button class="b acc" data-act="masterok"' + (masterYes ? '' : ' disabled') + '>Show</button></div></div>';
+  }
+  function masterSave(show) {
+    var lay = layout(), l = lay.master || {}, parts = [];
+    Object.keys(lay).forEach(function (k) {
+      var x = lay[k];
+      if (k !== 'master') parts.push(layPart(k, x.n || '', x.i || '', x.s === undefined ? '' : x.s ? 1 : 0, x.o, x.p || '', x.d));
+    });
+    if (show || l.n || l.i) parts.push(layPart('master', l.n || '', l.i || '', show ? 1 : ''));
+    writeLayout(parts).then(function () { setUndo(null); say(show ? 'Master power is on the home page.' : 'Master power is hidden.'); }, function (e) {
+      say(e && e.message === 'full' ? 'Too many changes to save. Reset a few names and try again.' : 'Could not save. Check the connection to the unit.');
+    });
+  }
+  function masterTile() {
+    var now = masterNow(), m = masterLook();
+    if (!now || !m.shown) return '';
+    return '<button class="glass tile sw' + (now === 'On' ? ' on' : '') + (masterWait ? ' busy' : '') + '" data-act="master"><span class="bub">' + ic(m.icon, 22) + '</span><span class="nm">' + esc(m.name) + '</span>' +
+      '<small>' + (masterWait ? (masterWait.want === 'On' ? 'Turning on' : 'Turning off') : now) + ' <span class="asks" title="Asks before turning off">' + ic('guard', 11) + '</span></small></button>';
+  }
+  // Sends it once. Never sent again by itself: no report means a message only.
   function masterSend(want) {
     if (masterWait) return;
     if (!linkOk()) { say('Not connected to the display yet. Tap Connect now.'); return; }
-    if (!confirm(want === 'on' ? 'Turn master power on?\n\nOutputs that were on before it went off can come back on.' :
-      'Turn master power off?\n\nEvery output your van has on the Master Switch turns off. That can include the fridge, water pump and lights.')) return;
-    var w = masterWait = { want: want === 'on' ? 'On' : 'Off' };
-    w.t = setTimeout(function () { masterDone(w, masterNow() === w.want ? '' : 'The system has not reported the change. Check the display.'); }, 10000);
-    authPost('/auth/master', 'do=' + want).catch(function (e) { masterDone(w, e.message); loadAuth(); });
+    var w = masterWait = { want: want === 'on' ? 'On' : 'Off', at: Date.now() };
+    w.t = setTimeout(function () { masterDone(w, masterNow() === w.want ? '' : 'The system has not reported the change. Check the display.'); }, 15000);
+    // A fresh ticket each time, and none after 5 seconds, so a press held up on a slow link can't switch it later.
+    fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      if (masterWait !== w) return;
+      if (Date.now() - w.at > 5000) throw new Error('That took too long. Try again.');
+      return authPost('/auth/master', 'do=' + want + '&ticket=' + encodeURIComponent(j.ticket || ''));
+    }).catch(function (e) { masterDone(w, e.message); loadAuth(); });
     schedule();
   }
   function masterDone(w, m) {
@@ -1978,6 +2034,10 @@
           cust[lk.key] = { n: lk.name, i: '', s: lk.shown, auto: lk.auto, ai: '', cfg: e.name, tank: true, uo: !!optionalNow[lk.key], o: !!(lay[lk.key] && lay[lk.key].o) };
         }
       }
+      if (masterNow() || lay.master) {
+        var ml = masterLook(lay);
+        cust.master = { n: ml.name, i: ml.icon, s: ml.shown, auto: 'Master power', ai: 'power', cfg: '', uo: true };
+      }
       custTanks = tankList().map(function (t) { return t.key; }).filter(function (k) { return cust[k]; });
       Object.keys(cust).forEach(function (k) { if (cust[k].tank && custTanks.indexOf(k) < 0) custTanks.push(k); });   // hidden tanks go last
       custMoved = false;
@@ -2000,7 +2060,7 @@
           '<button class="bub pk" data-act="pick" data-n="' + esc(k) + '" aria-label="Choose icon">' + ic(c.i, 20) + '</button>') +
         '<input data-key="' + esc(k) + '" maxlength="24" value="' + esc(c.n) + '" placeholder="' + esc(c.auto) + '">' +
         (slotTag(c.cfg) ? '<span class="fx" title="' + esc(c.cfg) + '">' + esc(slotTag(c.cfg)) + '</span>' : '') +
-        (c.fixed ? '' : c.uo ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' :
+        (c.fixed || k === 'master' ? '' : c.uo ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' :
           '<button class="fx tg' + (c.o ? ' sel' : '') + '" data-act="opttog" data-n="' + esc(k) + '" aria-pressed="' + !!c.o + '" title="' +
           (c.o ? 'Only on some vans, so templates hide it. Tap to clear' : 'Tap if only some vans of this model have it') + '">Option</button>') +
         (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
@@ -2008,7 +2068,7 @@
           '<button data-act="tmove" data-n="' + esc(k) + '" data-d="1" aria-label="Move down"' + (ti === custTanks.length - 1 ? ' disabled' : '') + '>' + ic('down', 18) + '</button></span>' : '') +
         (!c.tank && canDim(c.cfg) ? '<button class="orb sm' + (c.d ? ' sel' : '') + '" data-act="dimtog" data-n="' + esc(k) + '" aria-pressed="' + !!c.d + '" title="' +
           (c.d ? 'Dimmable: its tile opens a brightness slider. Tap to turn off' : 'Tap if this light dims') + '" aria-label="Dimmable">' + ic('dim', 18) + '</button>' : '') +
-        (!c.tank && hasGroup ? '<button class="orb sm' + (c.g ? ' sel' : '') + '" data-act="grptog" data-n="' + esc(k) + '" aria-pressed="' + !!c.g + '" title="' +
+        (!c.tank && hasGroup && k !== 'master' ? '<button class="orb sm' + (c.g ? ' sel' : '') + '" data-act="grptog" data-n="' + esc(k) + '" aria-pressed="' + !!c.g + '" title="' +
           (c.g ? 'In All Lights. Tap to leave it out' : 'Tap to add it to All Lights') + '" aria-label="In All Lights">' + ic('group', 18) + '</button>' : '') +
         '<button class="orb sm" data-act="vis" data-n="' + esc(k) + '" aria-label="' + (c.s ? 'Hide' : 'Show') + '">' + ic(c.s ? 'eye' : 'eyeoff', 18) + '</button></div>';
     });
@@ -2025,7 +2085,7 @@
       });
       h += '</div><button class="b wide" data-act="pickclose">Done</button></div>';
     }
-    return h + '</main>';
+    return h + masterSheet() + '</main>';
   }
   // Unsaved changes on Customise switches, which a template file would leave out.
   function unsavedNote() { return custDirty() ? 'Your unsaved changes to the switches below will be lost.\n\n' : ''; }
@@ -2062,7 +2122,7 @@
       var dm = !c.tank && !!c.d;
       if (nm || icn || c.s !== dflt || opt || pos || dm) parts.push(k + '~' + nm + '~' + icn + '~' + (c.s === dflt ? '' : c.s ? 1 : 0) + '~' + (opt ? 'o' : '') + (pos || dm ? '~' + (pos || '') : '') + (dm ? '~d' : ''));
     });
-    return parts;
+    return cust.master ? parts : parts.concat(masterPart(lay));
   }
   function writeCust(parts, then, restart) {
     writeLayout(parts).then(function () { return then && then(); }).then(function () {
@@ -2128,21 +2188,25 @@
   }
   // Openarc Remote: pair a phone with a one-time code (link and QR code), approve it by its check
   // code, and the list of paired phones. Admin only; the unit answers 400 when it has no Tailcat.
-  var pair = null, pairBusy = false, pairLink = null, pairEnds = 0, pairAt = 0;
+  var pair = null, pairBusy = false, pairAgain = false, pairLink = null, pairEnds = 0, pairAt = 0;
   function loadPair() {
-    if (pairBusy) return Promise.resolve();
-    pairBusy = true;
+    if (pairBusy) { pairAgain = true; return Promise.resolve(); }   // its answer may be from before this change
+    pairBusy = true; pairAgain = false;
     pairAt = Date.now();
     return authPost('/auth/pair_state').then(function (j) {
-      pair = j; pairBusy = false;
+      pairBusy = false;
+      if (pairAgain) return loadPair();   // something changed since this was asked
+      pair = j;
       if (!j.code) pairLink = null;
       else pairEnds = Date.now() + j.expires_in * 1000;
       schedule();
     }, function (e) {
+      pairBusy = false;
+      if (pairAgain) return loadPair();
       // A failed request leaves what is on show, a code or a waiting phone included, for the next try.
       if (!pair) pair = false;
       else if (e && (e.status === 401 || e.status === 403)) loadAuth();   // the admin sign-in may have timed out
-      pairBusy = false; schedule();
+      schedule();
     });
   }
   function qrSvg(q, label) {
@@ -2194,7 +2258,7 @@
       h += '<div class="acr sub"><span>' + esc(p.name) + (info ? '<br><small class="mut">' + esc(info) + '</small>' : '') + '</span>' +
         '<button class="lnk" data-act="phonedel" data-n="' + p.id + '">Remove</button></div>';
       if (p.master !== undefined)
-        h += '<div class="acr sub"><span><small class="mut">' + (p.master ? 'Can switch master power on the van Wi-Fi (Beta)' : 'Can\'t switch master power') + '</small></span>' +
+        h += '<div class="acr sub"><span><small class="mut">' + (p.master ? 'Can switch master power (Beta)' : 'Can\'t switch master power') + '</small></span>' +
           '<button class="lnk" data-act="phonemaster" data-n="' + p.id + '" data-v="' + (p.master ? 'off' : 'on') + '">' + (p.master ? 'Don\'t allow' : 'Allow master power') + '</button></div>';
     });
     h += accRow('Reset remote access', 'New address; every phone pairs again', 'pairreset', 'Reset');
@@ -2221,7 +2285,7 @@
   }
   // While a code or a request is open, the card follows the unit every 3 seconds.
   setInterval(function () {
-    if (view === 'settings' && isAdmin() && (spage === 'net' || spage === 'phones') && pair && (pair.code || (pair.pending || []).length)) loadPair();
+    if (view === 'settings' && isAdmin() && (spage === 'net' || spage === 'phones') && pair && (pair.code || (pair.pending || []).length)) { if (!pairBusy) loadPair(); }
     else if (pair && pair.code) schedule();
   }, 3000);
 
@@ -2427,7 +2491,7 @@
     var b = ev.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT' || b.disabled) return;
     var a = b.getAttribute('data-act'), n = b.getAttribute('data-n');
-    if (a === 'view') { if (n === 'loads') loadsBack = view === 'settings' && spage ? 'settings/' + spage : 'home'; if (n !== 'customise') cust = null; location.hash = n === 'home' ? '' : n; view = viewFromHash(); window.scrollTo(0, 0); }
+    if (a === 'view') { masterWarn = ''; if (n === 'loads') loadsBack = view === 'settings' && spage ? 'settings/' + spage : 'home'; if (n !== 'customise') cust = null; location.hash = n === 'home' ? '' : n; view = viewFromHash(); window.scrollTo(0, 0); }
     else if (a === 'wifisave') saveWifi();
     else if (a === 'vpnsave') {
       var k = find(/vpn auth key override/i, 'text'), v = (edit.vpnkey || '').trim();
@@ -2484,7 +2548,7 @@
     else if (a === 'dimclose') dimFor = null;
     else if (a === 'dimset') { if (level() < 2) say('View only. Sign in to switch things.'); else if (dimFor) dimSend(dimFor, +n); }
     else if (a === 'cancel') ask = null;
-    else if (a === 'confirm') { press(ask, false); ask = null; }
+    else if (a === 'confirm') { if (ask === MASTER) masterSend('off'); else press(ask, false); ask = null; }
     else if (a === 'loadsopen') {
       loadsOpen = !loadsOpen;
       try { localStorage.cvLoads = loadsOpen ? '1' : '0'; } catch (e) {}
@@ -2601,7 +2665,7 @@
     else if (a === 'phonedel') { if (confirm('Remove this phone? It stops connecting straight away.')) authPost('/auth/phone_remove', 'id=' + n).then(function () { say('Phone removed.'); return loadPair(); }, function (e) { say(e.message); }); }
     else if (a === 'phonemaster') {
       var mv = b.getAttribute('data-v');
-      if (mv !== 'on' || confirm('Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge. It works on the van Wi-Fi, or from anywhere if your router shares the van\'s network over Tailscale.'))
+      if (mv !== 'on' || confirm('Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge, from anywhere.'))
         authPost('/auth/phone_master', 'id=' + n + '&do=' + mv).then(loadPair, function (e) { say(e.message); });
     }
     else if (a === 'pairresetgo') authPost('/auth/pair_reset').then(function () { accOpen = null; pairLink = null; say('Remote access reset. Pair your phones again.'); return loadPair(); }, function (e) { say(e.message); });
@@ -2615,12 +2679,26 @@
       adv['keep/Storage Keep On'] = keepKeys(ks.join(' '));
     }
     else if (a === 'advapply') advApply(n);
-    else if (a === 'master') masterSend(n);
+    else if (a === 'master') {
+      if (!(auth && auth.master)) say('Sign in as admin to switch master power.');
+      else if (masterWait) return;   // still switching
+      else if (!linkOk()) say('Not connected to the display yet. Tap Connect now.');
+      else if (masterNow() === 'On') ask = MASTER;
+      else masterSend('on');
+    }
+    else if (a === 'masteryes') masterYes = !masterYes;
+    else if (a === 'masterno') masterWarn = '';
+    else if (a === 'mastershow') { if (n === 'off') masterSave(false); else { masterWarn = 'save'; masterYes = false; } }
+    else if (a === 'masterok') {
+      if (!masterYes) return;
+      if (masterWarn === 'save') masterSave(true); else if (cust && cust.master) cust.master.s = true;
+      masterWarn = '';
+    }
     else if (a === 'wizagain') { step = 0; view = 'setup'; location.hash = 'setup'; window.scrollTo(0, 0); }
     else if (a === 'pick') pickFor = n;
     else if (a === 'pickclose') pickFor = null;
     else if (a === 'icon') { if (cust && pickFor) cust[pickFor].i = n; pickFor = null; }
-    else if (a === 'vis') { if (cust && cust[n]) cust[n].s = !cust[n].s; }
+    else if (a === 'vis') { if (cust && cust[n]) { if (n === 'master' && !cust[n].s) { masterWarn = 'cust'; masterYes = false; } else cust[n].s = !cust[n].s; } }
     else if (a === 'dimtog') { if (cust && cust[n]) cust[n].d = !cust[n].d; }
     else if (a === 'grptog') { if (cust && cust[n]) cust[n].g = !cust[n].g; }
     else if (a === 'opttog') { if (cust && cust[n]) cust[n].o = !cust[n].o; }
@@ -2682,7 +2760,7 @@
   // not: the redraw would drop the focus that the Tab key has just moved.
   document.addEventListener('focusout', function (ev) { if (/^(SELECT|INPUT)$/.test(ev.target.tagName)) setTimeout(function () { root._last = ''; schedule(); }, 0); });
   window.addEventListener('hashchange', function () {
-    view = viewFromHash(); acOpen = false; if (view !== 'customise') cust = null; if (view === 'settings') loadAuth(); root._last = ''; schedule();
+    view = viewFromHash(); acOpen = false; masterWarn = ''; if (view !== 'customise') cust = null; if (view === 'settings') loadAuth(); root._last = ''; schedule();
   });
   if (dark && dark.addEventListener) dark.addEventListener('change', applyLook);
 
@@ -2762,9 +2840,10 @@
     '.tbh{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;padding:13px 14px;border-radius:16px;background:var(--field);border:1px solid var(--edge);color:inherit;font:inherit;text-align:left;cursor:pointer}' +
     '.tbh span{opacity:.6;font-size:14px;margin-left:auto}.tbh:after{content:"\\203A";font-size:22px;line-height:1;opacity:.5;transition:transform .2s}.tbh.open:after{transform:rotate(90deg)}.tbl{padding-left:10px}#tplq{width:100%;margin:4px 0 6px}' +
     '.lnk{border:0;background:none;color:inherit;text-decoration:underline;padding:0}' +
+    '.tick{display:inline-block;width:20px;height:20px;line-height:18px;margin-right:8px;border:1px solid var(--mut);border-radius:6px;font-size:13px;vertical-align:-3px}.tick.on{background:var(--acc);border-color:transparent;color:#fff}' +
     '.scrim{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:4}' +
     '.sheet{position:fixed;left:12px;right:12px;bottom:12px;max-width:596px;margin:0 auto;border-radius:28px;padding:20px;z-index:5;max-height:75vh;overflow:auto}' +
-    '.sheet p{margin:0 0 14px;font-size:17px;font-weight:600;text-align:center}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.acr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 2px;border-top:1px solid var(--edge);margin-top:12px}.acr>div{display:flex;flex-direction:column;gap:2px}.acr b{font-size:15px;font-weight:600}.acr span{color:var(--mut);font-size:14px}.acr.sub{border:0;padding:4px 0 0 12px;margin-top:4px}.acr.sub span{color:inherit;font-size:15px}.b.sm{margin:0;padding:8px 14px;flex:0 0 auto}.af{margin-top:8px}' +
+    '.sheet p{margin:0 0 14px;font-size:17px;font-weight:600;text-align:center}.sheet p.mut{font-size:15px;font-weight:400}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.acr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 2px;border-top:1px solid var(--edge);margin-top:12px}.acr>div{display:flex;flex-direction:column;gap:2px}.acr b{font-size:15px;font-weight:600}.acr span{color:var(--mut);font-size:14px}.acr.sub{border:0;padding:4px 0 0 12px;margin-top:4px}.acr.sub span{color:inherit;font-size:15px}.b.sm{margin:0;padding:8px 14px;flex:0 0 auto}.af{margin-top:8px}' +
     '.b{border:1px solid var(--edge);background:var(--field);border-radius:14px;padding:12px;font-size:15px;margin-top:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px}' +
     '.b.warn{background:var(--warn);color:#fff;border-color:transparent}.b.acc{background:var(--acc);color:#fff;border-color:transparent}' +
     '.bat.tap{cursor:pointer}.hl{grid-column:1/-1;justify-self:end;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--acc);' +
@@ -2823,6 +2902,7 @@
     '.srci.on .si{color:var(--si)}.srci.on b{color:var(--tx)}' +
     '.flow{display:block;height:3px;border-radius:2px;background:var(--edge);margin-top:8px;overflow:hidden}.flow i{display:block;height:100%;width:40%;border-radius:2px;background:var(--sf);box-shadow:inset 0 -1px 0 var(--so);animation:flow 1.8s linear infinite}' +
     '@keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(250%)}}@media(prefers-reduced-motion:reduce){.flow i{animation:none;width:100%}}' +
+    '@media(max-width:600px){.ci{flex-wrap:wrap}.ci input{flex:1 1 calc(100% - 120px)}.ci [data-act=vis]{order:1}.ci .fx,.ci .mv,.ci [data-act=dimtog],.ci [data-act=grptog]{order:2}}' +
     '.fx{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--field);border:1px solid var(--edge);color:var(--mut);flex:none}' +
     '.fx.tg{font:inherit;font-size:11px;cursor:pointer;opacity:.6}.fx.tg.sel{opacity:1;background:var(--acc);border-color:transparent;color:#fff}' +
     '.nav{margin-top:16px}.b:disabled{opacity:.45}' +
@@ -2866,7 +2946,7 @@
     // The unit pings every 10 seconds. A phone that slept, or a link that dropped, can leave the
     // stream open with nothing arriving and no error, so the page would show old states until a
     // reload. After 30 quiet seconds, or on coming back to the page after that, open a new one.
-    setInterval(function () { if (!away && stale()) connect(); }, 5000);
+    setInterval(function () { if (!away && stale()) connect(); reloadIfIdle(); }, 5000);
     // The unit stays connected to the display while a page is open, so close the stream as soon as
     // the page is hidden (a phone may stop its timers right after). Coming back opens a new one.
     function seen() {
@@ -2898,7 +2978,7 @@
     s.addEventListener('state', function (m) { hear(); try { onState(JSON.parse(m.data)); } catch (e) {} });
     s.addEventListener('log', function (m) { hear(); logLine(m.data); });
     s.addEventListener('ping', function () { hear(); if (!live) { live = true; schedule(); } });
-    s.addEventListener('open', function () { hear(); fails = 0; live = true; schedule(); });
+    s.addEventListener('open', function () { hear(); fails = 0; live = true; schedule(); if (pageFw) loadAuth(); });
     // Signed out (password changed elsewhere, or signed out here): show the sign-in page.
     s.addEventListener('error', function () {
       fetch('/auth/state', { cache: 'no-store' }).then(function (r) { return r.json(); })

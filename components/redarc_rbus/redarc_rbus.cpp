@@ -1691,8 +1691,13 @@ bool RedarcRbus::set_master(bool on) {
     return false;
   }
   ESP_LOGI(TAG, "Master Switch %s", on ? "on" : "off");
+  if (this->master_sent_ms_ == 0 || millis() - this->master_sent_ms_ >= 10000)
+    this->master_stale_.clear();
+  else if (this->master_want_ != on)
+    this->master_stale_ = nodes;
   this->master_sent_ = nodes;
   this->master_want_ = on;
+  this->master_sent_ms_ = std::max<uint32_t>(millis(), 1);
   bool ok = true;
   this->master_sending_ = true;
   for (uint8_t node : nodes)
@@ -1706,6 +1711,8 @@ bool RedarcRbus::set_master(bool on) {
 
 bool RedarcRbus::master_confirmed() {
 #ifdef USE_TEXT_SENSOR
+  if (!this->master_stale_.empty())
+    return false;
   for (uint8_t node : this->master_sent_) {
     const uint8_t ch = this->master_channel_(node);
     const uint16_t key = ((uint16_t) node << 8) | ch;
@@ -2377,6 +2384,13 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
       this->update_master_();
 #endif
     }
+#ifdef USE_TEXT_SENSOR
+    // Also when it says the same as before: the module has reported since the last change was sent.
+    if (!this->master_stale_.empty()) {
+      const int slot = (int) this->master_channel_(hdr[3]) - pay[0];
+      if (slot >= 0 && slot < 7 && (pay[1 + slot] >> 2) != 0x3f) std::erase(this->master_stale_, hdr[3]);
+    }
+#endif
   }
 
   // Levels of dimmable outputs: PGN 130322 carries a level per output (first channel,

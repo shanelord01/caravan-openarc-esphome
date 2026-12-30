@@ -13,7 +13,7 @@ Home Assistant finds the unit by itself when both are on the same network.
 |---|---|
 | Battery State of Charge, Voltage, Current, Power, Temperature | The house battery |
 | Load Current | What the van is drawing |
-| Mains, Car and Solar Charging; Mains Input Voltage and Current; Solar Voltage, Current and Power | Charging sources |
+| Mains, Car (shown as Vehicle on the page) and Solar Charging; Mains Input Voltage and Current; Solar Voltage, Current and Power | Charging sources |
 | Charging Stage, Charger Output Current | The charger |
 | Solar Energy Today, Solar Energy Yesterday | Solar energy in Wh. Solar Energy Today works in the Energy dashboard |
 | Battery Lowest Yesterday, Battery Highest Yesterday | Yesterday's lowest and highest charge |
@@ -25,7 +25,7 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Module 1 Output 1 Energy and so on | The energy each output has used in Wh, from what the unit learned it draws (see below) |
 | Mixed Load Power, Mixed Load Energy | The load no switch accounts for: things that are always on, cycle by themselves, or aren't on a switched output. A best guess |
 | Battery Charge Energy, Battery Discharge Energy | Energy into and out of the battery in Wh, from Battery Power |
-| Car Input Power, Car Input Energy | Power and energy in from the car (DC-DC charger) |
+| Car Input Power, Car Input Energy | Power and energy in from the vehicle (DC-DC charger) |
 | Mains Input Power, Mains Input Energy | Power and energy in from mains. Mains is AC, so volts times amps reads a little over the real power |
 | Fault Active, Active Faults | REDARC faults |
 | Firmware | Software updates (Home Assistant shows them in Settings too) |
@@ -37,8 +37,11 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Night Mode, Night Mode Start, Night Mode End | Turns the electrical system fan off between the two times. Under Configuration |
 | Storage Profile, Storage AC Limit, Storage Keep On | While on, the AC limit drops to Storage AC Limit and every output not in Storage Keep On goes off. Off puts both back. It doesn't change the system mode, and can't be changed while the display isn't connected or the Master Switch holds an output off. Set the outputs to keep on in the page's Settings, **Your van**, **Storage profile**. Under Configuration |
 | Air Conditioner, Aircon Last Sent, Air Conditioner Control | AtomS3R in a Zone RV van only. The aircon as last sent (it can't report back), when the unit last sent to it or why it refused, and the setting that turns aircon control on. Aircon Last Sent is under Diagnostic and Air Conditioner Control under Configuration. See [air conditioner](aircon.md) |
-| Master Power | RedVision's Master Switch: On, Off, or Partly off when the IO modules differ. Shows the state only. Turn it on or off at the display, as admin on the unit's page (Settings, **Your van**, **Master power**), or in the app on a phone the admin has allowed (Beta). If your router is on the Master Switch, turning it off also cuts your Wi-Fi, and you have to turn it back on at the display. While it holds an output off, the unit refuses to turn that output on and its switch goes back to off |
-| Logic Circuits | The circuits RedVision keeps on by itself, which Storage mode turns off, and the Master Switch if they are set up that way, with their state. Disabled by default, under Diagnostic |
+| Master Power | RedVision's Master Switch: On, Off, or Partly off when the IO modules differ |
+| Master Switch (switch) | Turns master power on or off, the same as pressing the display's power button twice. It shows off while any IO module's Master Switch is off. If your router, or the unit itself, is on the Master Switch, turning it off also cuts it off, and someone has to turn it back on at the display |
+| Logic Circuits | The circuits RedVision keeps on by itself, which Storage mode turns off, and the Master Switch if they are set up that way, with their state. Under Diagnostic |
+| Relearn Loads | Forgets what each switch draws and starts learning again. Under Configuration |
+| Locked Outputs | The outputs the Master Switch is holding off, by address, such as `48.16 48.17`. Under Diagnostic |
 
 Switches and tanks are named by where they are wired: **Module 2 Output 6** is output 6 on the second IO module the unit found, which can be a TVMS Rogue or a TVMS1280. Only the ones your van uses appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Your van**, **Switches and template**, each switch has a tag like **Rogue 2 out 6**, showing the module's type and where it is wired. The tag's tooltip gives its name in Home Assistant, like **Module 2 Output 6**.
 
@@ -50,7 +53,7 @@ The system doesn't report the vehicle and AC current limits or night mode, so th
 
 Other entity names match the unit's own settings, not the names you gave switches on the page.
 
-**Switch Names**, **Channel Map**, **Fixed Channels** and **Locked Outputs** are turned off in Home Assistant, as they are long text for the page's own use.
+**Switch Names**, **Channel Map** and **Fixed Channels** are turned off in Home Assistant, as they are long text for the page's own use.
 
 ## How often readings update
 
@@ -60,20 +63,20 @@ With **Display Connection** on **Always on**, readings are live. On **Connect wh
 
 The unit learns what each switch draws from the change in the load when the switch turns on or off ([how it works](loads.md)), and adds up the energy each one uses. All the energy sensors are in Wh and count up, which is what the Energy dashboard needs. It learns only while it is connected to the display, so **Always on** learns fastest. When more is on than the whole load allows, each switch's share is scaled down to fit.
 
-The unit also adds up the energy into and out of the battery, and in from the car and mains chargers. Like the loads, these are counted only while it is connected to the display, so on **Connect when in use** they miss what happens between checks.
+The unit also adds up the energy into and out of the battery, and in from the vehicle and mains chargers. Like the loads, these are counted only while it is connected to the display, so on **Connect when in use** they miss what happens between checks.
 
 In Home Assistant, go to Settings, **Dashboards**, **Energy**, and add:
 
 | Energy dashboard | Sensor |
 |---|---|
-| Electricity grid, consumed from grid | **Mains Input Energy**, with **Mains Input Power**. Add a second grid for **Car Input Energy** and **Car Input Power** if you want the car shown apart |
+| Electricity grid, consumed from grid | **Mains Input Energy**, with **Mains Input Power**. Add a second grid for **Car Input Energy** and **Car Input Power** if you want the vehicle shown apart |
 | Solar panels | **Solar Energy Today**, with **Solar Power** |
 | Home battery storage | **Battery Charge Energy** (into the battery) and **Battery Discharge Energy** (out of it), with **Battery State of Charge** |
 | Individual devices | **Load Energy** with **Load Power**, then each **Module M Output O Energy** you use and **Mixed Load Energy**, each set as included in **Load Energy** so they show as its parts |
 
 Name each output after its switch, like **Fridge**.
 
-**Learned Loads** and **Relearn Loads** are turned off in Home Assistant. The page uses them: Settings, **Your van**, **Loads** shows how many switches it has learned, hides the split on the home page, and starts the learning again.
+**Learned Loads** is turned off in Home Assistant, as it is for the page: Settings, **Your van**, **Loads** shows how many switches it has learned, hides the split on the home page, and starts the learning again.
 
 ## Dashboard example
 

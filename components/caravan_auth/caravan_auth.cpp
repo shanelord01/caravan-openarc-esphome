@@ -9,6 +9,7 @@
 #include "esphome/components/sha256/sha256.h"
 #include <esp_http_server.h>
 #include <esp_netif.h>
+#include <cinttypes>
 #include <cstring>
 #include <lwip/sockets.h>
 #include <freertos/FreeRTOS.h>
@@ -144,6 +145,7 @@ static const uint32_t PREF_KEY_V1 = 0x5CA4A071;
 static const int PW_ROUNDS = 2048;
 static const char *const COOKIE = "cvs";
 static const char CODE_CHARS[] = "23456789abcdefghjkmnpqrstuvwxyz";  // no 0/o, 1/l/i
+static const uint32_t TICKET_MS = 15 * 1000;                     // a change of master power must arrive this soon
 static const uint32_t ADMIN_IDLE_MS = 15 * 60 * 1000;            // admin sign-in lapses after this
 static const char *const GUEST_NAMES[] = {"control", "view", "off"};
 
@@ -457,6 +459,9 @@ bool CaravanAuth::van_net_(uint32_t &ip, uint32_t &mask) const {
 // Sends an accepted change of master power, once, and follows what the van reports for 10 seconds.
 void CaravanAuth::start_master_(bool on, const char *id) {
   this->change_ = {};
+#ifdef USE_CARAVAN_PAIRING
+  memset(&this->ask_, 0, sizeof(this->ask_));  // a token from before this change is no good any more
+#endif
   strncpy(this->change_.id, id, sizeof(this->change_.id) - 1);
   this->change_.on = on;
   this->change_.status = CHANGE_PENDING;
@@ -476,10 +481,59 @@ void CaravanAuth::start_master_(bool on, const char *id) {
   });
 }
 
-// Master power: a signed-in admin on the van Wi-Fi. Never the open page of a unit with no password.
-bool CaravanAuth::master_allowed_(AsyncWebServerRequest *req, int s, Level lv) const {
-  return this->master_action_ && lv == LEVEL_ADMIN && this->store_.has_pw && s >= 0 && this->admin_fresh_(s) &&
-         this->van_wifi_(req);
+bool CaravanAuth::master_from_home(bool on) {
+  if (!this->master_action_) return false;
+  std::lock_guard<std::mutex> lock(this->mu_);
+  // A change still under way doesn't hold this one up: the last one wins.
+  if (const char *why = this->master_block_ ? this->master_block_() : nullptr) {
+    ESP_LOGW(TAG, "Master power not changed for Home Assistant: %s", why);
+    return false;
+  }
+  uint8_t raw[8];
+  random_bytes(raw, sizeof(raw));
+  char id[17];
+  format_hex_to(id, sizeof(id), raw, sizeof(raw));
+  ESP_LOGI(TAG, "Master power %s, from Home Assistant", on ? "on" : "off");
+  this->start_master_(on, id);
+  return true;
+}
+
+// A change of Home Assistant's master power switch through the web server, in any form of address.
+bool CaravanAuth::master_switch_hit_(AsyncWebServerRequest *req) const {
+  if (this->master_switch_ == nullptr || req->method() == HTTP_GET) return false;
+  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  StringRef u = req->url_to(url_buf);
+  std::string url(u.c_str(), u.size());
+  if (url.compare(0, 8, "/switch/") != 0) return false;
+  for (size_t a = 8; a <= url.size();) {
+    size_t b = url.find('/', a);
+    if (b == std::string::npos) b = url.size();
+    if (this->master_switch_->name_equals(StringRef(url.c_str() + a, b - a))) return true;
+    a = b + 1;
+  }
+  return false;
+}
+
+std::string CaravanAuth::master_ticket_() {
+  if (this->boot_id_ == 0) this->boot_id_ = random_uint32() | 1;  // tickets end with a restart
+  char t[48];
+  snprintf(t, sizeof(t), "%08" PRIx32 "-%08" PRIx32 "-%s-%.8s", this->boot_id_, (uint32_t) millis(),
+           this->change_.status == CHANGE_NONE ? "0" : this->change_.id,
+           this->master_state_ ? this->master_state_() : "unknown");
+  return t;
+}
+
+bool CaravanAuth::ticket_ok_(const std::string &ticket) {
+  const std::string now = this->master_ticket_();
+  if (ticket.size() != now.size() || ticket.compare(0, 9, now, 0, 9) != 0 || ticket.compare(17, std::string::npos, now, 17, std::string::npos) != 0)
+    return false;
+  return millis() - (uint32_t) strtoul(ticket.substr(9, 8).c_str(), nullptr, 16) < TICKET_MS;
+}
+
+// Master power: a signed-in admin, from anywhere the page opens. Never the open page of a unit with
+// no password.
+bool CaravanAuth::master_allowed_(int s, Level lv) const {
+  return this->master_action_ && lv == LEVEL_ADMIN && this->store_.has_pw && s >= 0 && this->admin_fresh_(s);
 }
 
 bool CaravanAuth::hotspot_() const {
@@ -623,6 +677,7 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   bool tunnel = this->tunnel_key_(request, key);
   const bool stream = request->method() == HTTP_GET && strcmp(url.c_str(), "/events") == 0 &&
                       wants_stream(request) && this->same_origin_(request);
+  if (this->master_switch_hit_(request)) return true;
   // Another website's change is refused here, not left to the web server's own Origin check.
   if (request->method() != HTTP_GET && !this->same_origin_(request)) return true;
   std::lock_guard<std::mutex> lock(this->mu_);
@@ -875,8 +930,11 @@ void CaravanAuth::state_(AsyncWebServerRequest *req, int s, Level lv) {
       first = false;
     }
     j += "]";
-    if (this->master_action_) j += std::string(",\"master\":") + (this->master_allowed_(req, s, lv) ? "true" : "false");
+    if (this->master_action_) j += std::string(",\"master\":") + (this->master_allowed_(s, lv) ? "true" : "false") + ",\"ticket\":\"" + this->master_ticket_() + "\"";
   }
+#ifdef ESPHOME_PROJECT_VERSION
+  if (lv != LEVEL_NONE) j += ",\"firmware\":" + json_str(ESPHOME_PROJECT_VERSION);  // an open page reloads itself when this changes
+#endif
   this->send_json_(req, 200, j + "}");
 }
 
@@ -919,6 +977,10 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
 
   bool is_auth = url.compare(0, 6, "/auth/") == 0;
   if (!is_auth) {  // a page or entity request this level may not make, or a locked output
+    if (this->master_switch_hit_(req)) {
+      this->send_json_(req, 403, "{\"error\":\"Use Master power on the home page.\"}");
+      return;
+    }
     // A change this level may make only comes here when the output is locked (see canHandle()).
     if (post && lv >= this->needed_(req)) { this->send_locked_(req); return; }
     // On the hotspot every address a phone tries gets the sign-in page, so its captive portal
@@ -945,12 +1007,20 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   if (s >= 0 && this->admin_fresh_(s)) this->admin_seen_[s] = stamp(millis());
 
   if (url == "/auth/master") {  // the page's Master power buttons, after it has asked
-    if (!this->master_allowed_(req, s, lv)) {
-      this->send_json_(req, 403, "{\"error\":\"Master power can only be switched by an admin on the van Wi-Fi.\"}");
+    if (!this->master_allowed_(s, lv)) {
+      this->send_json_(req, 403, "{\"error\":\"Sign in as admin to switch master power.\"}");
       return;
     }
     const std::string act = req->arg("do");
     if (act != "on" && act != "off") { this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}"); return; }
+    if (req->arg("ticket").empty()) {  // a page still open from before an update
+      this->send_json_(req, 409, "{\"error\":\"The unit has new software. Reload this page, then try again.\"}");
+      return;
+    }
+    if (!this->ticket_ok_(req->arg("ticket"))) {
+      this->send_json_(req, 409, "{\"error\":\"That took too long, or master power changed. Try again.\"}");
+      return;
+    }
     uint8_t raw[8];
     random_bytes(raw, sizeof(raw));
     char id[17];

@@ -348,6 +348,10 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool master_sending_{false};  // only while set_master() sends
   std::vector<uint8_t> master_sent_;  // the modules set_master() last sent to
   bool master_want_{false};
+  uint32_t master_sent_ms_{0};
+  // After a quick change the other way: the modules whose last report may be from before it, so it
+  // proves nothing until they report again.
+  std::vector<uint8_t> master_stale_;
   std::atomic<const char *> master_block_{"not_connected"};
   std::atomic<const char *> master_state_{"unknown"};
   const char *master_targets_(std::vector<uint8_t> &nodes) const;

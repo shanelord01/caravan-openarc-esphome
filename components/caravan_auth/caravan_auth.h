@@ -105,6 +105,11 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   void set_lock_check(std::function<bool(EntityBase *)> &&f) { this->lock_check_ = std::move(f); }
   /// Turns master power on or off. Called from the main loop, once for each accepted request.
   void set_master_action(std::function<void(bool)> &&f) { this->master_action_ = std::move(f); }
+  /// Home Assistant's switch for master power. Home Assistant has its own way in, so over the web
+  /// this switch is read only: the page and the app have checks of their own.
+  void set_master_switch(EntityBase *e) { this->master_switch_ = e; }
+  /// Switches master power for Home Assistant. Main loop only. False: refused, nothing was sent.
+  bool master_from_home(bool on);
   /// block: why master power can't be switched now, or null. state: "on", "off", "partly" or
   /// "unknown". Both are asked from the web server's task. confirmed: every module the last change
   /// went to reports it, asked from the main loop.
@@ -139,10 +144,12 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool van_wifi_(AsyncWebServerRequest *req) const;
   EntityBase *locked_target_(AsyncWebServerRequest *req) const;
   void send_locked_(AsyncWebServerRequest *req);
-  bool master_allowed_(AsyncWebServerRequest *req, int s, Level lv) const;
+  bool master_allowed_(int s, Level lv) const;
   std::function<bool(EntityBase *)> lock_check_{};
   bool van_net_(uint32_t &ip, uint32_t &mask) const;  // the unit's van Wi-Fi address, network byte order
   std::function<void(bool)> master_action_{};
+  EntityBase *master_switch_{nullptr};
+  bool master_switch_hit_(AsyncWebServerRequest *req) const;
   std::function<const char *()> master_block_{};
   std::function<const char *()> master_state_{};
   std::function<bool()> master_confirmed_{};
@@ -155,6 +162,12 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   };
   MasterChange change_{};
   void start_master_(bool on, const char *id);
+  // Goes out with the state and comes back with a change of master power, so a request held up on a
+  // slow link can't switch it later: good for 15 seconds, and until master power changes or another
+  // change is accepted.
+  std::string master_ticket_();
+  bool ticket_ok_(const std::string &ticket);
+  uint32_t boot_id_{0};
   bool host_ok_(AsyncWebServerRequest *req) const;
   Level needed_(AsyncWebServerRequest *req) const;
   bool admin_fresh_(int s) const;
@@ -192,7 +205,8 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   int phone_slot_(const uint8_t key[32]) const;  // index of a paired phone, or -1
   int master_slot_(const uint8_t key[32]) const;  // index in master_phones_, or -1
   void set_master_phone_(const uint8_t key[32], bool allow);
-  // A phone's request to switch master power, waiting to be handed back over the van Wi-Fi.
+  // App 1.0.1 only: a phone's request to switch master power, waiting to be handed back over the
+  // van Wi-Fi.
   struct MasterAsk {
     uint8_t key[32];
     char id[17];

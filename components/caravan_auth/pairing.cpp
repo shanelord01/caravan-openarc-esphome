@@ -393,18 +393,18 @@ void CaravanAuth::set_master_phone_(const uint8_t key[32], bool allow) {
   if (memcmp(this->ask_.key, key, 32) == 0) memset(&this->ask_, 0, sizeof(this->ask_));
 }
 
-// Master power for a paired phone the admin has allowed (mu_ held). The app's requests come through
-// Tailcat even in the van, so the phone proves it is there: it asks through the tunnel, gets a
-// one-time token, and hands that back over the van Wi-Fi. key: the tunnel's phone, null outside it.
+// Master power for a paired phone the admin has allowed (mu_ held), through Tailcat from anywhere:
+// POST /app/v1/master/set. App 1.0.1 only knows the older way, which works on the van Wi-Fi: it asks
+// with POST /app/v1/master, gets a one-time token and hands that back over the van Wi-Fi.
+// key: the tunnel's phone, null outside it.
 void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url, const uint8_t *key) {
   const bool post = req->method() == HTTP_POST, get = req->method() == HTTP_GET;
   const uint32_t now = millis();
   auto refuse = [&](int code, const char *reason, const char *words) {
     this->send_json_(req, code, std::string("{\"error\":\"") + words + "\",\"reason\":\"" + reason + "\"}");
   };
-  // What must hold when a phone asks and again when it hands the token back.
+  // What must hold when a phone asks, and again when it hands a token back.
   auto blocked = [&](const uint8_t *k) -> bool {
-    uint32_t ip, mask;
     const char *why = this->master_block_ ? this->master_block_() : "not_connected";
     if (this->phone_slot_(k) < 0 || this->master_slot_(k) < 0) {
       refuse(403, "not_allowed", "The van's admin hasn't allowed master power on this phone.");
@@ -412,8 +412,6 @@ void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url
       refuse(409, why, strcmp(why, "storage_mode") == 0 ? "The system is in Storage mode."
                        : strcmp(why, "no_master") == 0  ? "The system has not reported a Master Switch."
                                                         : "Not connected to the display.");
-    } else if (!this->van_net_(ip, mask)) {
-      refuse(409, "no_wifi", "The unit isn't on the van Wi-Fi.");
     } else if (this->change_.status == CHANGE_PENDING) {
       refuse(409, "busy", "Master power is already changing.");
     } else {
@@ -449,7 +447,8 @@ void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url
     return;
   }
 
-  if (url != "/app/v1/master" || !(post || get)) { this->send_json_(req, 404, "{\"error\":\"Unknown request.\"}"); return; }
+  const bool set = url == "/app/v1/master/set" && post;
+  if (!set && (url != "/app/v1/master" || !(post || get))) { this->send_json_(req, 404, "{\"error\":\"Unknown request.\"}"); return; }
   if (key == nullptr || this->phone_slot_(key) < 0) {
     refuse(403, "not_tunnel", "Only a paired phone can ask this, through Tailcat.");
     return;
@@ -458,7 +457,7 @@ void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url
   if (get) {
     static const char *const STATUS[] = {"", "pending", "done", "unconfirmed"};
     std::string j = std::string("{\"v\":1,\"allowed\":") + (this->master_slot_(key) >= 0 ? "true" : "false") + ",\"state\":\"" +
-                    (this->master_state_ ? this->master_state_() : "unknown") + "\",\"change\":";
+                    (this->master_state_ ? this->master_state_() : "unknown") + "\",\"anywhere\":true,\"ticket\":\"" + this->master_ticket_() + "\",\"change\":";
     if (this->change_.status == CHANGE_NONE) {
       j += "null}";
     } else {
@@ -470,9 +469,36 @@ void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url
   }
   const std::string act = req->arg("do");
   if (act != "on" && act != "off") { this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}"); return; }
+  if (set) {
+    char origin[8];
+    if (req->get_header_to("Origin", origin) != 0) {  // the app sends none
+      this->send_json_(req, 400, "{\"error\":\"Request from a website refused.\"}");
+      return;
+    }
+    // The app makes the id, so it can look for its change when the answer is lost.
+    const std::string id = req->arg("id");
+    if (id.size() != 16 || id.find_first_not_of("0123456789abcdef") != std::string::npos) {
+      this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}");
+      return;
+    }
+    // The same request again, after a lost answer: already accepted, so never sent twice.
+    const bool again = this->change_.status != CHANGE_NONE && id == this->change_.id &&
+                       this->change_.on == (act == "on") && this->master_slot_(key) >= 0;
+    if (!again) {
+      if (blocked(key)) return;
+      if (!this->ticket_ok_(req->arg("ticket"))) {
+        refuse(409, "stale", "That took too long, or master power changed. Try again.");
+        return;
+      }
+      ESP_LOGI(TAG, "Master power %s, from %s", act.c_str(), this->phones_.phones[this->phone_slot_(key)].name);
+      this->start_master_(act == "on", id.c_str());
+    }
+    this->send_json_(req, 202, "{\"id\":\"" + id + "\"}");
+    return;
+  }
   if (blocked(key)) return;
   uint32_t ip = 0, mask = 0;
-  this->van_net_(ip, mask);
+  if (!this->van_net_(ip, mask)) { refuse(409, "no_wifi", "The unit isn't on the van Wi-Fi."); return; }
   const uint8_t *b = (const uint8_t *) &ip;
   char at[16];
   snprintf(at, sizeof(at), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);

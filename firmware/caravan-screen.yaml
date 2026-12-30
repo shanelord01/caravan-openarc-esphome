@@ -565,14 +565,14 @@ display:
         struct Row { const char *name; bool active; std::string a, b; Color c; };
         Row rows[3] = {
             {"Solar", id(solar_active).state, fmt(id(solar_power_s).state, 0, " W"), fmt(id(solar_current_s).state, 1, " A"), AMB},
-            {"Car", id(dc_active).state, fmt(id(car_input_voltage).state, 1, " V"), fmt(id(car_input_current).state, 1, " A"), GRN},
+            {"Vehicle", id(dc_active).state, fmt(id(car_input_voltage).state, 1, " V"), fmt(id(car_input_current).state, 1, " A"), GRN},
             {"Mains", id(ac_active).state, fmt(id(mains_input_voltage).state, 0, " V"), fmt(id(mains_input_current).state, 1, " A"), BLU}};
         int y = 22;
         for (auto &r : rows) {
           it.filled_circle(10, y + 7, 4, r.active ? r.c : Color(51, 51, 51));
           Color t = r.active ? FG : DIM;
-          it.print(20, y, id(f_mid), t, TextAlign::TOP_LEFT, r.name);
-          it.print(86, y + 1, id(f_small), t, TextAlign::TOP_RIGHT, r.active ? r.a.c_str() : "off");
+          it.print(18, y + 1, id(f_small), t, TextAlign::TOP_LEFT, r.name);   // "Vehicle" beside "13.4 V" needs the small font
+          it.print(89, y + 1, id(f_small), t, TextAlign::TOP_RIGHT, r.active ? r.a.c_str() : "off");
           it.print(124, y + 1, id(f_small), t, TextAlign::TOP_RIGHT, r.b.c_str());
           y += 21;
         }
