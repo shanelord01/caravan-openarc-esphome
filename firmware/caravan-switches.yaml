@@ -17,7 +17,7 @@
 esphome:
   on_boot:
     # What the page's web server asks the hub: which outputs the Master Switch holds off (switching
-    # one on is answered with 423 Locked), and master power itself, for an admin on the van Wi-Fi.
+    # one on is answered with 423 Locked), and master power itself, for an admin or an allowed phone on the van Wi-Fi.
     - priority: 700
       then:
         - lambda: |-
@@ -25,6 +25,9 @@ esphome:
               return id(redarc_hub).entity_locked(e) || (e == id(all_lights) && id(redarc_hub).group_locked());
             });
             id(page_auth).set_master_action([](bool on) { id(redarc_hub).set_master(on); });
+            id(page_auth).set_master_status([]() { return id(redarc_hub).master_block(); },
+                                            []() { return id(redarc_hub).master_state(); },
+                                            []() { return id(redarc_hub).master_confirmed(); });
 
 sensor:
   - platform: redarc_rbus

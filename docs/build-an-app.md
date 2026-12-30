@@ -121,7 +121,42 @@ POSTs, and reads from a device that isn't signed in, are refused when the `Host`
 
 ### What family access can change
 
-Switching an output, `All Lights`, a light's brightness, the aircon, `Check Now`, `Page Theme` and `Page Mode`. Everything else, such as `Display Connection`, `Battery Type` or `Restart`, needs the admin, signed in on the van Wi-Fi.
+Switching an output, `All Lights`, a light's brightness, the aircon, `Check Now`, `Page Theme` and `Page Mode`. Master power needs the admin's OK for each phone (below). Everything else, such as `Display Connection`, `Battery Type` or `Restart`, needs the admin, signed in on the van Wi-Fi.
+
+### Master power (Beta)
+
+A paired phone can turn RedVision's Master Switch on or off, if the admin has allowed it for that phone: Settings, **Connection**, **Openarc Remote**, **Allow master power**. It is off for every phone to start with, and it only works on the van Wi-Fi. A router that shares the van's network over Tailscale ([option A](remote-access.md)) puts a phone on that network from anywhere, so an allowed phone with Tailscale on can switch it from away too.
+
+Requests through Tailcat look the same from anywhere, so the phone proves it is in the van. It asks through Tailcat, gets a one-time token, and hands the token back over the van Wi-Fi.
+
+1. `GET /app/v1/master`, through Tailcat. Older firmware answers `404`: leave the control out.
+
+   ```json
+   {"v": 1, "allowed": true, "state": "on", "change": {"id": "<16 hex>", "do": "on", "status": "done"}}
+   ```
+
+   `state` is `on`, `off`, `partly` when the IO modules differ, or `unknown`. `change` is the last change the unit accepted, from any phone or the page, or `null` if there has been none since it started. If its `id` isn't yours, someone made a newer change on the page or another phone: show `state` and stop waiting.
+2. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat. Nothing is sent to the van yet.
+
+   ```json
+   {"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}
+   ```
+
+   The token is for this phone and this direction. There is one at a time: a new request replaces it.
+3. `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the van Wi-Fi and not through Tailcat. Send no `Origin` header. The unit answers `202 {"id": "<id>"}` and sends the command to the van once.
+4. Read `GET /app/v1/master` until `change.status` is `done` or `unconfirmed`. `done` means every module the command went to reports it. `unconfirmed` means 10 seconds passed without that. The change may still have worked, so tell the user to check the display.
+
+Never send a request again by yourself. Turning the master off can cut the router, so losing the connection is normal: read the state once you are back.
+
+Refusals have a `reason` next to the `error`:
+
+| Answer | `reason` |
+|---|---|
+| `403` | `not_allowed`: the admin hasn't allowed this phone. `not_wifi`: the token came from outside the van Wi-Fi. `not_tunnel`: steps 1 and 2 need a paired phone, through Tailcat |
+| `409` | `not_connected` to the display, `storage_mode`, `no_master` (no module has reported one), `no_wifi` (the unit isn't on the van Wi-Fi), `busy` (another change is under way) |
+| `410` | `token`: missing, wrong, used or older than 15 seconds |
+| `400` | The request isn't valid |
+| `429` with `wait` | Too many wrong tokens or passwords from this device |
 
 ### Signing in on the van Wi-Fi
 

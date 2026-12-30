@@ -324,8 +324,15 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool outputs_held() const;
   // Sends a switch's state to the page, the app and Home Assistant again, though it has not changed.
   static void resend_state(switch_::Switch *sw);
-  // Master power on or off, for an admin on the page only. False if nothing or not all was sent.
+  // Master power on or off, for an admin on the page or an allowed phone in the app. False if nothing or not all was sent.
   bool set_master(bool on);
+  // Whether every module set_master() last sent to reports the new state. Main loop only.
+  bool master_confirmed();
+  // Why master power can't be switched now ("not_connected", "storage_mode", "no_master"), or null.
+  // Refreshed a few times a second. Safe from any task.
+  const char *master_block() const { return this->master_block_.load(); }
+  // "on", "off", "partly" when the modules differ, or "unknown". Safe from any task.
+  const char *master_state() const { return this->master_state_.load(); }
   void group_set(const std::string &keys, bool on);
   // The outputs that are on now, as "48.16 50.17". Empty if none or before the layout is known.
   std::string on_keys() const;
@@ -339,6 +346,12 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
  protected:
   bool refuse_(const std::vector<uint8_t> &frame) const;
   bool master_sending_{false};  // only while set_master() sends
+  std::vector<uint8_t> master_sent_;  // the modules set_master() last sent to
+  bool master_want_{false};
+  std::atomic<const char *> master_block_{"not_connected"};
+  std::atomic<const char *> master_state_{"unknown"};
+  const char *master_targets_(std::vector<uint8_t> &nodes) const;
+  void refresh_master_();
   std::atomic<bool> group_locked_{false};
   struct SlotLayout {
     uint8_t version;

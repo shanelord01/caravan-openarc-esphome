@@ -2166,7 +2166,7 @@
     freshPair();
     if (!pair) return '';
     var h = '<section class="glass card">' +
-      '<p class="mut">Phones paired here reach this unit from anywhere with the Openarc Remote app. They can switch things but not change settings.</p>';
+      '<p class="mut">Phones paired here reach this unit from anywhere with the Openarc Remote app. They can switch things but not change settings. Master power is off limits until you allow it for a phone.</p>';
     var left = Math.max(0, Math.round((pairEnds - Date.now()) / 1000));
     if (pair.code && pairLink) {
       h += '<div class="pair"><p><b>Pair a phone</b></p>' +
@@ -2193,6 +2193,9 @@
       var info = [p.added ? 'paired ' + when(p.added) : '', p.seen ? 'last seen ' + when(p.seen) : ''].filter(Boolean).join(', ');
       h += '<div class="acr sub"><span>' + esc(p.name) + (info ? '<br><small class="mut">' + esc(info) + '</small>' : '') + '</span>' +
         '<button class="lnk" data-act="phonedel" data-n="' + p.id + '">Remove</button></div>';
+      if (p.master !== undefined)
+        h += '<div class="acr sub"><span><small class="mut">' + (p.master ? 'Can switch master power on the van Wi-Fi (Beta)' : 'Can\'t switch master power') + '</small></span>' +
+          '<button class="lnk" data-act="phonemaster" data-n="' + p.id + '" data-v="' + (p.master ? 'off' : 'on') + '">' + (p.master ? 'Don\'t allow' : 'Allow master power') + '</button></div>';
     });
     h += accRow('Reset remote access', 'New address; every phone pairs again', 'pairreset', 'Reset');
     if (accOpen === 'pairreset')
@@ -2596,6 +2599,11 @@
     else if (a === 'pairyes') authPost('/auth/pair_approve', 'id=' + encodeURIComponent(n)).then(function () { pairLink = null; say('Phone paired.'); return loadPair(); }, function (e) { say(e.message); return loadPair(); });
     else if (a === 'pairno') authPost('/auth/pair_reject', 'id=' + encodeURIComponent(n)).then(function () { say('Request turned down.'); return loadPair(); }, function (e) { say(e.message); return loadPair(); });
     else if (a === 'phonedel') { if (confirm('Remove this phone? It stops connecting straight away.')) authPost('/auth/phone_remove', 'id=' + n).then(function () { say('Phone removed.'); return loadPair(); }, function (e) { say(e.message); }); }
+    else if (a === 'phonemaster') {
+      var mv = b.getAttribute('data-v');
+      if (mv !== 'on' || confirm('Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge. It works on the van Wi-Fi, or from anywhere if your router shares the van\'s network over Tailscale.'))
+        authPost('/auth/phone_master', 'id=' + n + '&do=' + mv).then(loadPair, function (e) { say(e.message); });
+    }
     else if (a === 'pairresetgo') authPost('/auth/pair_reset').then(function () { accOpen = null; pairLink = null; say('Remote access reset. Pair your phones again.'); return loadPair(); }, function (e) { say(e.message); });
     else if (a === 'kioskdel') authPost('/auth/kiosk_remove', 'id=' + n).then(function () { say('Kiosk removed.'); return loadAuth(); }, function (e) { say(e.message); });
     else if (a === 'signout') authPost('/auth/logout').then(function () { location.replace('/'); });

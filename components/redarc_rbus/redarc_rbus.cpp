@@ -91,6 +91,7 @@ static const char *const PAUSED = "Paused after repeated failed connects, retryi
 void RedarcRbus::setup() {
   if (this->has_slots_())
     this->setup_slots_();
+  this->set_interval("master_status", 250, [this]() { this->refresh_master_(); });
   if (this->last_crash_text_ != nullptr) {
     std::string crash = last_crash_summary();
     this->last_crash_text_->publish_state(crash.empty() ? "None" : crash);
@@ -1642,16 +1643,11 @@ void RedarcRbus::resend_state(switch_::Switch *sw) {
 #endif
 }
 
-// Turns master power on or off on every IO module that has reported its Master Switch since
-// connecting, back to back, as the display does. Sent once and never repeated: only for an admin's
-// tap on the page.
-bool RedarcRbus::set_master(bool on) {
+// The modules whose Master Switch can be switched now, or why none can.
+const char *RedarcRbus::master_targets_(std::vector<uint8_t> &nodes) const {
 #ifdef USE_TEXT_SENSOR
-  if (!this->ready()) {
-    ESP_LOGW(TAG, "Master Switch not changed: not connected");
-    return false;
-  }
-  std::vector<uint8_t> nodes;
+  if (!this->ready())
+    return "not_connected";
   for (auto &kv : this->io_states_) {
     const uint8_t node = kv.first >> 8, ch = kv.first & 0xff;
     if (ch != this->master_channel_(node) || kv.second > 1 || !this->io_heard_now_(node, ch))
@@ -1659,23 +1655,70 @@ bool RedarcRbus::set_master(bool on) {
     auto o = this->origins_.find(kv.first);
     if (o == this->origins_.end() || o->second == 62)
       continue;
-    if (o->second == 9) {
-      ESP_LOGW(TAG, "Master Switch not changed: the system is in Storage mode");
-      return false;
-    }
+    if (o->second == 9)
+      return "storage_mode";
     nodes.push_back(node);
   }
-  if (nodes.empty()) {
-    ESP_LOGW(TAG, "Master Switch not changed: no IO module has reported one");
+#endif
+  return nodes.empty() ? "no_master" : nullptr;
+}
+
+void RedarcRbus::refresh_master_() {
+  std::vector<uint8_t> nodes;
+  const char *block = this->master_targets_(nodes);
+  const char *state = "unknown";
+#ifdef USE_TEXT_SENSOR
+  if (block == nullptr) {
+    bool on = false, off = false;
+    for (uint8_t node : nodes)
+      (this->io_states_.at(((uint16_t) node << 8) | this->master_channel_(node)) == 1 ? on : off) = true;
+    state = !off ? "on" : on ? "partly" : "off";
+  }
+#endif
+  this->master_state_.store(state);
+  this->master_block_.store(block);
+}
+
+// Turns master power on or off on every IO module that has reported its Master Switch since
+// connecting, back to back, as the display does. Sent once and never repeated: only for a tap by an
+// admin on the page or by an allowed phone in the app.
+bool RedarcRbus::set_master(bool on) {
+#ifdef USE_TEXT_SENSOR
+  std::vector<uint8_t> nodes;
+  this->master_sent_.clear();
+  if (const char *block = this->master_targets_(nodes)) {
+    ESP_LOGW(TAG, "Master Switch not changed: %s", block);
     return false;
   }
-  ESP_LOGI(TAG, "Master Switch %s, from the page", on ? "on" : "off");
+  ESP_LOGI(TAG, "Master Switch %s", on ? "on" : "off");
+  this->master_sent_ = nodes;
+  this->master_want_ = on;
   bool ok = true;
   this->master_sending_ = true;
   for (uint8_t node : nodes)
     ok = this->set_parameter(node, SPN_IO_STATE, this->master_channel_(node), on ? 1 : 0) && ok;
   this->master_sending_ = false;
   return ok;
+#else
+  return false;
+#endif
+}
+
+bool RedarcRbus::master_confirmed() {
+#ifdef USE_TEXT_SENSOR
+  for (uint8_t node : this->master_sent_) {
+    const uint8_t ch = this->master_channel_(node);
+    const uint16_t key = ((uint16_t) node << 8) | ch;
+    auto st = this->io_states_.find(key);
+    auto o = this->origins_.find(key);
+    if (st == this->io_states_.end() || st->second != (this->master_want_ ? 1 : 0) || !this->io_heard_now_(node, ch) ||
+        o == this->origins_.end() || o->second == 9 || o->second == 62)
+      return false;
+  }
+  if (this->master_sent_.empty())
+    return false;
+  this->refresh_master_();  // so master_state() agrees from the same moment
+  return true;
 #else
   return false;
 #endif

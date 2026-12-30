@@ -423,7 +423,7 @@ bool CaravanAuth::tailnet_peer_(AsyncWebServerRequest *req) const {
 // A request from a device on the van Wi-Fi itself: its address is on the network the unit has
 // joined. Not the unit's own Tailscale or Tailcat, the hotspot, or a port forwarded from the
 // internet. Something on the van network that passes on others' requests (a Tailscale subnet router,
-// a proxy) looks local, so an admin's sign-in is needed as well.
+// a proxy) looks local, so an admin's sign-in, or a paired phone the admin has allowed, is needed as well.
 bool CaravanAuth::van_wifi_(AsyncWebServerRequest *req) const {
   if (this->hotspot_() || this->tailnet_peer_(req)) return false;
   int fd = httpd_req_to_sockfd(*req);
@@ -440,10 +440,40 @@ bool CaravanAuth::van_wifi_(AsyncWebServerRequest *req) const {
     memcpy(&ip, six + 12, 4);
   }
 #endif
+  uint32_t own, mask;
+  return ip != 0 && this->van_net_(own, mask) && (ip & mask) == (own & mask);
+}
+
+bool CaravanAuth::van_net_(uint32_t &ip, uint32_t &mask) const {
+  if (this->hotspot_()) return false;
   esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
   esp_netif_ip_info_t net{};
-  if (ip == 0 || sta == nullptr || esp_netif_get_ip_info(sta, &net) != ESP_OK || net.ip.addr == 0) return false;
-  return net.netmask.addr != 0 && (ip & net.netmask.addr) == (net.ip.addr & net.netmask.addr);
+  if (sta == nullptr || !esp_netif_is_netif_up(sta) || esp_netif_get_ip_info(sta, &net) != ESP_OK) return false;
+  ip = net.ip.addr;
+  mask = net.netmask.addr;
+  return ip != 0 && mask != 0;
+}
+
+// Sends an accepted change of master power, once, and follows what the van reports for 10 seconds.
+void CaravanAuth::start_master_(bool on, const char *id) {
+  this->change_ = {};
+  strncpy(this->change_.id, id, sizeof(this->change_.id) - 1);
+  this->change_.on = on;
+  this->change_.status = CHANGE_PENDING;
+  const std::string mine(id);
+  this->defer("master", [this, on, mine]() {
+    this->master_action_(on);
+    const uint32_t sent = millis();
+    this->set_interval("master_watch", 250, [this, mine, sent]() {
+      const bool done = this->master_confirmed_ && this->master_confirmed_();
+      if (!done && millis() - sent < 10000) return;
+      {
+        std::lock_guard<std::mutex> lock(this->mu_);
+        if (mine == this->change_.id) this->change_.status = done ? CHANGE_DONE : CHANGE_UNCONFIRMED;
+      }
+      this->cancel_interval("master_watch");
+    });
+  });
 }
 
 // Master power: a signed-in admin on the van Wi-Fi. Never the open page of a unit with no password.
@@ -628,7 +658,7 @@ void CaravanAuth::send_json_(AsyncWebServerRequest *req, int code, const std::st
   httpd_req_t *r = *req;
   const char *st = code == 200 ? "200 OK" : code == 202 ? "202 Accepted" : code == 401 ? "401 Unauthorized"
                  : code == 403 ? "403 Forbidden" : code == 404 ? "404 Not Found" : code == 410 ? "410 Gone"
-                 : code == 423 ? "423 Locked" : code == 429 ? "429 Too Many Requests" : "400 Bad Request";
+                 : code == 409 ? "409 Conflict" : code == 423 ? "423 Locked" : code == 429 ? "429 Too Many Requests" : "400 Bad Request";
   httpd_resp_set_status(r, st);
   httpd_resp_set_type(r, "application/json");
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
@@ -921,8 +951,12 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
     }
     const std::string act = req->arg("do");
     if (act != "on" && act != "off") { this->send_json_(req, 400, "{\"error\":\"Unknown request.\"}"); return; }
-    const bool on = act == "on";
-    this->defer("master", [this, on]() { this->master_action_(on); });
+    uint8_t raw[8];
+    random_bytes(raw, sizeof(raw));
+    char id[17];
+    format_hex_to(id, sizeof(id), raw, sizeof(raw));
+    ESP_LOGI(TAG, "Master power %s, from the page", act.c_str());
+    this->start_master_(act == "on", id);
     this->send_json_(req, 200, "{\"ok\":true}");
     return;
   }

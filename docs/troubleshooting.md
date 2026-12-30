@@ -35,7 +35,7 @@ The unit talks to the RedVision display over Bluetooth, and the display can only
 
 ## A switch does nothing
 
-A padlock and **Locked by Master Switch** mean RedVision's Master Switch is holding the switch off. Turn master power back on at the display: press its power button twice. An admin can also do it on the unit's page, on the van Wi-Fi: Settings, **Your van**, **Master power**. The small shield is something else. It marks a switch that asks before turning off, such as the fridge.
+A padlock and **Locked by Master Switch** mean RedVision's Master Switch is holding the switch off. Turn master power back on at the display: press its power button twice. An admin can also do it on the unit's page, on the van Wi-Fi: Settings, **Your van**, **Master power**. So can a phone the admin has allowed, in the app (Beta). The small shield is something else. It marks a switch that asks before turning off, such as the fridge.
 
 Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The unit can't override that, so it leaves them out.
 
