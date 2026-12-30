@@ -1753,7 +1753,8 @@
   function masterNow() { return txt(/^master power$/i); }
   var masterWait = null;   // the master power just asked for, until the system reports it: {want, t}
   var MASTER = '@master';  // "ask" for master power: no switch has this name
-  var masterWarn = '', masterYes = false;   // the warning is open, from the "save" button or the "cust" list, and is it ticked
+  var masterWarn = '', masterYes = false;   // the warning is open, from the "save" button, the "cust" list or a "phone", and is it ticked
+  var masterOk = false, masterPhone = null;   // the warning has been accepted since the page opened; the phone it is open for
   function masterCard() {
     var now = masterNow();
     if (!now) return '';
@@ -1762,16 +1763,19 @@
       '<p class="mut">RedVision\'s Master Switch, the same as the power button on the display. Off turns off every output on it and locks them until it is on again.</p>';
     if (on) h += '<p class="mut">' + MASTER_RISK + '</p>';
     if (!isAdmin() || !find(/^page layout 1$/i, 'text')) return h + '</section>';
-    return h + '<button class="b wide" data-act="mastershow" data-n="' + (on ? 'off">Hide master power' : 'on">Show master power') + '</button>' +
-      '<p class="mut">' + (on ? 'It is with your other switches on the home page.' : 'Shows it with your other switches, on the home page and in the app.') + '</p></section>' + masterSheet();
+    return h + '<button class="b wide" data-act="mastershow" data-n="' + (on ? 'off">Hide from the home page' : 'on">Show on the home page') + '</button>' +
+      '<p class="mut">This doesn\'t change the app. For that, allow each phone in Settings, Connection, Openarc Remote.</p></section>' + masterSheet();
   }
   var MASTER_RISK = 'If your router or Openarc unit is on the Master Switch, turning it off cuts your connection. You can\'t turn it back on from away. Someone has to do it at the display.';
-  // Once, when it is made visible.
+  // When it is made visible, or a phone is allowed before that has been accepted.
   function masterSheet() {
     if (!masterWarn) return '';
-    return '<div class="scrim" data-act="masterno"></div><div class="glass sheet"><p>Show master power?</p><p class="mut">' + MASTER_RISK + '</p>' +
+    var ph = masterWarn === 'phone';
+    return '<div class="scrim" data-act="masterno"></div><div class="glass sheet"><p>' + (ph ? 'Allow master power on this phone?' : 'Show master power on the home page?') + '</p>' +
+      (ph ? '<p class="mut">It can then turn off everything on the Master Switch, which can include the fridge, from anywhere.</p>' : '') +
+      '<p class="mut">' + MASTER_RISK + '</p>' +
       '<button class="b wide" role="checkbox" aria-checked="' + masterYes + '" data-act="masteryes"><span class="tick' + (masterYes ? ' on' : '') + '">' + (masterYes ? '&#10003;' : '') + '</span>I understand</button>' +
-      '<div class="row"><button class="b" data-act="masterno">Cancel</button><button class="b acc" data-act="masterok"' + (masterYes ? '' : ' disabled') + '>Show</button></div></div>';
+      '<div class="row"><button class="b" data-act="masterno">Cancel</button><button class="b acc" data-act="masterok"' + (masterYes ? '' : ' disabled') + '>' + (ph ? 'Allow' : 'Show') + '</button></div></div>';
   }
   function masterSave(show) {
     var lay = layout(), l = lay.master || {}, parts = [];
@@ -1780,7 +1784,7 @@
       if (k !== 'master') parts.push(layPart(k, x.n || '', x.i || '', x.s === undefined ? '' : x.s ? 1 : 0, x.o, x.p || '', x.d));
     });
     if (show || l.n || l.i) parts.push(layPart('master', l.n || '', l.i || '', show ? 1 : ''));
-    writeLayout(parts).then(function () { setUndo(null); say(show ? 'Master power is on the home page.' : 'Master power is hidden.'); }, function (e) {
+    writeLayout(parts).then(function () { setUndo(null); say(show ? 'Master power is on the home page.' : 'Master power is no longer on the home page.'); }, function (e) {
       say(e && e.message === 'full' ? 'Too many changes to save. Reset a few names and try again.' : 'Could not save. Check the connection to the unit.');
     });
   }
@@ -2230,6 +2234,23 @@
       schedule();
     });
   }
+  // Which phone a place in the list stands for.
+  function phoneMark(id, list) {
+    var p = (list || (pair && pair.phones) || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    return p ? { id: p.id, is: p.check + '|' + p.name + '|' + p.added } : null;
+  }
+  function phoneMaster(id, act) {
+    authPost('/auth/phone_master', 'id=' + id + '&do=' + act).then(loadPair, function (e) { say(e.message); });
+  }
+  // The list can change while a question is open, and a new phone can take a removed one's place. So
+  // ask the unit again, and only allow the phone the question was about.
+  function phoneAllow(m) {
+    authPost('/auth/pair_state').then(function (j) {
+      var p = m && phoneMark(m.id, j.phones);
+      if (p && p.is === m.is) return phoneMaster(m.id, 'on');
+      say('That phone is no longer paired.'); loadPair();
+    }, function (e) { say(e.message); loadPair(); });
+  }
   function qrSvg(q, label) {
     if (!q || !q.size) return '';
     var d = '', n = q.size;
@@ -2287,7 +2308,7 @@
       h += '<div class="af"><p class="warnt">Every paired phone stops connecting and has to pair again.</p>' +
         '<button class="b wide warn" data-act="pairresetgo">Reset remote access</button></div>';
     // Not while a pairing code is open: its QR code must be the only one on the page.
-    return h + '</section>' + (pair.code ? '' : storeCard());
+    return h + '</section>' + (pair.code ? '' : storeCard()) + (masterWarn === 'phone' ? masterSheet() : '');
   }
   // The stores' own badge artwork, unchanged and kept on the unit so it shows without internet.
   // Apple: its badge comes first, black, at least 40 px high. Google: at least as big as the others.
@@ -2704,8 +2725,11 @@
     else if (a === 'phonedel') { if (confirm('Remove this phone? It stops connecting straight away.')) authPost('/auth/phone_remove', 'id=' + n).then(function () { say('Phone removed.'); return loadPair(); }, function (e) { say(e.message); }); }
     else if (a === 'phonemaster') {
       var mv = b.getAttribute('data-v');
-      if (mv !== 'on' || confirm('Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge, from anywhere.'))
-        authPost('/auth/phone_master', 'id=' + n + '&do=' + mv).then(loadPair, function (e) { say(e.message); });
+      var mk = phoneMark(n);
+      if (mv !== 'on') phoneMaster(n, mv);
+      else if (!masterOk && !masterLook().shown) { masterWarn = 'phone'; masterYes = false; masterPhone = mk; }
+      else if (confirm('Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge, from anywhere.'))
+        phoneAllow(mk);
     }
     else if (a === 'pairresetgo') authPost('/auth/pair_reset').then(function () { accOpen = null; pairLink = null; say('Remote access reset. Pair your phones again.'); return loadPair(); }, function (e) { say(e.message); });
     else if (a === 'kioskdel') authPost('/auth/kiosk_remove', 'id=' + n).then(function () { say('Kiosk removed.'); return loadAuth(); }, function (e) { say(e.message); });
@@ -2730,7 +2754,10 @@
     else if (a === 'mastershow') { if (n === 'off') masterSave(false); else { masterWarn = 'save'; masterYes = false; } }
     else if (a === 'masterok') {
       if (!masterYes) return;
-      if (masterWarn === 'save') masterSave(true); else if (cust && cust.master) cust.master.s = true;
+      masterOk = true;
+      if (masterWarn === 'phone') phoneAllow(masterPhone);
+      else if (masterWarn === 'save') masterSave(true);
+      else if (cust && cust.master) cust.master.s = true;
       masterWarn = '';
     }
     else if (a === 'wizagain') { step = 0; view = 'setup'; location.hash = 'setup'; window.scrollTo(0, 0); }

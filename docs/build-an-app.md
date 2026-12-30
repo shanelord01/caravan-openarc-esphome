@@ -143,7 +143,7 @@ Never send a request again by yourself. If the answer is lost, read the state an
 
 **Turning master power off can cut the internet, or the unit's own power, if they are on the Master Switch. It can't be turned back on from away then.** Tell the user before you turn it off.
 
-**Shown or hidden:** the admin chooses on the unit's page, as for the other switches. In the `Page Layout` texts it is the entry `master~<name>~<icon>~1`. Show master power only when that entry's fourth field is `1` and `allowed` is true. No entry means hidden.
+**Shown or hidden:** show master power whenever `allowed` is true. The `Page Layout` texts can have an entry `master~<name>~<icon>~<shown>`. Use its name and icon if they aren't empty. Ignore `<shown>`: it only says whether the unit's own page shows master power.
 
 Refusals have a `reason` next to the `error`:
 
