@@ -146,7 +146,7 @@ Requests through Tailcat look the same from anywhere, so the phone proves it is 
 3. `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the van Wi-Fi and not through Tailcat. Send no `Origin` header. The unit answers `202 {"id": "<id>"}` and sends the command to the van once.
 4. Read `GET /app/v1/master` until `change.status` is `done` or `unconfirmed`. `done` means every module the command went to reports it. `unconfirmed` means 10 seconds passed without that. The change may still have worked, so tell the user to check the display.
 
-Never send a request again by yourself. Turning the master off can cut the router, so losing the connection is normal: read the state once you are back.
+Never send a request again by yourself. If the van's router is on the Master Switch, turning the master off cuts its Wi-Fi, and only the display can turn it back on. Tell the user before you turn it off. If you lose the connection, read the state once you are back.
 
 Refusals have a `reason` next to the `error`:
 
