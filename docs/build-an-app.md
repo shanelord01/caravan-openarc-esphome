@@ -153,7 +153,7 @@ Refusals have a `reason` next to the `error`:
 | `409` | `not_connected` to the display, `storage_mode`, `no_master` (no module has reported one), `busy` (another change is under way), `stale` (the ticket is too old, or master power changed since) |
 | `400` | The request isn't valid |
 
-**Units on 1.09.10** only take it on the unit's Wi-Fi, with a one-time token. Later firmware still accepts this. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat, answers `{"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}`. Then `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the unit's Wi-Fi and not through Tailcat, with no `Origin` header, answers `202 {"id": "<id>"}`. Extra refusals: `403` `not_wifi`, `409` `no_wifi` (the unit isn't on Wi-Fi), `410` `token` (missing, wrong, used or older than 15 seconds), and `429` with `wait` after too many wrong tokens or passwords.
+**Units on 1.09.10** only take it on the unit's Wi-Fi, with a one-time token. A router that shares that network over Tailscale puts a phone on it from anywhere. Later firmware still accepts this. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat, answers `{"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}`. Then `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the unit's Wi-Fi and not through Tailcat, with no `Origin` header, answers `202 {"id": "<id>"}`. Extra refusals: `403` `not_wifi`, `409` `no_wifi` (the unit isn't on Wi-Fi), `410` `token` (missing, wrong, used or older than 15 seconds), and `429` with `wait` after too many wrong tokens or passwords.
 
 ### Signing in on the unit's Wi-Fi
 
@@ -197,9 +197,10 @@ Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Ba
 | `Battery Daily Lowest Log`, `Battery Daily Highest Log` | As above, one a day, about 30 days |
 | `Solar Hourly Log`, `Solar Daily Log` | Comma separated, newest first, Wh per hour or per day |
 | `Switch Names` | `48.15=Fridge; 48.16=Water pump`: the name RedVision gives each output, by `node.channel` |
-| `Channel Map` | `Module 1 Output 3=48.15;Module 1 Tank 1=48.1`: the `node.channel` behind each output and tank entity. `!` at the end means hidden unless the admin shows it. Leave out the switch `Master Switch`: it is for Home Assistant, and changing it over the web gets `403`. Use [master power](#master-power-beta) instead |
+| `Channel Map` | `Module 1 Output 3=48.15;Module 1 Tank 1=48.1`: the `node.channel` behind each output and tank entity. `!` at the end means hidden unless the admin shows it. The last entry is always `Master Switch=ha!`, which isn't an output. Leave out that switch: it is for Home Assistant, and changing it over the web gets `403`. Use [master power](#master-power-beta) instead |
 | `Module Types` | `48=Rogue;49=Prime`, or `IO module` for a type not known yet: the type of each IO module, by node |
 | `Fixed Channels` | `48.12 49.14`: outputs the system holds on or off itself, so switching them does nothing. `none` if there are none |
+| `Fitted In` (select) | `Caravan`, `Camper`, `Motorhome`, `4WD` or `Unit name`: what the unit is fitted in, for your app's wording. These words won't change. For `Unit name`, use the unit's name or general wording. Older firmware doesn't have it: use `Caravan` |
 | `Master Power` | `On`, `Off` when RedVision's Master Switch holds its outputs off, or `Partly off` when the IO modules differ. Empty until the unit has heard it, and on a type of module it doesn't know. Keeps its last value in Storage mode |
 | `Locked Outputs` | `48.16 48.17`: outputs the Master Switch holds off. The unit refuses to turn them on (`423`) until master power is back. `none` if there are none |
 | `Learned Loads` | `base=0.40;1.3=1.80/12;2.6=4.10/5f;`: the load with nothing switched on, then by `module.output` the amps each output draws and how many times it was measured. `f` marks a load that cycles by itself, like a fridge ([how it works](loads.md)) |

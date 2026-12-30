@@ -1,10 +1,10 @@
 # Tailscale component (vendored)
 
 Copied from https://github.com/shanelord01/esphome-tailcat at commit
-`5f6ec82ac02fbfe3a7f93948283d97f58fe6a5f2` (2026-12-21), MIT licensed
+`999652473e4ba6c45a821d076312a0d804c2ac95` (2026-12-27), MIT licensed
 (`licenses/esphome-tailcat-LICENSE`, and `licenses/esphome-tailscale-LICENSE` for the
-esphome-tailscale code it is built on). That is esphome-tailcat's main after pull request 5, which
-moved microlink to CamM2325's current release and the build to ESP-IDF 6.1.1.
+esphome-tailscale code it is built on). Its fixes since `5f6ec82` (2026-12-21) were brought in
+one at a time, so the wording of some comments differs. Its `key_renew` host test is not copied.
 
 The bundled libraries live at the repository root in `microlink/`, where this component's
 `__init__.py` expects them (`<repo>/microlink/components/microlink`):

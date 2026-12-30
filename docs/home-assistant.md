@@ -37,11 +37,14 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Night Mode, Night Mode Start, Night Mode End | Turns the electrical system fan off between the two times. Under Configuration |
 | Storage Profile, Storage AC Limit, Storage Keep On | While on, the AC limit drops to Storage AC Limit and every output not in Storage Keep On goes off. Off puts both back. It doesn't change the system mode, and can't be changed while the display isn't connected or the Master Switch holds an output off. Set the outputs to keep on in the page's Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Storage profile**. Under Configuration |
 | Air Conditioner, Aircon Last Sent, Air Conditioner Control | AtomS3R with the Zone RV template only. The aircon as last sent (it can't report back), when the unit last sent to it or why it refused, and the setting that turns aircon control on. Aircon Last Sent is under Diagnostic and Air Conditioner Control under Configuration. See [air conditioner](aircon.md) |
+| Fitted In | What the unit is fitted in: Caravan, Camper, Motorhome, 4WD or Unit name. It changes the wording on the page, and in Openarc Remote from the version after 1.0.1. Under Configuration |
 | Master Power | RedVision's Master Switch: On, Off, or Partly off when the IO modules differ |
 | Master Switch (switch) | Turns master power on or off, the same as pressing the display's power button twice. It shows off while any IO module's Master Switch is off. If your router, or the unit itself, is on the Master Switch, turning it off also cuts it off, and someone has to turn it back on at the display |
 | Logic Circuits | The circuits RedVision keeps on by itself, which Storage mode turns off, and the Master Switch if they are set up that way, with their state. Under Diagnostic |
 | Relearn Loads | Forgets what each switch draws and starts learning again. Under Configuration |
 | Locked Outputs | The outputs the Master Switch is holding off, by address, such as `48.16 48.17`. Under Diagnostic |
+
+**Logic Circuits**, **Locked Outputs**, **Show Load Split** and **Relearn Loads** are on by default from version 1.09.11. If Openarc was already in Home Assistant, enable them once yourself in the device's list of entities.
 
 Switches and tanks are named by where they are wired: **Module 2 Output 6** is output 6 on the second IO module the unit found, which can be a TVMS Rogue or a TVMS1280. Only the ones in use appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Your van**, **Switches and template**, each switch has a tag like **Rogue 2 out 6**, showing the module's type and where it is wired. The tag's tooltip gives its name in Home Assistant, like **Module 2 Output 6**.
 

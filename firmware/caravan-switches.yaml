@@ -96,8 +96,7 @@ text_sensor:
     # leave out a switch marked "!" here.
     lambda: |-
       std::string map = id(redarc_hub).channel_map();
-      if (!map.empty()) map += ";Master Switch=ha!";
-      return map;
+      return map + (map.empty() ? "" : ";") + "Master Switch=ha!";
   # The type of each IO module ("48=Rogue;36=Prime"), so the page can name them.
   - platform: template
     name: "Module Types"

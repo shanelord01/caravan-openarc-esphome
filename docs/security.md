@@ -4,7 +4,7 @@ Can someone hack into my REDARC system through this? This page explains what the
 
 ## What the unit can and can't do
 
-- **Mostly, it switches.** It turns on and off what RedVision already lets you switch: lights, pumps, the fridge circuit and so on, and reads the battery, charging and tanks. An admin can also change some charger settings. It can't change how your REDARC system is wired or set up, or the display's own settings.
+- **Mostly, it switches.** It turns on and off what RedVision already lets you switch: lights, pumps, the fridge circuit and so on, and reads the battery, charging and tanks. An admin can also change some battery and charger settings. It can't change how your REDARC system is wired.
 - **It isn't on the internet by itself.** The page only works on the same Wi-Fi as the unit. There is no cloud account and no app to sign in to. To reach it from away, you add Tailscale, a private network that only your own devices can join (see [remote access](remote-access.md)). The AtomS3R and Freenove builds can also use Openarc Remote, which goes through a tailcat.dev relay. The relay passes encrypted traffic between the unit and your paired phones and can't read it.
 - **It talks to the display over Bluetooth, paired once.** Pairing needs the 6-digit code shown on the display, so it can't be done without seeing the display.
 
@@ -35,6 +35,7 @@ Passwords are stored on the unit as salted hashes, not as the password itself. A
 ## Things to know
 
 - **The page itself isn't encrypted.** On the Wi-Fi, the page uses plain `http://`, because a small unit on a private network can't get a security certificate. Someone already on your Wi-Fi could in theory see what the page sends, including a password as you type it. That's why the Wi-Fi password matters. Over Tailscale, everything is encrypted.
+- **Master power can be turned off from away.** An admin, a phone the admin has allowed, or anyone who can control Home Assistant can do it. If your router or the unit is on RedVision's Master Switch, that cuts your connection until someone turns it back on at the display. To stop a phone, open Settings, **Connection**, **Openarc Remote** and tap **Don't allow**.
 - **The setup hotspot.** Whenever the unit can't reach a Wi-Fi network it knows, for example while your router is off, it opens the "Openarc Setup" hotspot, which has no password. Before an admin password is set, anyone who joins sees the Wi-Fi setup page. Once it is set, anyone who joins gets the sign-in page, and choosing a new Wi-Fi network needs the admin password. After that, nobody on the hotspot can see or switch anything without signing in. They can still see the unit's name, version and hardware address, and if an admin has just pressed Add to Home Assistant, that hour's key window (above) is open to them too.
 - **The Tailscale key is stored on the unit.** Anyone who takes the unit could read it from the chip. Use a key that only adds this one machine, and remove the unit in the Tailscale admin console if it goes missing.
 - **Someone with the unit in their hands** can reinstall it over USB. Your locks are what stop that.
