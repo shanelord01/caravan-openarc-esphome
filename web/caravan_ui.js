@@ -2201,7 +2201,7 @@
     return '<section class="glass card">' +
       '<p class="mut">Reach this page from anywhere on your Tailscale network. ' +
       'Make an auth key in the Tailscale admin console (Settings, Keys) and paste it here.</p>' +
-      '<p class="mut">Status: ' + (none ? 'Not set up' : on ? 'Connected' + (ip ? ', ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ on the ESP tab of the web page/i, ' here'))) + '</p>' +
+      '<p class="mut">Status: ' + (none ? 'Not set up' : on ? 'Connected' + (ip ? ', ' + esc(ip) : '') : esc((hint || 'Not set up').replace(/ in Settings, Connection, Tailscale on the unit's page/i, ' here'))) + '</p>' +
       (src ? '<p class="mut">' + esc(src) + '</p>' : '') +
       '<input id="vpnkey" type="password" autocomplete="off" placeholder="tskey-auth-..." value="' + esc(edit.vpnkey || '') + '">' +
       '<div class="row"><button class="b" data-act="vpnsave">Save key</button>' +

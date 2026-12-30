@@ -60,7 +60,7 @@ A short setup opens by itself:
 
 <p align="center"><img src="images/wizard.png" width="260" alt="The setup steps"></p>
 
-1. **Welcome.** Name it, and choose what it is fitted in: Caravan, Camper, Motorhome, 4WD or Unit name. The page and Openarc Remote use that word, or the name you gave it. You can change it later at the top of Settings, **Your van**.
+1. **Welcome.** Name it, and choose what it is fitted in: Caravan, Camper, Motorhome, 4WD or Unit name. The page and Openarc Remote use that word, or the name you gave it. You can change it later at the top of Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup).
 2. **Find your display.** On the RedVision display, open **Settings**, **Bluetooth**, and get ready to read the 6-digit code. Close the RedVision app on nearby phones and tablets. The unit looks for RedVision displays nearby. Tap yours.
 3. **Pair.** Keep the display on **Settings**, **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
 4. **Your switches.** The unit reads your switches, tanks and their names from RedVision. Then pick your template if there is one (the page marks the one that matches), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Your van**, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the unit can't switch them.

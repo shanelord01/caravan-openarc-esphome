@@ -334,7 +334,7 @@ void TailscaleComponent::start_microlink_() {
   // the status hint tells the user where to enter one, and saving a key restarts this.
   // esphome-tailcat: with a tailcat: block, Tailcat starts alone and the tailnet joins once a key is saved.
   if (!this->has_auth_key() && !this->tailcat_) {
-    static const char *const NO_KEY_HINT = "No auth key yet - enter one on the ESP tab of the web page";
+    static const char *const NO_KEY_HINT = "No auth key yet. Enter one in Settings, Connection, Tailscale on the unit's page";
     if (this->setup_status_sensor_ != nullptr && this->setup_status_sensor_->state != NO_KEY_HINT) {
       this->setup_status_sensor_->publish_state(NO_KEY_HINT);
     }
@@ -923,8 +923,8 @@ void TailscaleComponent::publish_state_() {
         default:
           // esphome-tailcat: without a key, Tailcat runs alone (see tailcat_relay for its state).
           hint = !this->has_auth_key() && this->tailcat_
-                     ? "Tailcat only: enter an auth key on the ESP tab of the web page to join the tailnet too"
-                 : !this->has_auth_key() ? "No auth key yet - enter one on the ESP tab of the web page"
+                     ? "Tailcat only: enter an auth key in Settings, Connection, Tailscale on the unit's page to join the tailnet too"
+                 : !this->has_auth_key() ? "No auth key yet. Enter one in Settings, Connection, Tailscale on the unit's page"
                  : !this->tailscale_user_enabled_ ? "Off: switch VPN Enabled on to connect"
                  : this->crash_paused_ ? GUARD_PAUSED_HINT
                                        : "Waiting for VPN...";
