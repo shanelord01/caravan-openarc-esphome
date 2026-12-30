@@ -965,7 +965,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   }
   if (url == "/auth/login" && post) {
     // A sign-in over the tunnel would never be used (the key decides there), so none is made.
-    if (tunnel) this->send_json_(req, 403, "{\"error\":\"Sign in on the van Wi-Fi.\"}");
+    if (tunnel) this->send_json_(req, 403, "{\"error\":\"Sign in on the same Wi-Fi as the unit.\"}");
     else this->login_(req);
     return;
   }
@@ -991,7 +991,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
       return;
     }
     if (lv == LEVEL_NONE && !this->store_.has_pw) {
-      this->send_json_(req, 401, "{\"error\":\"Setup is closed. Restart the unit, then set it up on the van Wi-Fi or its hotspot within 30 minutes.\"}");
+      this->send_json_(req, 401, "{\"error\":\"Setup is closed. Restart the unit. Within 30 minutes, set it up from its hotspot or the Wi-Fi it's on.\"}");
       return;
     }
     if (lv == LEVEL_NONE) { this->send_json_(req, 401, "{\"error\":\"Sign in first.\"}"); return; }
@@ -1165,7 +1165,7 @@ button{width:100%;padding:13px;border-radius:14px;border:0;background:var(--acc)
 button:disabled{opacity:.5}.l{background:none;color:var(--mu);font-weight:400;font-size:14px;text-decoration:underline}
 .e{color:var(--wa);text-align:center;font-size:14px;min-height:20px;margin:6px 0 0}.h{display:none}.s{font-size:12px;margin-top:16px}
 </style></head><body><form class="c" id="f"><div class="lk"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z"/></svg></div>
-<h1 id="t">Caravan</h1><p id="sub">Enter the password for this page.</p>
+<h1 id="t">Openarc</h1><p id="sub">Enter the password for this page.</p>
 <div id="pw"><input id="p" type="password" autocomplete="current-password" placeholder="Password" autofocus></div>
 <div id="cd" class="h"><input id="code" autocomplete="one-time-code" autocapitalize="off" placeholder="xxxxx-xxxxx" maxlength="11"></div>
 <label><input type="checkbox" id="k" checked>Keep me signed in on this device</label>
@@ -1199,7 +1199,7 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font
 @media(prefers-color-scheme:dark){body{background:#1f1813;color:#f4efe9}}div{max-width:380px;text-align:center}
 </style></head><body><div><h1>Restart to set up</h1><p>This unit has no admin password yet. To keep a stranger from setting one,
 setup is open only for 30 minutes after the unit starts.</p><p>Unplug the unit, plug it back in, then open this page again and
-set the admin password.</p><p>Over Tailscale, setup never opens: use the van Wi-Fi or the unit's hotspot.</p></div></body></html>)HTML";
+set the admin password.</p><p>Over Tailscale, setup never opens: use the same Wi-Fi as the unit, or its hotspot.</p></div></body></html>)HTML";
 
 void CaravanAuth::setup_closed_page_(AsyncWebServerRequest *req) {
   httpd_req_t *r = *req;

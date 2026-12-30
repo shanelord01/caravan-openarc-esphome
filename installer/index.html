@@ -56,7 +56,7 @@
       <li>Use <b>Chrome or Edge on a computer</b> (Windows, Mac or Linux). Phones and Safari can't do this step.</li>
       <li>Plug the unit into the computer with a USB-C cable that carries data, not just power. On a Freenove board, use the port marked USB-UART.</li>
       <li>Click <b>Install</b>, pick the port that appears (on an Atom it often mentions "USB JTAG", on a Freenove board "USB Single Serial"), and confirm.</li>
-      <li>When it finishes, it asks for your Wi-Fi. Choose the caravan's Wi-Fi and type its password.</li>
+      <li>When it finishes, it asks for your Wi-Fi. Choose the Wi-Fi the unit will use and type its password.</li>
     </ol>
     <div class="go">
       <esp-web-install-button id="install" manifest="atoms3-lite.json">
@@ -70,17 +70,17 @@
 
   <section class="card">
     <h2>3. Set it up</h2>
-    <p>Unplug the unit from the computer and plug it into USB power in the caravan, within a few metres of the RedVision display. On your phone, joined to the caravan Wi-Fi, open <b>http://openarc.local</b>. If that doesn't open, use the address shown for "openarc" in your router's device list.</p>
-    <p>A short setup takes you through finding the display, pairing with it, reading your switches, choosing your caravan's template and setting a password.</p>
-    <p class="mu">Works with any caravan that has a REDARC RedVision system with TVMS Rogues. The unit reads your switches and tanks from RedVision itself.</p>
-    <p><a href="demo/">Try the demo</a>: the full page with a sample caravan. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real van.</p>
+    <p>Unplug the unit from the computer and plug it into USB power within a few metres of the RedVision display. On your phone, joined to the same Wi-Fi, open <b>http://openarc.local</b>. If that doesn't open, use the address shown for "openarc" in your router's device list.</p>
+    <p>A short setup takes you through finding the display, pairing with it, reading your switches, choosing your template and setting a password.</p>
+    <p class="mu">Works with any caravan, camper or 4WD that has a REDARC RedVision system with TVMS Rogues. The unit reads your switches and tanks from RedVision itself.</p>
+    <p><a href="demo/">Try the demo</a>: the full page with a sample caravan. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real system.</p>
     <img class="shot" src="img/wizard.png" alt="The setup wizard on a phone" onerror="this.remove()">
   </section>
 
   <section class="card">
     <h2>Help</h2>
     <p>Step-by-step guides, Home Assistant and remote access: <a href="https://github.com/shanelord01/caravan-openarc-esphome#readme">read the guides on GitHub</a>.</p>
-    <p>Openarc Remote is an optional paid app for the AtomS3R and Freenove, on the <a href="https://apps.apple.com/app/id6848922802">App Store</a> and <a href="https://play.google.com/store/apps/details?id=app.openarc.remote">Google Play</a>. You don't need it: the unit's web page is free and will stay free, on the van's Wi-Fi and over Tailscale.</p>
+    <p>Openarc Remote is an optional paid app for the AtomS3R and Freenove, on the <a href="https://apps.apple.com/app/id6848922802">App Store</a> and <a href="https://play.google.com/store/apps/details?id=app.openarc.remote">Google Play</a>. You don't need it: the unit's web page is free and will stay free, on the same Wi-Fi as the unit and over Tailscale.</p>
   </section>
 
   <footer>The Openarc firmware is a community project, and Openarc Remote is an independent app. Neither is made, supported or endorsed by REDARC or Zone RV. Use at your own risk.</footer>

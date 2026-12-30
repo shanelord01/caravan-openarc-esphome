@@ -407,7 +407,7 @@ void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url
   auto blocked = [&](const uint8_t *k) -> bool {
     const char *why = this->master_block_ ? this->master_block_() : "not_connected";
     if (this->phone_slot_(k) < 0 || this->master_slot_(k) < 0) {
-      refuse(403, "not_allowed", "The van's admin hasn't allowed master power on this phone.");
+      refuse(403, "not_allowed", "The unit's admin hasn't allowed master power on this phone.");
     } else if (why != nullptr) {
       refuse(409, why, strcmp(why, "storage_mode") == 0 ? "The system is in Storage mode."
                        : strcmp(why, "no_master") == 0  ? "The system has not reported a Master Switch."
@@ -434,7 +434,7 @@ void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url
                        constant_time_equals((const uint8_t *) token.data(), (const uint8_t *) this->ask_.token, token.size());
     const MasterAsk ask = this->ask_;
     if (right) memset(&this->ask_, 0, sizeof(this->ask_));  // used up, whatever comes next
-    if (!this->van_wifi_(req)) { refuse(403, "not_wifi", "Master power only works on the van's Wi-Fi."); return; }
+    if (!this->van_wifi_(req)) { refuse(403, "not_wifi", "Master power only works on the same Wi-Fi as the unit."); return; }
     if (!right) {
       if (open) this->failed_(req);  // a wrong token while one is open counts as a wrong try
       refuse(410, "token", "That took too long or was already used. Try again.");
@@ -498,7 +498,7 @@ void CaravanAuth::app_master_(AsyncWebServerRequest *req, const std::string &url
   }
   if (blocked(key)) return;
   uint32_t ip = 0, mask = 0;
-  if (!this->van_net_(ip, mask)) { refuse(409, "no_wifi", "The unit isn't on the van Wi-Fi."); return; }
+  if (!this->van_net_(ip, mask)) { refuse(409, "no_wifi", "The unit isn't on Wi-Fi."); return; }
   const uint8_t *b = (const uint8_t *) &ip;
   char at[16];
   snprintf(at, sizeof(at), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
@@ -569,7 +569,7 @@ void CaravanAuth::app_(AsyncWebServerRequest *req, const std::string &url, bool 
 
   if (url == "/app/v1/pair" && post) {
     // Pairing happens on the van Wi-Fi only: over the tunnel a phone is already paired.
-    if (tunnel) { this->body_.clear(); this->send_json_(req, 403, "{\"error\":\"Pair on the van Wi-Fi.\"}"); return; }
+    if (tunnel) { this->body_.clear(); this->send_json_(req, 403, "{\"error\":\"Pair on the same Wi-Fi as the unit.\"}"); return; }
     if (this->locked_(req)) { this->body_.clear(); return; }
     std::vector<std::pair<std::string, std::string>> f;
     uint8_t key[32];
@@ -671,7 +671,7 @@ bool CaravanAuth::pair_admin_(AsyncWebServerRequest *req, const std::string &url
       break;
     }
     if (lan.empty() || lan == "0.0.0.0") {
-      this->send_json_(req, 400, "{\"error\":\"The unit isn't on the van Wi-Fi.\"}");
+      this->send_json_(req, 400, "{\"error\":\"The unit isn't on Wi-Fi.\"}");
       return true;
     }
     uint8_t raw[16];

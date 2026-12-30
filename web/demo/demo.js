@@ -115,6 +115,7 @@
     .forEach(function (n) { add('button', n, ''); });
   var SELECTS = {
     'Page Theme': [['Spring', 'Summer', 'Autumn', 'Winter'], 'Summer'],
+    'Fitted In': [['Caravan', 'Camper', 'Motorhome', '4WD', 'Unit name'], 'Caravan'],
     'Page Mode': [['System', 'Light', 'Dark'], 'System'],
     'Display Connection': [['Always on', 'Connect when in use', 'Off (phone app)'], 'Always on'],
     'Battery Type': [['Gel', 'AGM', 'Lead acid', 'Calcium', 'Lithium', 'Heated lithium'], 'Lithium'],

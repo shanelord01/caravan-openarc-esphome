@@ -12,7 +12,7 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Entity | What it is |
 |---|---|
 | Battery State of Charge, Voltage, Current, Power, Temperature | The house battery |
-| Load Current | What the van is drawing |
+| Load Current | What the loads are drawing |
 | Mains, Car (shown as Vehicle on the page) and Solar Charging; Mains Input Voltage and Current; Solar Voltage, Current and Power | Charging sources |
 | Charging Stage, Charger Output Current | The charger |
 | Solar Energy Today, Solar Energy Yesterday | Solar energy in Wh. Solar Energy Today works in the Energy dashboard |
@@ -36,14 +36,14 @@ Home Assistant finds the unit by itself when both are on the same network.
 | System Mode, Vehicle Ignition Input, Vehicle Current Limit, AC Current Limit | The charger settings. Storage mode turns every output off, and Touring doesn't turn them back on. Under Configuration |
 | Night Mode, Night Mode Start, Night Mode End | Turns the electrical system fan off between the two times. Under Configuration |
 | Storage Profile, Storage AC Limit, Storage Keep On | While on, the AC limit drops to Storage AC Limit and every output not in Storage Keep On goes off. Off puts both back. It doesn't change the system mode, and can't be changed while the display isn't connected or the Master Switch holds an output off. Set the outputs to keep on in the page's Settings, **Your van**, **Storage profile**. Under Configuration |
-| Air Conditioner, Aircon Last Sent, Air Conditioner Control | AtomS3R in a Zone RV van only. The aircon as last sent (it can't report back), when the unit last sent to it or why it refused, and the setting that turns aircon control on. Aircon Last Sent is under Diagnostic and Air Conditioner Control under Configuration. See [air conditioner](aircon.md) |
+| Air Conditioner, Aircon Last Sent, Air Conditioner Control | AtomS3R with the Zone RV template only. The aircon as last sent (it can't report back), when the unit last sent to it or why it refused, and the setting that turns aircon control on. Aircon Last Sent is under Diagnostic and Air Conditioner Control under Configuration. See [air conditioner](aircon.md) |
 | Master Power | RedVision's Master Switch: On, Off, or Partly off when the IO modules differ |
 | Master Switch (switch) | Turns master power on or off, the same as pressing the display's power button twice. It shows off while any IO module's Master Switch is off. If your router, or the unit itself, is on the Master Switch, turning it off also cuts it off, and someone has to turn it back on at the display |
 | Logic Circuits | The circuits RedVision keeps on by itself, which Storage mode turns off, and the Master Switch if they are set up that way, with their state. Under Diagnostic |
 | Relearn Loads | Forgets what each switch draws and starts learning again. Under Configuration |
 | Locked Outputs | The outputs the Master Switch is holding off, by address, such as `48.16 48.17`. Under Diagnostic |
 
-Switches and tanks are named by where they are wired: **Module 2 Output 6** is output 6 on the second IO module the unit found, which can be a TVMS Rogue or a TVMS1280. Only the ones your van uses appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Your van**, **Switches and template**, each switch has a tag like **Rogue 2 out 6**, showing the module's type and where it is wired. The tag's tooltip gives its name in Home Assistant, like **Module 2 Output 6**.
+Switches and tanks are named by where they are wired: **Module 2 Output 6** is output 6 on the second IO module the unit found, which can be a TVMS Rogue or a TVMS1280. Only the ones in use appear. Home Assistant doesn't get the names from RedVision or your template, so rename each one in Home Assistant (open it, then the gear) to what it is, like **Fridge**. The unit's page shows which is which: in Settings, **Your van**, **Switches and template**, each switch has a tag like **Rogue 2 out 6**, showing the module's type and where it is wired. The tag's tooltip gives its name in Home Assistant, like **Module 2 Output 6**.
 
 Units updated from version 1.06 or earlier renamed these entities from **Rogue 2 Output 6** to **Module 2 Output 6**, keeping the same numbers. Home Assistant lists them as new entities, so point automations, dashboards and the Energy dashboard at the new ones, then delete the old ones that show as unavailable.
 
@@ -161,8 +161,8 @@ For solar by the hour, use `sensor.caravan_solar_hourly_log` with `graph_span: 2
 
 **Solar Energy Yesterday**, **Battery Lowest Yesterday** and **Battery Highest Yesterday** are kept in Home Assistant's long-term statistics, so they also build a daily record over time. Each arrives just after midnight, so Home Assistant files it under the day after the one it describes.
 
-## Home Assistant away from the van
+## Home Assistant somewhere else
 
-If Home Assistant runs at home and the unit is in the van, Home Assistant needs a network path to the van. See [remote access](remote-access.md): with Tailscale on the caravan router, install the Tailscale add-on in Home Assistant and turn on **Accept routes**, then add the unit by its address, like `192.168.2.124`.
+If Home Assistant runs at home and the unit is somewhere else, Home Assistant needs a network path to it. See [remote access](remote-access.md): with Tailscale on the router the unit uses, install the Tailscale add-on in Home Assistant and turn on **Accept routes**, then add the unit by its address, like `192.168.2.124`.
 
-Home Assistant keeps trying to reconnect while the van is out of reach, and catches up when it comes back. Its own history has a gap for that time, but the display's history logs above cover it. The unit doesn't restart when Home Assistant is away.
+Home Assistant keeps trying to reconnect while the unit is out of reach, and catches up when it comes back. Its own history has a gap for that time, but the display's history logs above cover it. The unit doesn't restart when Home Assistant is away.

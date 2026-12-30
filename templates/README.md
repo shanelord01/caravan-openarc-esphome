@@ -1,14 +1,14 @@
-# Van templates
+# Templates
 
-A template fills in the page for one brand or model of caravan: names, icons, which outputs start
+A template fills in the page for one brand or model: names, icons, which outputs start
 hidden or are options, which lights dim, the tank order, and the outputs the "All Lights" switch
 turns on and off. The unit finds the switches and
 tanks itself. A template only changes how they look on the page.
 
 The page reads this folder on GitHub live, so a template added here shows on every unit within a
 few minutes, without a new release. Each release also builds the templates into the page, so the
-list still works in a van with no internet. Owners pick one at the top of the Switches page (Settings,
-Your van, Switches and template), which lists the templates that match their van first, with every brand
+list still works with no internet. Owners pick one at the top of the Switches page (Settings,
+Your van, Switches and template), which lists the matching templates first, with every brand
 and a search box a tap away. The setup shows the matching ones, with the rest a tap away.
 
 After a template is applied, the page asks "Working as intended?" with **Yes, keep it** and **Put
@@ -38,7 +38,7 @@ templates/
   "brand": "Zone RV",
   "status": "project",
   "version": 1,
-  "about": "Which vans it is for, in a sentence or two.",
+  "about": "What it is for, in a sentence or two.",
   "match": ["48.15", "50.17"],
   "outputs": {
     "48.15": { "name": "Ceiling Lights", "icon": "ceiling" },
@@ -59,16 +59,16 @@ channels 4 to 14 and tank inputs 21 to 26. The page's "Save as a file" button wr
 - `id`: lower case words joined by dashes. The file is `<id>.json`.
 - `name`: what owners see in the list, like `Zone RV` or `Jayco Journey`.
 - `brand`: the brand heading it is listed under. The folder is the brand in lower case with dashes.
-- `status`: `project` for templates the project has checked on a van, `community` for ones shared
+- `status`: `project` for templates the project has checked on a real one, `community` for ones shared
   by an owner. The page marks community templates "Shared by an owner".
 - `version`: starts at 1. Raise it when a template changes, and units using it are told a newer
   version is available.
-- `match`: outputs a van of this kind always has. The page suggests the template when the van has
-  them all. Leave out options that only some vans have.
+- `match`: outputs this model always has. The page suggests the template when they are
+  all there. Leave out options that only some have.
 - `outputs`: only what differs from what RedVision already says. `name` (up to 24 characters)
   replaces the RedVision name, `icon` is one of the page's icon names, `hidden` starts it hidden,
-  `option` marks it as fitted to some vans only, `dim` marks a light that dims, and `order` (1 to
-  99) sets a tank's place on the home page. A template with no `dim` keeps the van's own dimming,
+  `option` marks it as fitted to some only, `dim` marks a light that dims, and `order` (1 to
+  99) sets a tank's place on the home page. A template with no `dim` keeps the unit's own dimming,
   and one with no `order` keeps its own tank order. Applying a template that changes which lights
   dim restarts the unit.
 - `groups`: only "All Lights" for now. The page warns before applying a template whose All Lights
@@ -83,9 +83,9 @@ Owners share templates in the [Templates](https://github.com/shanelord01/caravan
 category, using its form. To add one:
 
 1. Save the file as `templates/<brand>/<id>.json`.
-2. Set `brand`, `status` (`community` until it has been checked on a van) and `version` 1.
+2. Set `brand`, `status` (`community` until it has been checked on a real one) and `version` 1.
 3. Remove the `redvision` names and anything personal in `name` or `about`.
-4. Check `match` lists only outputs every van of that model has.
+4. Check `match` lists only outputs every one of that model has.
 5. Run `python3 .github/scripts/templates.py` to rebuild `index.json`, and commit both.
 
 The "Van templates" check runs on every change here. It fails if a file is wrong or `index.json`

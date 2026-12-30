@@ -5,12 +5,12 @@
 - **Use http.** Type `http://`, not `https://`. Many browsers add `https://` by themselves. The unit has no security certificate, so `https://` addresses fail straight away. Type the address in full: `http://openarc.local`.
 - **Name doesn't open.** If `openarc.local` fails, your phone may not support `.local` names. Some phones (mostly Android) don't support `.local` names. Find **openarc** in your router's list of connected devices and use its number address, like `http://192.168.2.124`.
 - **Older software.** Units on older software use the name `caravan-atom.local` and the **Caravan Atom Setup** hotspot. After the update they use `openarc.local` and **Openarc Setup**. Update your bookmark or home screen icon.
-- **Phone not on the caravan Wi-Fi.** Away from the van you need [remote access](remote-access.md).
+- **Phone not on the same Wi-Fi as the unit.** From anywhere else you need [remote access](remote-access.md).
 - **Not on Wi-Fi.** If it can't find a network it knows, it starts the **Openarc Setup** hotspot. Join it, sign in with the admin password if it asks, and choose the Wi-Fi again. See [install](install.md#set-up-wi-fi-with-the-hotspot).
 
 ## It won't join a new network
 
-The hotspot only opens when none of the saved networks can be reached. If one still can, the unit stays on it. This happens when the van is parked in range of a network it already knows, such as your home Wi-Fi. Holding the unit's button clears the page's passwords, not the Wi-Fi.
+The hotspot only opens when none of the saved networks can be reached. If one still can, the unit stays on it. This happens when it is parked in range of a network it already knows, such as your home Wi-Fi. Holding the unit's button clears the page's passwords, not the Wi-Fi.
 
 If the unit is still on a network you can reach, open the page and add the new network in Settings, **Connection**, **Wi-Fi networks**.
 
@@ -35,11 +35,11 @@ The unit talks to the RedVision display over Bluetooth, and the display can only
 
 ## A switch does nothing
 
-A padlock and **Locked by Master Switch** mean RedVision's Master Switch is holding the switch off. Turn master power back on at the display: press its power button twice. An admin can also do it on the unit's page, once master power is shown there: Settings, **Your van**, **Master power**. So can Home Assistant, and a phone the admin has allowed, in the app (Beta): Settings, **Connection**, **Openarc Remote**, **Allow master power**. **If your router, or the unit itself, is on the Master Switch, turning master power off also cuts it off. You can't turn it back on from away: someone has to do it at the display.** The small shield is something else. It marks a switch that asks before turning off, such as the fridge.
+A padlock and **Locked by Master Switch** mean RedVision's Master Switch is holding the switch off. Turn master power back on at the display: press its power button twice. An admin can also do it on the unit's page, once master power is shown there: Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Master power**. So can Home Assistant, and a phone the admin has allowed, in the app (Beta): Settings, **Connection**, **Openarc Remote**, **Allow master power**. **If your router, or the unit itself, is on the Master Switch, turning master power off also cuts it off. You can't turn it back on from away: someone has to do it at the display.** The small shield is something else. It marks a switch that asks before turning off, such as the fridge.
 
 Some circuits are held on (or off) by your RedVision setup, for example an entrance light that is always powered. The unit can't override that, so it leaves them out.
 
-Some switches are only fitted to some vans, like the fresh water pump. They are marked **Option** and hidden by default. Show them in Settings, **Your van**, **Switches and template** if your van has one.
+Some switches are not always fitted, like the fresh water pump. They are marked **Option** and hidden by default. Show them in Settings, **Your van**, **Switches and template** if you have one.
 
 ## A switch has the wrong name
 
@@ -51,7 +51,7 @@ The unit finds them by reading RedVision. It counts an output as a switch when R
 
 Read the names with master power on and the system in Touring mode. While the Master Switch or Storage mode holds outputs off, the unit can't tell a new switch from a circuit RedVision keeps on by itself, so it leaves the new one out. On first setup it adds them all instead, so if outputs were held off then, read the names again.
 
-Some vans lock one light while another is on, such as amber and white awning lights. If one is missing, turn both off, then read the names again.
+Some systems lock one light while another is on, such as amber and white awning lights. If one is missing, turn both off, then read the names again.
 
 ## All Lights does nothing
 
@@ -95,7 +95,7 @@ The AtomS3R's infrared light reaches only a short way, less far than the aircon'
 
 ## Update failed
 
-The unit keeps running its old version if an update doesn't finish. If a new version installs but can't start properly, the unit goes back to the version it had. Check the van has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-openarc-esphome/). Choose **Install** (not erase) to keep your settings.
+The unit keeps running its old version if an update doesn't finish. If a new version installs but can't start properly, the unit goes back to the version it had. Check the unit has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-openarc-esphome/). Choose **Install** (not erase) to keep your settings.
 
 From version 1.08.00, the unit restarts first and installs the update with Bluetooth off, which leaves the most memory for the download. The page and the display link drop for about a minute, and the AtomS3R's screen shows **UPDATING**. If that start can't install the update, the unit restarts normally on the version it had.
 

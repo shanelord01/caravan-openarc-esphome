@@ -9,8 +9,9 @@
  *     owner gave them there. Generic names ("Dimmable Output 3") are ignored.
  *   - "Page Layout 1".."4" (text) keep the owner's own name, icon and show/hide choice for each
  *     switch, "Page Title" (text) the title, "Page Theme" and "Page Mode" (selects) the colours.
+ *     "Fitted In" (select) is what the unit is fitted in, and the wording follows it (worded).
  *     They live on the unit, so every phone shows the same page.
- *   - A van template (templates/ in the project) fills in the page layout and "All Lights Group"
+ *   - A template (templates/ in the project) fills in the page layout and "All Lights Group"
  *     for one brand or model. Templates come with the page, from the project's website, or from
  *     a file, and the owner's own setup can be saved as one.
  *   - switches matching CONFIRM_OFF ask before turning off, and carry a shield.
@@ -130,8 +131,9 @@
     if (spage || location.hash === '#signin') return 'settings';
     return ({ '#settings': 'settings', '#logs': 'logs', '#customise': 'customise', '#setup': 'setup', '#help': 'help', '#history': 'history', '#loads': 'loads', '#templates': 'customise' })[location.hash] || 'home';
   }
-  // Settings pages: address, icon, title.
-  var SPAGES = [['van', 'list', 'Your van'], ['display', 'tv', 'Display'], ['net', 'wifi', 'Connection'], ['access', 'lock', 'Access'], ['unit', 'gear', 'This unit']];
+  // Settings pages: address, icon, title (see spageName for the first).
+  var SPAGES = [['van', 'list'], ['display', 'tv', 'Display'], ['net', 'wifi', 'Connection'], ['access', 'lock', 'Access'], ['unit', 'gear', 'This unit']];
+  function spageName(p) { return p[0] === 'van' ? worded('Your {van}', 'Your setup') : p[2]; }
   // The settings behind a row on one of those pages: the page it is on, icon, title, the line under
   // it there (rowNote) and its card. Each has an address of its own, such as #settings/battery.
   var SUBS = {
@@ -210,12 +212,29 @@
       fetch('/select/' + encodeURIComponent(name) + '?detail=all').then(function (r) { return r.json(); })
         .then(function (j) { opts[name] = j.option || []; schedule(); }).catch(function () {});
     }
-    if (dom === 'select' && /^page (theme|mode)$/i.test(name) || dom === 'text' && /^page title$/i.test(name)) applyLook();
+    if (dom === 'select' && /^page (theme|mode)$/i.test(name) || dom === 'text' && /^page title$/i.test(name) || dom === 'select' && /^fitted in$/i.test(name)) applyLook();
     schedule();
   }
   function find(rx, dom) {
     for (var k in ents) { var e = ents[k]; if (e.domain === dom && rx.test(e.name)) return e; }
     return null;
+  }
+  // What the unit is fitted in, as the owner chose it, and the name they gave it.
+  var FITTED = { caravan: 'van', camper: 'camper', motorhome: 'motorhome', '4wd': '4WD' };
+  function isFitted(s) { return own(FITTED, String(s || '').trim().toLowerCase()); }
+  function fittedIn() { return (find(/^fitted in$/i, 'select') || {}).state || 'Caravan'; }
+  function unitNamed() { return /^unit name$/i.test(fittedIn()); }
+  // The page title until the owner sets one.
+  function defTitle() { return isFitted(fittedIn()) ? fittedIn() : 'Caravan'; }
+  // The name the owner gave the unit. Empty while it has none of its own.
+  function ownName() { var t = (find(/^page title$/i, 'text') || {}).state || ''; return isFitted(t) ? '' : t.trim(); }
+  // Wording that follows what the unit is fitted in. a: with "{van}" for van, camper, motorhome or
+  // 4WD. b: for Unit name, with "{name}" where the name goes. web/lang/lang.py reads these calls, so
+  // write both as plain strings. The result can hold the owner's text: escape it in HTML.
+  function worded(a, b) {
+    var w = unitNamed() ? '' : own(FITTED, fittedIn().toLowerCase()) ? FITTED[fittedIn().toLowerCase()] : 'unit', n = ownName();
+    if (!w && (n || b.indexOf('{name}') < 0)) return b.replace(/\{name\}/g, function () { return n; });
+    return a.replace(/\{van\}/g, w || 'unit');
   }
   function num(rx) {
     var e = find(rx, 'sensor');
@@ -307,7 +326,7 @@
     });
     return o;
   }
-  // config name -> "48.15"; a trailing "!" marks an option only some vans have (starts hidden).
+  // config name -> "48.15"; a trailing "!" marks an option that isn't always fitted (starts hidden).
   var optionalNow = {};
   function chanMap() {
     var m = parsePairs(txt(/^channel map$/i), ';');
@@ -639,9 +658,9 @@
       if (l.d) o.dim = true;
       if (Object.keys(o).length) outs[k] = o;
     });
-    var title = (find(/^page title$/i, 'text') || {}).state || 'My caravan';
-    var t = { format: 1, id: String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-caravan',
-      name: title, brand: 'Brand of the van', status: 'community', version: 1, about: 'Brand, model and year of the van this came from.',
+    var title = (find(/^page title$/i, 'text') || {}).state || 'My setup';
+    var t = { format: 1, id: String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-setup',
+      name: title, brand: 'Brand', status: 'community', version: 1, about: 'Brand, model and year this came from.',
       match: Object.keys(have).filter(function (k) { return !(lay[k] && lay[k].o) && !optionalNow[k]; }).sort(),
       outputs: outs, groups: { 'All Lights': groupKeys() }, redvision: names };
     var a = document.createElement('a');
@@ -666,7 +685,7 @@
     r.onload = function () {
       var t = null;
       try { t = JSON.parse(r.result); } catch (e) {}
-      if (!okTemplate(t)) { say('That file is not a van template.'); return; }
+      if (!okTemplate(t)) { say('That file isn\'t an Openarc template.'); return; }
       confirmTemplate(t);
     };
     r.readAsText(file);
@@ -674,8 +693,8 @@
   // The template chooser, for the setup and the Switches page.
   // Template list parts, shared by the Templates page and the setup.
   var tplQ = '', tplOpenB = {}, wizTplAll = false;
-  function tplOpt(t, inFit) {   // inFit: listed under "Matches your van", so it needn't say so
-    var cur = curTpl().name, nw = newerTpl(), tags = [fits(t) && inFit !== true ? 'matches your van' : '', nw === t ? 'newer version' : ''].filter(Boolean);
+  function tplOpt(t, inFit) {   // inFit: listed under "Matches your van" or the like, so it needn't say so
+    var cur = curTpl().name, nw = newerTpl(), tags = [fits(t) && inFit !== true ? worded('matches your {van}', 'matches your setup') : '', nw === t ? 'newer version' : ''].filter(Boolean);
     return '<button class="opt' + (cur === t.name ? ' sel' : '') + '" data-act="tpluse" data-n="' + esc(t.id || t.name) + '" data-q="' +
       esc((t.name + ' ' + brandOf(t) + ' ' + (t.about || '')).toLowerCase()) + '"><b>' + esc(t.name) + (tags.length ? ' (' + tags.join(', ') + ')' : '') +
       '</b><span>' + esc(t.about || '') + (t.status === 'community' ? ' Shared by an owner.' : '') + '</span></button>';
@@ -727,11 +746,11 @@
   function tplSection() {
     if (!tpls) loadTemplates();
     var c = curTpl().name, nw = newerTpl(), list = (tpls || []).slice().sort(tplOrder), fit = list.filter(fits);
-    var h = '<section class="glass card"><h3>' + ic('star', 20) + 'Van template</h3>' + undoNote() +
+    var h = '<section class="glass card"><h3>' + ic('star', 20) + 'Template</h3>' + undoNote() +
       '<p class="mut">' + (!c ? 'No template chosen yet.' : c === 'None' ? 'Using the names from RedVision.' : 'Using the <b>' + esc(c) + '</b> template.') +
       ' A template sets the names and icons for your model, and you can undo it.</p>' +
       (nw ? '<p class="okt">A newer version of the ' + esc(nw.name) + ' template is available.</p><button class="b wide acc" data-act="tpluse" data-n="' + esc(nw.id || nw.name) + '">Use the newer version</button>' : '');
-    h += '<p class="lab">' + (fit.length ? 'Matches your van' : tplsLoading ? 'Looking for templates online...' : 'No template matches your van yet') + '</p>' +
+    h += '<p class="lab">' + (fit.length ? worded('Matches your {van}', 'Matches your setup') : tplsLoading ? 'Looking for templates online...' : worded('No template matches your {van} yet', 'No template matches your setup yet')) + '</p>' +
       fit.map(function (t) { return tplOpt(t, true); }).join('') + tplNoneOpt();
     if (custTplAll || tplQ) h += '<p class="lab tbr">All templates</p>' + tplBrowse(list);
     else if (list.length > fit.length) h += '<button class="b wide" data-act="tplall" data-n="cust">See all templates (' + list.length + ')</button>';
@@ -741,7 +760,7 @@
   function tplWizard() {
     if (!tpls) loadTemplates();
     var list = (tpls || []).slice().sort(tplOrder), fit = list.filter(fits);
-    var h = undoNote() + '<p class="lab">' + (fit.length ? 'Pick your van\'s template' : 'No template matches your van yet') + '</p>' + fit.map(function (t) { return tplOpt(t, true); }).join('') + tplNoneOpt();
+    var h = undoNote() + '<p class="lab">' + (fit.length ? worded('Pick your {van}\'s template', 'Pick your template') : worded('No template matches your {van} yet', 'No template matches your setup yet')) + '</p>' + fit.map(function (t) { return tplOpt(t, true); }).join('') + tplNoneOpt();
     if (wizTplAll) h += '<p class="lab tbr">All templates</p>' + tplBrowse(list);
     else if (list.length > fit.length) h += '<button class="b wide" data-act="tplall">See all templates (' + list.length + ')</button>';
     else if (tplsLoading) h += '<p class="mut wait">Looking for templates online...</p>';
@@ -761,7 +780,7 @@
     h.setAttribute('data-theme', theme); h.setAttribute('data-tone', tone);
     try { localStorage.cvTheme = theme; localStorage.cvMode = mode; } catch (e) {}
     var t = find(/^page title$/i, 'text');
-    document.title = t && t.state ? t.state : 'Caravan';
+    document.title = t && t.state ? t.state : defTitle();
     try { localStorage.cvTitle = document.title; } catch (e) {}   // for the sign-in page
     appIcon();
   }
@@ -785,7 +804,7 @@
         URL.createObjectURL(new Blob([JSON.stringify(man)], { type: 'application/manifest+json' }));
     } catch (e) {}
   }
-  function title() { var t = find(/^page title$/i, 'text'); return t && t.state ? t.state : 'Caravan'; }
+  function title() { var t = find(/^page title$/i, 'text'); return t && t.state ? t.state : defTitle(); }
 
   /* ----------------------------------------------------------------- home */
   function header() {
@@ -1168,7 +1187,8 @@
     if (auth.access) h += '<p class="mut">Everyone signs in once with the access password. Kiosks and admins don\'t need it.</p>';
     else h += '<div class="seg">' + [['control', 'Anyone'], ['view', 'View only'], ['off', 'Nobody']].map(function (o) {
         return '<button class="' + (auth.guest === o[0] ? 'sel' : '') + '" data-act="guest" data-n="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</div><p class="mut">' + ({ control: 'Anyone on the caravan Wi-Fi can switch things.', view: 'Anyone on the caravan Wi-Fi can look, but not switch.',
+      }).join('') + '</div><p class="mut">' + ({ control: worded('Anyone on the {van}\'s Wi-Fi can switch things.', 'Anyone on the same Wi-Fi as the unit can switch things.'),
+        view: worded('Anyone on the {van}\'s Wi-Fi can look, but not switch.', 'Anyone on the same Wi-Fi as the unit can look, but not switch.'),
         off: 'Only kiosks and admins.' })[auth.guest] + '</p>';
     h += accRow('Access password', auth.access ? 'On' : 'Off', 'acc', auth.access ? 'Change' : 'Set');
     if (accOpen === 'acc')
@@ -1225,7 +1245,7 @@
       h += '<div class="hero">' + ic('fire', 40) + '</div><h3>Welcome</h3>' +
         '<p>This unit talks to your RedVision display over Bluetooth. Check the battery and water and switch things from your phone.</p>' +
         '<p>Setup takes about five minutes. Sit where you can see the RedVision display.</p>' +
-        (t ? '<label>What should we call it?<input id="ttl" maxlength="32" placeholder="Caravan" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '"></label>' : '') +
+        (t ? '<label>What should we call it?<input id="ttl" maxlength="32" placeholder="' + esc(defTitle()) + '" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || defTitle())) + '"></label>' : '') + fittedSel() +
         (find(/^page theme$/i, 'select') ? '<p class="lab">Pick your colours</p><div class="sw4">' + Object.keys(THEMES).map(function (k) {
           var th = find(/^page theme$/i, 'select');
           return '<button class="swatch s-' + k + (String(th.state).toLowerCase() === k ? ' sel' : '') + '" data-act="theme" data-n="' + THEMES[k] + '"><i></i>' + THEMES[k] + '</button>';
@@ -1250,7 +1270,7 @@
       var cnt = names ? names.split('; ').filter(function (x) { return !GENERIC.test(x.split('=')[1] || '') && !/input|ignition|master|voltage|current|solenoid/i.test(x); }).length : 0;
       h += '<div class="hero">' + ic('list', 40) + '</div><h3>Your switches</h3>' +
         '<p>The unit reads your switch names from the display.</p>' +
-        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplWizard() + '<p class="mut">You can change these later in Settings, Your van.</p>' :
+        (names ? '<p class="okt">' + ic('check', 18) + ' Read ' + cnt + ' names.</p>' + tplWizard() + '<p class="mut">' + worded('You can change these later in Settings, Your {van}.', 'You can change these later in Settings, Your setup.') + '</p>' :
           ok ? (nfail && Date.now() - namesAt > 45000 ? '<p class="warnt">No names came back. Try again.</p>' : '') + '<button class="b wide acc" data-act="readnames">Read names now</button><p class="mut">Takes about half a minute.</p>' :
             '<p class="mut">Waiting for the connection to the display...</p>');
     } else if (step === 4) {
@@ -1266,13 +1286,13 @@
       h += '<div class="hero">' + ic('lock', 40) + '</div><h3>Admin password</h3>';
       if (codes) h += codesBox();
       else if (auth && auth.set) h += '<p class="okt">' + ic('check', 18) + ' Admin password set.</p><p class="mut">You can add family access and kiosk tablets later in Settings.</p>';
-      else h += '<p>This password protects the settings. Anyone on the caravan Wi-Fi can still use the switches until you change that.</p>' +
+      else h += '<p>' + worded('This password protects the settings. Anyone on the {van}\'s Wi-Fi can still use the switches until you change that.', 'This password protects the settings. Anyone on the same Wi-Fi as the unit can still use the switches until you change that.') + '</p>' +
         pwFields(false) + '<button class="b wide acc" data-act="pwsave">Save admin password</button>' +
         '<p class="mut">Next you get backup codes in case you forget it.</p>';
     } else {
       h += '<div class="hero">' + ic('star', 40) + '</div><h3>All done</h3>' +
         '<p>Bookmark this page, or add it to your home screen (Share, Add to Home Screen).</p>' +
-        '<p><b>Away from the van:</b> see the remote access guide.</p>' +
+        '<p><b>' + esc(worded('Away from the {van}:', 'Away from {name}:')) + '</b> see the remote access guide.</p>' +
         '<p class="mut">Everything here can be changed later under the gear icon.</p>';
     }
     var canNext = step === 1 ? !!(mac && mac.state) : step === 2 ? ok : step === 3 ? !!names : step === 5 ? !!(auth && auth.set && !codes) : true;
@@ -1472,8 +1492,8 @@
       '<p class="lab"><b>' + (!ios ? 'Android (this device)' : 'Android') + '</b></p>' + andSteps + '</section>';
     h += '<section class="glass card"><h3>' + ic('wifi', 20) + 'Which address to use</h3>' +
       '<p class="mut">The icon opens the address you added it from.</p>' +
-      '<p><b>In the van only:</b> <code translate="no">http://' + esc(here) + '</code> (this page now). Works on the caravan Wi-Fi.</p>' +
-      '<p><b>In the van and away, with Tailscale on your router:</b> the same address works anywhere while the Tailscale app is on.</p>' +
+      '<p><b>' + worded('In the {van} only:', 'Nearby only:') + '</b> <code translate="no">http://' + esc(here) + '</code> ' + worded('(this page now). Works on the {van}\'s Wi-Fi.', '(this page now). Works on the same Wi-Fi as the unit.') + '</p>' +
+      '<p><b>' + worded('In the {van} and away, with Tailscale on your router:', 'Nearby and away, with Tailscale on your router:') + '</b> the same address works anywhere while the Tailscale app is on.</p>' +
       (vpn ? '<p><b>With Tailscale on this unit:</b> <code translate="no">http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
         : '<p><b>With Tailscale on this unit:</b> use the unit\'s Tailscale address, shown in Settings, Connection, Tailscale once it is connected.</p>') +
       '<p class="mut">Start the address with <b>http://</b>, not https.</p></section>';
@@ -1485,8 +1505,8 @@
       '<b>Off</b> leaves the display to the RedVision app.</p>' +
       '<p class="mut">Switches only work while connected. On Connect when in use, the RedVision app can connect about 2 minutes after you close the page and app.</p></section>';
     h += '<section class="glass card"><h3>' + ic('list', 20) + 'Switches and names</h3>' +
-      '<p class="mut">Names come from RedVision. Change them in Settings, Your van, Switches and template. ' +
-      'Circuits RedVision runs itself aren\'t listed. <b>Option</b> marks circuits only some vans have.</p></section>';
+      '<p class="mut">' + worded('Names come from RedVision. Change them in Settings, Your {van}, Switches and template. Circuits RedVision runs itself aren\'t listed.',
+        'Names come from RedVision. Change them in Settings, Your setup, Switches and template. Circuits RedVision runs itself aren\'t listed.') + ' <b>Option</b> marks circuits that aren\'t always fitted.</p></section>';
     h += '<section class="glass card"><h3>' + ic('lock', 20) + 'Access and passwords</h3>' +
       '<p class="mut">Settings need the admin password.</p>' +
       '<p class="mut">If you forget the admin password, use a backup code. ' +
@@ -1529,12 +1549,13 @@
     }
     var pg = SPAGES.filter(function (p) { return p[0] === spage; })[0];
     if (!pg) return settingsList();
-    var h = '<header>' + back('settings') + '<div class="hd"><h1>' + pg[2] + '</h1></div></header><main class="pg">';
+    var h = '<header>' + back('settings') + '<div class="hd"><h1>' + esc(spageName(pg)) + '</h1></div></header><main class="pg">';
     if (spage === 'van') {
       if (!tpls) loadTemplates();
       var ctpl = curTpl().name, f = txt(/active faults/i) || 'None', bad = !/^none$/i.test(f);
-      h += undoNote() + rows('', navRow('view', 'customise', 'list', 'Switches and template',
-        { t: newerTpl() ? 'Newer template available' : !ctpl ? 'No van template chosen yet' : ctpl === 'None' ? 'Names from RedVision' : ctpl + ' template' }) +
+      var fs = fittedSel();
+      h += undoNote() + (fs ? '<section class="glass card">' + fs + '</section>' : '') + rows('', navRow('view', 'customise', 'list', 'Switches and template',
+        { t: newerTpl() ? 'Newer template available' : !ctpl ? 'No template chosen yet' : ctpl === 'None' ? 'Names from RedVision' : ctpl + ' template' }) +
         subRows(['loads', 'aircon']) +
         '<div class="srow">' + ic('shield', 22) + '<div><b>Faults</b><span' + (bad ? ' class="w"' : '') + '>' + esc(f) + '</span></div></div>') +
         rows('RedVision settings', subRows(['master', 'battery', 'charger', 'night', 'storage']));
@@ -1738,7 +1759,7 @@
     if (!now) return '';
     var on = masterLook().shown;
     var h = '<section class="glass card"><p>Master power: <b>' + esc(now) + '</b></p>' +
-      '<p class="mut">RedVision\'s Master Switch, the same as the power button on the display. Off turns off every output your van has on it and locks them until it is on again.</p>';
+      '<p class="mut">RedVision\'s Master Switch, the same as the power button on the display. Off turns off every output on it and locks them until it is on again.</p>';
     if (on) h += '<p class="mut">' + MASTER_RISK + '</p>';
     if (!isAdmin() || !find(/^page layout 1$/i, 'text')) return h + '</section>';
     return h + '<button class="b wide" data-act="mastershow" data-n="' + (on ? 'off">Hide master power' : 'on">Show master power') + '</button>' +
@@ -1848,7 +1869,7 @@
     SPAGES.forEach(function (p) {
       var sub = spageNote(p[0]);
       if (sub === null) return;
-      h += navRow('view', 'settings/' + p[0], p[1], p[2], sub);
+      h += navRow('view', 'settings/' + p[0], p[1], spageName(p), sub);
     });
     return h + '</div></main>';
   }
@@ -1990,7 +2011,7 @@
     if (!th && !md && !t) return '';
     var cur = th && th.state ? String(th.state).toLowerCase() : 'autumn';
     var h = '<section class="glass card">' + (admin ? '' : '<h3>' + ic('palette', 20) + 'Appearance</h3>');
-    if (t) h += '<label>Title<div class="row"><input id="ttl" maxlength="32" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || 'Caravan')) + '">' +
+    if (t) h += '<label>Title<div class="row"><input id="ttl" maxlength="32" value="' + esc(edit.ttl !== undefined ? edit.ttl : (t.state || defTitle())) + '">' +
       '<button class="b" data-act="ttlsave">Save</button></div></label>';
     if (th) {
       h += '<p class="lab">Colours</p><div class="sw4">';
@@ -2060,9 +2081,9 @@
           '<button class="bub pk" data-act="pick" data-n="' + esc(k) + '" aria-label="Choose icon">' + ic(c.i, 20) + '</button>') +
         '<input data-key="' + esc(k) + '" maxlength="24" value="' + esc(c.n) + '" placeholder="' + esc(c.auto) + '">' +
         (slotTag(c.cfg) ? '<span class="fx" title="' + esc(c.cfg) + '">' + esc(slotTag(c.cfg)) + '</span>' : '') +
-        (c.fixed || k === 'master' ? '' : c.uo ? '<span class="fx" title="Only some vans have this. Show it if yours does">Option</span>' :
+        (c.fixed || k === 'master' ? '' : c.uo ? '<span class="fx" title="Not always fitted. Show it if you have it">Option</span>' :
           '<button class="fx tg' + (c.o ? ' sel' : '') + '" data-act="opttog" data-n="' + esc(k) + '" aria-pressed="' + !!c.o + '" title="' +
-          (c.o ? 'Only on some vans, so templates hide it. Tap to clear' : 'Tap if only some vans of this model have it') + '">Option</button>') +
+          (c.o ? 'Not always fitted, so templates hide it. Tap to clear' : 'Tap if some of this model don\'t have it') + '">Option</button>') +
         (c.fixed ? '<span class="fx" title="RedVision holds this circuit on or off itself, so switching it here does nothing">Fixed</span>' : '') +
         (c.tank ? '<span class="mv"><button data-act="tmove" data-n="' + esc(k) + '" data-d="-1" aria-label="Move up"' + (ti === 0 ? ' disabled' : '') + '>' + ic('up', 18) + '</button>' +
           '<button data-act="tmove" data-n="' + esc(k) + '" data-d="1" aria-label="Move down"' + (ti === custTanks.length - 1 ? ' disabled' : '') + '>' + ic('down', 18) + '</button></span>' : '') +
@@ -2276,7 +2297,8 @@
   var SITE_QR = { size: 25, rows: 'fea5bf8 8254a08 ba5bae8 ba99ae8 bafbae8 82c0208 feaabf8 00c4000 8bcd7c8 785f4d0 db915e0 64aadb0 a6d6778 adc9890 2f9f9e0 00549b0 da6cfe0 00e7880 fec0a80 824a8f8 bab6fe8 ba29738 ba7fe50 82353f0 fe8d038'.split(' ') };   // https://openarc.au, which links to both stores
   function storeCard() {
     return '<section class="glass card"><h3>Get the app</h3>' +
-      '<p class="mut">Openarc Remote is an optional paid app for iPhone and Android. You don\'t need it: this page is free and will stay free, on the van\'s Wi-Fi and over Tailscale.</p>' +
+      '<p class="mut">' + worded('Openarc Remote is an optional paid app for iPhone and Android. You don\'t need it: this page is free and will stay free, on the {van}\'s Wi-Fi and over Tailscale.',
+        'Openarc Remote is an optional paid app for iPhone and Android. You don\'t need it: this page is free and will stay free, on the same Wi-Fi as the unit and over Tailscale.') + '</p>' +
       '<div class="stores">' +
       '<a href="https://apps.apple.com/app/id6848922802" target="_blank" rel="noopener"><img class="apl" alt="Download on the App Store" src="data:image/svg+xml,' + encodeURIComponent(APPLE_BADGE) + '"></a>' +
       '<a href="https://play.google.com/store/apps/details?id=app.openarc.remote" target="_blank" rel="noopener"><img class="gpl" alt="Get it on Google Play" src="data:image/png;base64,' + GOOGLE_BADGE + '"></a></div>' +
@@ -2345,6 +2367,23 @@
     var h = '<label>' + label + '<select data-act="sel" data-n="' + esc(e.name) + '">';
     (opts[e.name] || [e.state]).forEach(function (o) { h += '<option value="' + esc(o) + '"' + (o === e.state ? ' selected' : '') + '>' + esc(o) + '</option>'; });
     return h + '</select></label>';
+  }
+  // What the unit is fitted in, on the first Settings page and in the setup.
+  function fittedSel() {
+    var h = scrSel(/^fitted in$/i, 'Fitted in');
+    if (!h || !unitNamed() || ownName() || view === 'setup' && (edit.ttl || '').trim() && !isFitted(edit.ttl)) return h;
+    var m = 'Give the unit a name to use it here.';
+    return h + '<p class="mut">' + (view === 'setup' ? m : '<button class="lnk" data-act="view" data-n="settings/look">' + m + '</button>') + '</p>';
+  }
+  // A title that is only one of the choices follows the choice. A name the owner typed stays.
+  function setFitted(o) {
+    var e = find(/^fitted in$/i, 'select'), t = find(/^page title$/i, 'text');
+    if (e) e.state = o;
+    if (!t || !isFitted(o) || t.state && !isFitted(t.state)) return;
+    if (edit.ttl !== undefined && isFitted(edit.ttl)) edit.ttl = undefined;
+    if (t.state === o) return;
+    t.state = o; applyLook();
+    post('text', t.name, 'set', '?value=' + encodeURIComponent(o));
   }
   function scrNum(rx, label, from, to, step, unit) {
     var e = find(rx, 'number');
@@ -2516,7 +2555,7 @@
     }
     else if (a === 'vpnreconnect') {
       var r2 = find(/vpn reconnect/i, 'button');
-      if (r2 && confirm('Reconnect remote access? Phones away from the van drop off until it is back.'))
+      if (r2 && confirm(worded('Reconnect remote access? Phones away from the {van} drop off until it is back.', 'Reconnect remote access? Phones away from {name} drop off until it is back.')))
         post('button', r2.name, 'press').then(function () { say('Reconnecting remote access...'); }).catch(function () {});
     }
     else if (a === 'settz') setTz().then(function () { say('Timezone set to this device\'s.'); }).catch(function () {});
@@ -2605,13 +2644,13 @@
       if (s) { s.state = n; applyLook(); post('select', s.name, 'set', '?option=' + encodeURIComponent(n)); }
     }
     else if (a === 'ttlsave') {
-      var te = find(/^page title$/i, 'text'), tv = (edit.ttl !== undefined ? edit.ttl : '').trim() || 'Caravan';
+      var te = find(/^page title$/i, 'text'), tv = (edit.ttl !== undefined ? edit.ttl : (te || {}).state || '').trim() || defTitle();
       if (te) post('text', te.name, 'set', '?value=' + encodeURIComponent(tv)).then(function () { edit.ttl = undefined; say('Title saved.'); });
     }
     else if (a === 'wiznext' || a === 'wiznext2') {
       if (step === 0 && edit.ttl !== undefined) {
         var tt = find(/^page title$/i, 'text');
-        if (tt) post('text', tt.name, 'set', '?value=' + encodeURIComponent(edit.ttl.trim() || 'Caravan'));
+        if (tt) post('text', tt.name, 'set', '?value=' + encodeURIComponent(edit.ttl.trim() || defTitle()));
         edit.ttl = undefined;
       }
       if (step === 1) {   // pairing needs the unit to stay connected
@@ -2732,6 +2771,7 @@
   });
   document.addEventListener('change', function (ev) {
     var t = ev.target;
+    if (t.getAttribute('data-act') === 'sel' && /^fitted in$/i.test(t.getAttribute('data-n'))) setFitted(t.value);
     if (t.getAttribute('data-act') === 'sel')
       post('select', t.getAttribute('data-n'), 'set', '?option=' + encodeURIComponent(t.value));
     if (t.getAttribute('data-adv')) adv[t.getAttribute('data-adv')] = t.value;

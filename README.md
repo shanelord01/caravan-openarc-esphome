@@ -2,7 +2,7 @@
 
 **Remote access for REDARC RedVision**
 
-Openarc puts your caravan's RedVision system on a web page. Check the battery, charging and water tanks, and switch lights and pumps, from a phone, tablet or computer on the van's Wi-Fi. It works with Home Assistant, and with Tailscale for access away from the van.
+Openarc puts the RedVision system in your caravan, camper or 4WD on a web page. Check the battery, charging and water tanks, and switch lights and pumps, from a phone, tablet or computer on the same Wi-Fi. It works with Home Assistant, and with Tailscale for access from anywhere.
 
 It runs on a small ESP32-S3 board (M5Stack Atom or Freenove) powered by USB, and connects to the RedVision display over Bluetooth. Once it's on your Wi-Fi, open `http://openarc.local`.
 
@@ -20,7 +20,7 @@ It runs on a small ESP32-S3 board (M5Stack Atom or Freenove) powered by USB, and
 
 You need a REDARC RedVision display and a Manager with TVMS Rogues. The TVMS1280 works too: one owner has confirmed their switches and tanks with version 1.09.09.
 
-Switches and tanks are read from RedVision, so it isn't tied to one brand of van. [Templates](templates) fill in names, icons and the All Lights switch for a brand or model. Zone RV is the only one so far. You can save your own setup as a template and share it.
+Switches and tanks are read from RedVision, so it isn't tied to one brand. [Templates](templates) fill in names, icons and the All Lights switch for a brand or model. Zone RV is the only one so far. You can save your own setup as a template and share it.
 
 ## Features
 
@@ -31,9 +31,9 @@ Switches and tanks are read from RedVision, so it isn't tied to one brand of van
 - **Switches and dimming:** lights, pumps, fridge, inverter and other outputs. Rename, hide or change the icon of any switch, and set brightness on lights that dim.
 - **RedVision settings:** battery type and size, current limits, alarms, Touring and Storage modes, and night mode.
 - **Storage profile:** lowers the AC current limit and turns off every switch except the ones you choose to leave on.
-- **Access control:** an admin password for settings, an optional password for family and friends, and a kiosk mode for a tablet in the van. [Access and passwords](docs/sign-in.md).
-- **Remote access:** Tailscale on your caravan router, or on the unit itself with an AtomS3R or Freenove board. [Set it up](docs/remote-access.md).
-- **Openarc Remote app (optional, paid):** another way to reach the van from your phone, with no Tailscale account. You don't need it: the unit's web page is free and will stay free, on the van's Wi-Fi and over Tailscale. The app is on the [App Store](https://apps.apple.com/app/id6848922802) and [Google Play](https://play.google.com/store/apps/details?id=app.openarc.remote), and details are at [openarc.au](https://openarc.au).
+- **Access control:** an admin password for settings, an optional password for family and friends, and a kiosk mode for a wall tablet. [Access and passwords](docs/sign-in.md).
+- **Remote access:** Tailscale on your router, or on the unit itself with an AtomS3R or Freenove board. [Set it up](docs/remote-access.md).
+- **Openarc Remote app (optional, paid):** another way to reach the unit from your phone, with no Tailscale account. You don't need it: the unit's web page is free and will stay free, on the same Wi-Fi as the unit and over Tailscale. The app is on the [App Store](https://apps.apple.com/app/id6848922802) and [Google Play](https://play.google.com/store/apps/details?id=app.openarc.remote), and details are at [openarc.au](https://openarc.au).
 - **Home Assistant:** once you add the unit, its entities are created automatically. [Set it up](docs/home-assistant.md).
 - **AtomS3R screen:** battery, charging, tanks and connection status, plus a QR code for the page. [The screen](docs/screen.md).
 - **Appearance:** four seasonal colour themes, in light or dark.
@@ -42,7 +42,7 @@ Switches and tanks are read from RedVision, so it isn't tied to one brand of van
 ### Air conditioner (Zone RV, AtomS3R only)
 
 > [!WARNING]
-> **Air conditioner control is unreliable.** Expect missed commands, and don't count on it when you're away from the van.
+> **Air conditioner control is unreliable.** Expect missed commands, and don't count on it when you're away.
 
 The AtomS3R can send infrared commands to the Webasto air conditioner in Zone RV vans. There are two limits:
 
@@ -57,7 +57,7 @@ It's off by default. See [air conditioner](docs/aircon.md) before turning it on.
 |---|---|
 | **Board** | M5Stack AtomS3 Lite (cheapest), M5Stack AtomS3R, or Freenove ESP32-S3-WROOM (N8R8). Choose the AtomS3R or Freenove to run Tailscale on the unit itself or use the Openarc Remote app. The app is optional. See [which board to buy](docs/install.md#which-board-to-buy). |
 | **Power** | A USB-C cable and a USB socket near the RedVision display. |
-| **Wi-Fi** | Your caravan's router or a phone hotspot. |
+| **Wi-Fi** | A router or a phone hotspot. |
 | **Computer** | Chrome or Edge, for the first install only. |
 
 ## Get started
@@ -66,7 +66,7 @@ It's off by default. See [air conditioner](docs/aircon.md) before turning it on.
 2. **[Set it up](docs/install.md#set-it-up):** pair with the display and choose an admin password.
 3. **[Add it to your home screen](docs/home-screen.md).**
 
-If you're storing the van away from home, read [security](docs/security.md) too.
+If it's stored away from home, read [security](docs/security.md) too.
 
 ## Updates
 
@@ -76,12 +76,12 @@ The unit checks for updates twice a day. When the home page shows **Update ready
 
 - [Troubleshooting](docs/troubleshooting.md)
 - [Wiki](https://github.com/shanelord01/caravan-openarc-esphome/wiki): every feature, with screenshots
-- [Discussions](https://github.com/shanelord01/caravan-openarc-esphome/discussions): questions and van templates
+- [Discussions](https://github.com/shanelord01/caravan-openarc-esphome/discussions): questions and templates
 
 ## For developers
 
 - Firmware: [`firmware/`](firmware), with one file per board. Shared config is in `caravan-common.yaml`, and switches and tanks are in `caravan-switches.yaml`.
-- Van templates: [`templates/`](templates), including the format and how to add a van.
+- Templates: [`templates/`](templates), including the format and how to add one.
 - Components:
   - [`components/redarc_rbus`](components/redarc_rbus): REDARC Bluetooth bridge
   - [`components/caravan_auth`](components/caravan_auth): sign-in, access levels, backup codes and kiosks

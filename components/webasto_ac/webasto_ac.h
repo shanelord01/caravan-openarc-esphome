@@ -68,7 +68,7 @@ class WebastoAC final : public climate_ir::ClimateIR {
   const char *refuse_(const climate::ClimateCall &call) {
     // The same rules for every change from the page, the screen or Home Assistant.
     if (!this->enabled_->state) return "air conditioner control is off in Settings";
-    if (this->van_template_->state.rfind("Zone RV", 0) != 0) return "the air conditioner needs the Zone RV van template";
+    if (this->van_template_->state.rfind("Zone RV", 0) != 0) return "the air conditioner needs the Zone RV template";
     // Off needs neither 240 V nor the display link: an Off frame is safe to send at any time, and
     // a running aircon must always be stoppable without its handheld remote.
     if (call.get_mode().has_value() && *call.get_mode() == climate::CLIMATE_MODE_OFF) return nullptr;

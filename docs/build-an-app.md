@@ -8,16 +8,16 @@ The unit is ESPHome firmware, so most of the API is ESPHome's own [web server AP
 
 | Route | Who it's for | Access |
 |---|---|---|
-| The van Wi-Fi, at the unit's address or `openarc.local` | Any phone or computer on the van's network | Whatever the sign-in gives it, like the page (see [access](sign-in.md)) |
+| The unit's Wi-Fi, at the unit's address or `openarc.local` | Any phone or computer on that network | Whatever the sign-in gives it, like the page (see [access](sign-in.md)) |
 | Remote access through [Tailcat](https://tailcat.dev) | Phones paired with the unit | Family access: see everything, switch outputs and lights, run the aircon. No settings |
 
-Through Tailcat a paired phone needs no password. On the van Wi-Fi it is like any other device. The unit knows it by its Tailcat key, whatever cookie it sends, and never gives it admin.
+Through Tailcat a paired phone needs no password. On the unit's Wi-Fi it is like any other device. The unit knows it by its Tailcat key, whatever cookie it sends, and never gives it admin.
 
 Remote access needs a unit with remote access turned on (the AtomS3R or the Freenove board) and a Tailcat client in your app. The unit's side of Tailcat is described in [esphome-tailcat](https://github.com/shanelord01/esphome-tailcat/blob/main/docs/tailcat.md).
 
 ## Pairing
 
-Pairing happens on the van Wi-Fi, and the van's admin approves each phone.
+Pairing happens on the unit's Wi-Fi, and the unit's admin approves each phone.
 
 1. The admin opens Settings, **Connection**, **Openarc Remote**, and taps **Pair a phone**. The page shows a QR code that lasts 5 minutes.
 2. The app scans it and reads the link.
@@ -42,11 +42,11 @@ The payload is base64url (no padding) of a JSON object:
 | `a` | The unit's Tailcat address. It holds a pre-shared key, so keep it like a password |
 | `c` | The one-time code: 22 characters, used once, gone after 5 minutes |
 | `n` | The unit's name |
-| `l` | The unit's address on the van Wi-Fi, such as `192.168.4.20` |
+| `l` | The unit's address on its Wi-Fi, such as `192.168.4.20` |
 
 ### GET /app/v1/info
 
-Open to anyone on the van Wi-Fi. A unit without remote access answers `404`.
+Open to anyone on the unit's Wi-Fi. A unit without remote access answers `404`.
 
 ```json
 {"unit": "a0:b1:c2:d3:e4:f5", "name": "Openarc", "firmware": "1.09.00", "api": 1, "key": "1A2B3C4D5E6F7A8B"}
@@ -68,7 +68,7 @@ Send `"k": 2` only when the QR code has it. `public_key` is your app's Tailcat n
 |---|---|
 | `202 {"request": "<16 hex>", "check": "5PPF-FDA9-5FYY", "k": 2, "expires_in": 300}` | Waiting for the admin. Show the check code |
 | `400` | The request isn't valid |
-| `403` | Sent through Tailcat. Pairing is on the van Wi-Fi only |
+| `403` | Sent through Tailcat. Pairing is on the unit's Wi-Fi only |
 | `410` | The code is wrong, used or expired. Ask for a new QR code |
 | `429` with `wait` | Too many wrong codes from this phone, or four requests are open. Try again after `wait` seconds |
 
@@ -78,7 +78,7 @@ The check code is SHA-256 of these bytes, one after the other: the 14 characters
 
 To check your code, the key `000102...1e1f` (32 bytes, counting up from 0) with 22 times `A` as `c` gives `5PPF-FDA9-5FYY`.
 
-When the QR code has no `k`, leave it out of the request. Older firmware and its page use a short code: SHA-256 of the 32 raw bytes of your node key, first 3 bytes in upper case hex, split `XXX-XXX`. When the QR code has `"k": 2`, never show the short code: the long one is what stops another device on the van Wi-Fi from posing as your phone.
+When the QR code has no `k`, leave it out of the request. Older firmware and its page use a short code: SHA-256 of the 32 raw bytes of your node key, first 3 bytes in upper case hex, split `XXX-XXX`. When the QR code has `"k": 2`, never show the short code: the long one is what stops another device on the unit's Wi-Fi from posing as your phone.
 
 A wrong code while a QR code is open counts as a wrong password try, with the same wait (see [security](security.md)).
 
@@ -100,7 +100,7 @@ The admin can remove one phone in Settings, **Connection**, **Openarc Remote**, 
 
 ## Reading and switching
 
-Through Tailcat, the unit's address is `fd7a:115c:a1e0::/48` followed by the first 10 bytes of its Tailcat WireGuard public key (`p` in its address), in brackets in a URL: `http://[fd7a:115c:a1e0:...]/`. On the van Wi-Fi, use `l` from the QR code, or `openarc.local`.
+Through Tailcat, the unit's address is `fd7a:115c:a1e0::/48` followed by the first 10 bytes of its Tailcat WireGuard public key (`p` in its address), in brackets in a URL: `http://[fd7a:115c:a1e0:...]/`. On the unit's Wi-Fi, use `l` from the QR code, or `openarc.local`.
 
 Entity paths are ESPHome's: `/<domain>/<name>` with the entity's name, URL encoded.
 
@@ -109,19 +109,19 @@ Entity paths are ESPHome's: `/<domain>/<name>` with the entity's name, URL encod
 | `GET /sensor/Battery%20Voltage` | One reading: `{"id": "sensor/Battery Voltage", "value": 12.84, "state": "12.840 V"}` |
 | `POST /switch/Module%201%20Output%203/turn_on` | Also `turn_off` and `toggle` |
 | `POST /number/Module%201%20Output%206%20Brightness/set` with body `value=40` | A dimmable light's brightness, 1 to 100 |
-| `POST /climate/Air%20Conditioner/set` with body `mode=COOL` or `target_temperature=24` | The aircon, where the van has one |
+| `POST /climate/Air%20Conditioner/set` with body `mode=COOL` or `target_temperature=24` | The aircon, where there is one |
 | `POST /button/Check%20Now/press` | Read the display now, when nothing keeps it connected |
 | `GET /events` | Live updates (below) |
 
 Post form fields as `application/x-www-form-urlencoded`. Send a `Content-Length` on every POST, 0 for an empty body: without it the unit answers `411`. A request that isn't allowed gets `401` (sign in first) or `403` with a JSON `error` to show the user.
 
-Turning on an output that RedVision's Master Switch holds off gets `423`, with a JSON `error` and `"locked": true`. The same goes for `toggle` and for setting its brightness, since a level turns the light on. The unit sends nothing to the van, then sends the switch's real state again on `/events`. `All Lights` gets `423` only when every light in it is locked. Otherwise it switches the rest. Turning off always works. In the first seconds after the unit connects to the display it also sends no switch-on until the van has reported that output: the answer is `200`, and the real state follows on `/events`.
+Turning on an output that RedVision's Master Switch holds off gets `423`, with a JSON `error` and `"locked": true`. The same goes for `toggle` and for setting its brightness, since a level turns the light on. The unit sends nothing to RedVision, then sends the switch's real state again on `/events`. `All Lights` gets `423` only when every light in it is locked. Otherwise it switches the rest. Turning off always works. In the first seconds after the unit connects to the display it also sends no switch-on until RedVision has reported that output: the answer is `200`, and the real state follows on `/events`.
 
 POSTs, and reads from a device that isn't signed in, are refused when the `Host` header names another website. An IP address, a single-word name, or a name ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box`, `.router` or `.ts.net` is fine. Apps that send no `Origin` header pass the cross-site check.
 
 ### What family access can change
 
-Switching an output, `All Lights`, a light's brightness, the aircon, `Check Now`, `Page Theme` and `Page Mode`. Master power needs the admin's OK for each phone (below). Everything else, such as `Display Connection`, `Battery Type` or `Restart`, needs the admin, signed in on the van Wi-Fi.
+Switching an output, `All Lights`, a light's brightness, the aircon, `Check Now`, `Page Theme` and `Page Mode`. Master power needs the admin's OK for each phone (below). Everything else, such as `Display Connection`, `Battery Type` or `Restart`, needs the admin, signed in on the unit's Wi-Fi.
 
 ### Master power (Beta)
 
@@ -134,14 +134,14 @@ A paired phone can turn RedVision's Master Switch on or off from anywhere, if th
    ```
 
    `state` is `on`, `off`, `partly` when the IO modules differ, or `unknown`. `change` is the last change the unit accepted, from a phone, the page or Home Assistant, or `null` if there has been none since it started. Without `"anywhere": true` the unit runs 1.09.10, see below.
-2. Straight away, `POST /app/v1/master/set` with `do=on` or `do=off`, `id=<16 lowercase hex you make for this press>` and `ticket=<from step 1>`. Send no `Origin` header. The unit answers `202 {"id": "<id>"}` and sends the command to the van once.
+2. Straight away, `POST /app/v1/master/set` with `do=on` or `do=off`, `id=<16 lowercase hex you make for this press>` and `ticket=<from step 1>`. Send no `Origin` header. The unit answers `202 {"id": "<id>"}` and sends the command to RedVision once.
 
-   If step 1 took more than a few seconds, stop and let the user press again. The ticket works for 15 seconds, and only until master power changes or the unit accepts another change. So a request held up on a slow link can't switch the van later. The same `id` again, while it is still the last change, gets the same `202` and nothing more is sent.
+   If step 1 took more than a few seconds, stop and let the user press again. The ticket works for 15 seconds, and only until master power changes or the unit accepts another change. So a request held up on a slow link can't switch it later. The same `id` again, while it is still the last change, gets the same `202` and nothing more is sent.
 3. Read `GET /app/v1/master` until `change.status` is `done` or `unconfirmed`. `done` means every module the command went to reports it. `unconfirmed` means 10 seconds passed without that. The change may still have worked, so tell the user to check the display. If the `id` isn't yours, someone made a newer change, and `null` means the unit has restarted: show `state` and stop waiting.
 
 Never send a request again by yourself. If the answer is lost, read the state and look for your `id`.
 
-**Turning master power off can cut the van's internet, or the unit's own power, if they are on the Master Switch. It can't be turned back on from away then.** Tell the user before you turn it off.
+**Turning master power off can cut the internet, or the unit's own power, if they are on the Master Switch. It can't be turned back on from away then.** Tell the user before you turn it off.
 
 **Shown or hidden:** the admin chooses on the unit's page, as for the other switches. In the `Page Layout` texts it is the entry `master~<name>~<icon>~1`. Show master power only when that entry's fourth field is `1` and `allowed` is true. No entry means hidden.
 
@@ -153,9 +153,9 @@ Refusals have a `reason` next to the `error`:
 | `409` | `not_connected` to the display, `storage_mode`, `no_master` (no module has reported one), `busy` (another change is under way), `stale` (the ticket is too old, or master power changed since) |
 | `400` | The request isn't valid |
 
-**Units on 1.09.10** only take it on the van Wi-Fi, with a one-time token. Later firmware still accepts this. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat, answers `{"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}`. Then `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the van Wi-Fi and not through Tailcat, with no `Origin` header, answers `202 {"id": "<id>"}`. Extra refusals: `403` `not_wifi`, `409` `no_wifi` (the unit isn't on the van Wi-Fi), `410` `token` (missing, wrong, used or older than 15 seconds), and `429` with `wait` after too many wrong tokens or passwords.
+**Units on 1.09.10** only take it on the unit's Wi-Fi, with a one-time token. Later firmware still accepts this. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat, answers `{"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}`. Then `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the unit's Wi-Fi and not through Tailcat, with no `Origin` header, answers `202 {"id": "<id>"}`. Extra refusals: `403` `not_wifi`, `409` `no_wifi` (the unit isn't on Wi-Fi), `410` `token` (missing, wrong, used or older than 15 seconds), and `429` with `wait` after too many wrong tokens or passwords.
 
-### Signing in on the van Wi-Fi
+### Signing in on the unit's Wi-Fi
 
 An app that isn't paired can sign in like the page: `POST /auth/login` with `password=<password>` (add `keep=0` for a sign-in that ends when the app closes). The unit sets a cookie. Send it back with each request. `GET /auth/state` says where you stand:
 
@@ -183,7 +183,7 @@ A phone loses the stream when it sleeps or changes network. Reconnect when the a
 
 ## What the readings mean
 
-The list of entities and what each one is: [Home Assistant, what you get](home-assistant.md#what-you-get). Only the entities a van has appear: if `/sensor/Module%202%20Tank%201` gives `404`, that tank isn't there.
+The list of entities and what each one is: [Home Assistant, what you get](home-assistant.md#what-you-get). Only the entities a unit has appear: if `/sensor/Module%202%20Tank%201` gives `404`, that tank isn't there.
 
 Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Battery Current` and `Battery Power` are negative while the battery discharges. A sensor the unit has no reading for yet has `value` null and `state` `NA`.
 

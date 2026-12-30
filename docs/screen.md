@@ -1,12 +1,12 @@
 # The AtomS3R's screen
 
-The AtomS3R has a small screen. It shows the van at a glance, and the address of the page as a QR code to open on a phone.
+The AtomS3R has a small screen. It shows everything at a glance, and the address of the page as a QR code to open on a phone.
 
 ## Pages
 
 | Page | What it shows |
 |---|---|
-| Battery | Charge, voltage, current, charging stage and temperature, and what the van is drawing |
+| Battery | Charge, voltage, current, charging stage and temperature, and how much the loads are drawing |
 | Charging | Solar, mains and vehicle charging |
 | Tanks | Each tank's level |
 | Aircon | The air conditioner, when it's turned on (see [air conditioner](aircon.md)) |

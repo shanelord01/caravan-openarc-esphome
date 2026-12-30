@@ -6,7 +6,7 @@ The page has three kinds of access. You set them up in Settings, **Access**, on 
 |---|---|
 | Admin | Everything: Wi-Fi, connection, pairing, switches, remote access, updates, passwords and kiosks |
 | Family and friends | See the page, switch things, dim lights, use the air conditioner, and change the colours and light or dark |
-| Kiosk | A tablet that stays on in the van as a control panel: the same as family and friends, and always signed in |
+| Kiosk | A tablet that stays on as a control panel: the same as family and friends, and always signed in |
 
 <p align="center"><img src="images/signin.png" width="260" alt="The sign-in page"></p>
 
@@ -21,8 +21,8 @@ You choose the admin password during setup. Settings other than the colours and 
 
 Choose on the **Who can use this page** card in Settings, **Access**:
 
-- **Anyone:** anyone on the caravan Wi-Fi can see the page and switch and dim things, without signing in. This is the setting after setup.
-- **View only:** anyone on the caravan Wi-Fi can see the page, but not switch things.
+- **Anyone:** anyone on the same Wi-Fi as the unit can see the page and switch and dim things, without signing in. This is the setting after setup.
+- **View only:** anyone on the same Wi-Fi as the unit can see the page, but not switch things.
 - **Nobody:** only kiosks and admins can open the page.
 
 ## Access password
@@ -42,7 +42,7 @@ The page can't keep the tablet's screen on or stop people leaving the page. Use 
 
 ## Backup codes
 
-When you first set the admin password, the page shows **8 backup codes**. Each one signs you in as admin once if you forget the password. Save them somewhere away from the van, such as a note on your phone or a photo. They are only shown once.
+When you first set the admin password, the page shows **8 backup codes**. Each one signs you in as admin once if you forget the password. Save them somewhere away from the unit, such as a note on your phone or a photo. They are only shown once.
 
 To make a new set, tap **New codes** next to **Backup codes** on the **Admin** card, and type the admin password. The old codes stop working.
 
@@ -57,11 +57,11 @@ To make a new set, tap **New codes** next to **Backup codes** on the **Admin** c
 2. Hold it for 10 seconds, then let go. No light shows that it worked: open the page to check. On an AtomS3R, the screen counts down and says when to let go.
 3. Both passwords, the backup codes, kiosks and every sign-in are cleared. Open the page and set a new admin password within 30 minutes. After that, the unit won't take one until it restarts.
 
-Anyone in the van can do this, so keep the unit somewhere out of reach of visitors.
+Anyone who can reach the unit can do this, so keep the unit somewhere out of reach of visitors.
 
 ## What the passwords cover
 
-For the whole picture, including remote access and a van stored away from home, see [security](security.md).
+For the whole picture, including remote access and storage away from home, see [security](security.md).
 
 The passwords protect the page. They do not cover:
 

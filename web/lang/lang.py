@@ -65,11 +65,8 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          'Switches work while the unit is connected to the display. Connecting...',
          'Locked by Master Switch', 'Locked by Master Switch. To unlock, press the power button on the display twice.',
          'wants to pair', 'Master power off', 'Master power partly off', 'Partly off', 'Asks before turning off',
-         'Master power can only be switched by an admin on the van Wi-Fi.',
-         'Turn master power on?\n\nOutputs that were on before it went off can come back on.',
-         'Turn master power off?\n\nEvery output your van has on the Master Switch turns off. That can include the fridge, water pump and lights.',
-         'Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge. It works on the van Wi-Fi, or from anywhere if your router shares the van\'s network over Tailscale.',
-         'Can switch master power on the van Wi-Fi (Beta)', 'Can\'t switch master power', 'Don\'t allow']
+         'Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge, from anywhere.',
+         'Can switch master power (Beta)', 'Can\'t switch master power', 'Don\'t allow']
 
 
 def load(p):
@@ -80,12 +77,29 @@ def write(p, d):
     pathlib.Path(p).write_text(json.dumps(d, ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
 
 
+# What the unit can be fitted in, as caravan_ui.js words it.
+FITTED = ['van', 'camper', 'motorhome', '4WD']
+
+
+def fitted_texts(src):
+    """Both wordings of each worded('...', '...') in caravan_ui.js: the first once for each thing the
+    unit can be fitted in, so a language can word each one its own way. A second wording with a name
+    in it gives way to "unit" while the unit has no name."""
+    out = set()
+    s = r"'((?:[^'\\\n]|\\.)*)'"
+    for a, b in re.findall(r'\bworded\(' + s + r',\s*' + s + r'\)', src):
+        a, b = (x.replace("\\'", "'") for x in (a, b))
+        out.update(a.replace('{van}', w) for w in FITTED + ['unit'] * ('{name}' in b))
+        out.add(b)
+    return out
+
+
 def source_texts():
     """Whole pieces of text in caravan_ui.js's string literals, including views the demo cannot
     reach (signed out, setup steps, errors). Entity names in Title Case are left out."""
     src = (HERE.parent / 'caravan_ui.js').read_text(encoding='utf-8')
     src = src[src.index('(function ()'):]
-    out = set()
+    out = fitted_texts(src)
     for m in re.finditer(r"'((?:[^'\\\n]|\\.)*)'", src):
         for part in re.split(r'<[^>]*>', m.group(1).replace("\\'", "'")):
             t = part.strip()

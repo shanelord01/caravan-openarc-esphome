@@ -2,7 +2,7 @@
 
 This takes about 15 minutes. You need the board (an Atom or a Freenove board), a USB-C cable that carries data (some cheap cables only carry power), and a computer with Chrome or Edge.
 
-Want to see it first? The **[demo](https://shanelord01.github.io/caravan-openarc-esphome/demo/)** runs the full page with a sample caravan in your browser. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real van.
+Want to see it first? The **[demo](https://shanelord01.github.io/caravan-openarc-esphome/demo/)** runs the full page with a sample caravan in your browser. Switch things, look back over a month of history, change colours and run the setup. Nothing is connected to a real system.
 
 ## Which board to buy
 
@@ -17,7 +17,7 @@ Want to see it first? The **[demo](https://shanelord01.github.io/caravan-openarc
 | Screen | No | Yes, see [the screen](screen.md) | No |
 | Air conditioner by infrared (Zone RV) | No | Yes, from right under the aircon | No |
 
-If your caravan router already runs Tailscale (for example a Teltonika RUTX50), or you use Home Assistant, the **AtomS3 Lite** does everything you need. Buy the **AtomS3R** or a **Freenove** board if you want the unit to join Tailscale by itself, or to use the Openarc Remote app. See [remote access](remote-access.md). Buy the Freenove board with 8 MB flash and 8 MB PSRAM (sold as N8R8).
+If your router already runs Tailscale (for example a Teltonika RUTX50), or you use Home Assistant, the **AtomS3 Lite** does everything you need. Buy the **AtomS3R** or a **Freenove** board if you want the unit to join Tailscale by itself, or to use the Openarc Remote app. See [remote access](remote-access.md). Buy the Freenove board with 8 MB flash and 8 MB PSRAM (sold as N8R8).
 
 > The AtomS3R build runs in a Zone RV van, with Tailscale and Openarc Remote. The AtomS3 Lite build has run in the same van. The Freenove build has been tested with a RedVision display, Tailscale and Openarc Remote.
 
@@ -27,11 +27,11 @@ If your caravan router already runs Tailscale (for example a Teltonika RUTX50), 
 2. Choose your board: **AtomS3 Lite**, **AtomS3R** or **Freenove ESP32-S3**.
 3. Plug the board into the computer. On a Freenove board, use the USB port marked **USB-UART**.
 4. Click **Install**, pick the port that appears (on an Atom it often mentions "USB JTAG", on a Freenove board "USB Single Serial"), and confirm. Tick **Erase device** if asked.
-5. When it finishes, the installer offers to set up Wi-Fi. Pick the caravan's Wi-Fi and type its password.
+5. When it finishes, the installer offers to set up Wi-Fi. Pick the Wi-Fi the unit will use and type its password.
 
-Unplug the unit and take it to the van.
+Unplug the unit and put it near your RedVision display.
 
-> If you set up Wi-Fi at home, it will join your home Wi-Fi, not the van's. You can add the van's Wi-Fi as a second network later, on the page under Settings, **Connection**, **Wi-Fi networks**.
+> If you set up Wi-Fi at home, it will join your home Wi-Fi. You can add the Wi-Fi it will use from then on as a second network later, on the page under Settings, **Connection**, **Wi-Fi networks**.
 
 ## Set up Wi-Fi with the hotspot
 
@@ -39,7 +39,7 @@ If the unit can't find a Wi-Fi network it knows, it starts its own hotspot about
 
 1. On your phone, join the Wi-Fi network **Openarc Setup** (no password).
 2. A page opens by itself (if it doesn't, open `http://192.168.4.1`).
-3. Choose the caravan Wi-Fi, type its password and save.
+3. Choose the Wi-Fi the unit will use, type its password and save.
 4. The unit joins that network, and the hotspot goes away. Your phone goes back to its normal Wi-Fi.
 
 On a new unit the hotspot runs during the first hour after power-on. If you miss it, unplug the unit for a few seconds and plug it back in. Once the unit has joined a network, the hotspot comes back whenever none of its networks can be reached, and from then on it asks for the admin password before you can change the Wi-Fi.
@@ -50,7 +50,7 @@ Plug the unit into USB power within a few metres of the RedVision display, with 
 
 ## Set it up
 
-On your phone, joined to the caravan Wi-Fi, open:
+On your phone, joined to the same Wi-Fi, open:
 
 **http://openarc.local**
 
@@ -60,10 +60,10 @@ A short setup opens by itself:
 
 <p align="center"><img src="images/wizard.png" width="260" alt="The setup steps"></p>
 
-1. **Welcome.**
+1. **Welcome.** Name it, and choose what it is fitted in: Caravan, Camper, Motorhome, 4WD or Unit name. The page and Openarc Remote use that word, or the name you gave it. You can change it later at the top of Settings, **Your van**.
 2. **Find your display.** On the RedVision display, open **Settings**, **Bluetooth**, and get ready to read the 6-digit code. Close the RedVision app on nearby phones and tablets. The unit looks for RedVision displays nearby. Tap yours.
 3. **Pair.** Keep the display on **Settings**, **Bluetooth**. Tap **Pair now** on your phone. A 6-digit code appears on the display: type it in, and it sends on the sixth digit.
-4. **Your switches.** The unit reads your switches, tanks and their names from RedVision. Then pick your caravan's template if there is one (the page marks the one that matches your van), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Your van**, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the unit can't switch them.
+4. **Your switches.** The unit reads your switches, tanks and their names from RedVision. Then pick your template if there is one (the page marks the one that matches), or choose **No template** to use the RedVision names as they are. The page then asks whether it is working as intended, and **Put it back** undoes it. You can change it later in Settings, **Your van**, **Switches and template**. Circuits that RedVision keeps on all the time (like an entrance light that is always powered) are left out, as the unit can't switch them.
 5. **Connection.** Choose **Always on** for a kiosk tablet, or for Home Assistant and dashboard data 24/7. The RedVision app can't connect while this is on. Choose **Connect when in use** if you still use the RedVision app sometimes. The unit connects whenever its page or Openarc Remote is open, and lets go about 2 minutes after you close them. It also checks every few minutes to update Home Assistant.
 6. **Admin password.** Choose the admin password and save your backup codes. Do this within 30 minutes of plugging the unit in: after that, a unit with no admin password shows "Restart to set up" until you unplug it and plug it back in. This stops a stranger in Wi-Fi range from setting it first. Afterwards, the **Who can use this page** card in Settings, **Access**, sets who else can use the page and adds kiosk tablets. See [Access, passwords and kiosks](sign-in.md).
 7. **All done.**
@@ -77,4 +77,4 @@ You can install the software on an Atom and hand it to someone with nothing else
 1. Install it as above, but **skip the Wi-Fi step** at the end.
 2. Give them the unit and this page's link.
 
-When they plug it in at the van, it starts the **Openarc Setup** hotspot (see above). They join it from their phone, pick their caravan Wi-Fi, then open `http://openarc.local` and follow the setup steps. Every unit has the same name, `openarc`, so only use one per caravan.
+When they plug it in near their display, it starts the **Openarc Setup** hotspot (see above). They join it from their phone, pick their Wi-Fi, then open `http://openarc.local` and follow the setup steps. Every unit has the same name, `openarc`, so only use one on each Wi-Fi network.

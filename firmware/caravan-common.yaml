@@ -298,6 +298,9 @@ number:
 select:
   - {platform: template, name: "Page Theme", optimistic: true, restore_value: true, options: [Spring, Summer, Autumn, Winter], initial_option: Summer, entity_category: config}
   - {platform: template, name: "Page Mode", optimistic: true, restore_value: true, options: [System, Light, Dark], initial_option: System, entity_category: config}
+  # What the unit is fitted in. The page and Openarc Remote word themselves to suit, and Unit name uses
+  # Page Title instead. The apps match these options by text, so keep them.
+  - {platform: template, name: "Fitted In", optimistic: true, restore_value: true, options: [Caravan, Camper, Motorhome, 4WD, Unit name], initial_option: Caravan, entity_category: config}
   # The display talks to one Bluetooth device at a time: this unit or the RedVision phone app.
   # "Connect when in use" connects while the page or Openarc Remote is open, and lets go 2 minutes
   # after the last one closes. In between it checks the display every few minutes (Check Every), so

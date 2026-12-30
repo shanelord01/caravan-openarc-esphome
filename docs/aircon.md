@@ -1,9 +1,9 @@
 # Air conditioner
 
-The AtomS3R can work the Webasto air conditioner in Zone RV vans, from the page, the unit's screen and Home Assistant. It sends to the aircon by infrared, the way the handheld remote does. Other aircons and other vans aren't supported.
+The AtomS3R can work the Webasto air conditioner in Zone RV vans, from the page, the unit's screen and Home Assistant. It sends to the aircon by infrared, the way the handheld remote does. Other aircons and other setups aren't supported.
 
 > [!WARNING]
-> **Air conditioner control is unreliable.** Expect missed commands, and don't count on it when you're away from the van.
+> **Air conditioner control is unreliable.** Expect missed commands, and don't count on it when you're away.
 
 - **Range:** the AtomS3R's infrared light has a very short range. The unit has to sit directly under the air conditioner and point at it.
 - **No feedback:** infrared is one-way. Openarc shows the last command it sent, not what the air conditioner is doing, and it can't tell if a command was missed.
@@ -14,7 +14,7 @@ The AtomS3R's infrared light has a very short range. It works only with the unit
 
 ## Turn it on
 
-The aircon is off until an admin turns it on in Settings, **Your van**, **Air conditioner**, **Show**. It also needs the Zone RV van template. While it's set to **Hide**, the page and the screen don't show it, and the unit refuses every command, Off included.
+The aircon is off until an admin turns it on in Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Air conditioner**, **Show**. It also needs the Zone RV template. While it's set to **Hide**, the page and the screen don't show it, and the unit refuses every command, Off included.
 
 ## Using it
 
