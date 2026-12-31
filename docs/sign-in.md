@@ -25,6 +25,8 @@ Choose on the **Who can use this page** card in Settings, **Access**:
 - **View only:** anyone on the same Wi-Fi as the unit can see the page, but not switch things.
 - **Nobody:** only kiosks and admins can open the page.
 
+Whichever you choose, only an admin sees the saved Wi-Fi names, the unit's Tailscale address and its log. When **VPN detailed log** is on, phones paired with Openarc Remote get those lines too. Until a new unit has an admin password, anyone who can open its page sees everything.
+
 ## Access password
 
 For family and friends, without giving them the admin password. On the **Who can use this page** card, tap **Set** next to **Access password**. While it is set, everyone else signs in once on each device with it, then stays signed in. Kiosks and admins don't need it.

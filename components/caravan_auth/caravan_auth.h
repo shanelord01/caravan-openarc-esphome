@@ -4,9 +4,16 @@
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
 #include "esphome/components/web_server_base/web_server_base.h"
+#ifdef USE_TEXT
+#include "esphome/components/text/text.h"
+#endif
+#ifdef USE_TEXT_SENSOR
+#include "esphome/components/text_sensor/text_sensor.h"
+#endif
 #include <functional>
 #include <string>
 #include <mutex>
+#include <vector>
 #ifdef USE_CARAVAN_PAIRING
 #include "esphome/components/tailscale/tailscale.h"
 #endif
@@ -92,6 +99,13 @@ bool page_in_use();
 // left open, or keeps reconnecting, counts once. Main loop only, at least every few minutes.
 uint32_t page_uses();
 
+// Whether this entity is for the admin only (admin_only in the config). source: as web_server passes it.
+bool admin_only(const void *source);
+// What the live update stream on this socket may carry: everything the admin sees, or the VPN detailed
+// log only.
+bool stream_sees_admin(int fd);
+bool stream_sees_vpn_log(int fd);
+
 class CaravanAuth : public AsyncWebHandler, public Component {
  public:
   explicit CaravanAuth(web_server_base::WebServerBase *base) : base_(base) {}
@@ -104,6 +118,13 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
   void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) override;
+  /// Only the admin can read this one, on /events or by its own address. Called before setup.
+#ifdef USE_TEXT
+  void add_admin_only(text::Text *e) { this->add_admin_only_(e, e); }
+#endif
+#ifdef USE_TEXT_SENSOR
+  void add_admin_only(text_sensor::TextSensor *e) { this->add_admin_only_(e, e); }
+#endif
   /// Which switches and brightness numbers can't be turned on now. Asked from the web server's task.
   void set_lock_check(std::function<bool(EntityBase *)> &&f) { this->lock_check_ = std::move(f); }
   /// Turns master power on or off. Called from the main loop, once for each accepted request.
@@ -137,6 +158,10 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   void reset();
 
  protected:
+  void add_admin_only_(EntityBase *e, const void *source);
+  std::vector<EntityBase *> admin_only_{};
+  void note_view_(AsyncWebServerRequest *req, int s, bool admin, bool phone) const;
+  void check_views_();
   int session_of_(AsyncWebServerRequest *req) const;  // index, or -1
   // remote: the request came over Tailscale (see tailnet_peer_()).
   Level level_of_(int s, bool remote) const;

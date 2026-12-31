@@ -171,9 +171,9 @@ An app that isn't paired can sign in like the page: `POST /auth/login` with `pas
 
 | Event | Data |
 |---|---|
-| `state` | JSON for one entity, as `GET` returns it, each time it changes. The first ones after connecting give every entity, with its `name`, `entity_category` and `uom` |
+| `state` | JSON for one entity, as `GET` returns it, each time it changes. The first ones after connecting give every entity, with its `name`, `entity_category` and `uom`. The saved Wi-Fi names, `VPN IP` and `VPN Setup Hint` only go to the admin. By their own address, anyone else gets `403` |
 | `ping` | Every 10 seconds. If nothing arrives for 30 seconds, the stream is dead: reconnect |
-| `log` | The unit's log lines. Ignore them |
+| `log` | The unit's log lines, for the admin. Paired phones over Tailcat get only those of **VPN detailed log**, when it is on. Ignore them |
 
 Ignore any other event.
 

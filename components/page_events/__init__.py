@@ -12,13 +12,16 @@ Add `page_events:` next to `web_server:`.
 leave_out: switches to keep off the stream. For a setting: apps list every switch the stream sends
 that they don't know to be a setting. The page reads one of these by itself, with
 GET /switch/<name>. Home Assistant still has it.
+
+What only the admin may see (caravan_auth's admin_only, and the log) goes to an admin's streams only.
+A phone paired with Openarc Remote gets the lines of the VPN detailed log too.
 """
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import switch
 from esphome.const import CONF_ID
 
-DEPENDENCIES = ["web_server", "esp32"]
+DEPENDENCIES = ["web_server", "esp32", "caravan_auth"]
 
 page_events_ns = cg.esphome_ns.namespace("page_events")
 PageEvents = page_events_ns.class_("PageEvents", cg.Component)
@@ -45,6 +48,10 @@ SEND_LISTED = (
     "EPvbPFvPNS0_9WebServerES2_RNS_4json11JsonBuilderEE"
 )
 
+# AsyncEventSource::try_send_nodefer(const char *, size_t, const char *, uint32_t, uint32_t), which it
+# calls for each log line and ping.
+SEND_TEXT = "_ZN7esphome10web_server16AsyncEventSource16try_send_nodeferEPKcjS3_mm"
+
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
@@ -53,3 +60,4 @@ async def to_code(config):
         cg.add(var.leave_out(await cg.get_variable(id_)))
     cg.add_build_flag(f"-Wl,--wrap={SEND_STATE}")
     cg.add_build_flag(f"-Wl,--wrap={SEND_LISTED}")
+    cg.add_build_flag(f"-Wl,--wrap={SEND_TEXT}")

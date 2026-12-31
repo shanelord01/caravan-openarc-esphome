@@ -57,6 +57,10 @@ binary_sensor:
       name: "VPN Connected"
       id: vpn_connected
 
+# Both show the unit's Tailscale address.
+caravan_auth:
+  admin_only: [vpn_ip, vpn_setup_hint]
+
 text_sensor:
   - platform: tailscale
     ip_address:
@@ -64,6 +68,7 @@ text_sensor:
       id: vpn_ip
     setup_status:
       name: "VPN Setup Hint"
+      id: vpn_setup_hint
     auth_key_status:
       name: "VPN Auth Key Source"
 

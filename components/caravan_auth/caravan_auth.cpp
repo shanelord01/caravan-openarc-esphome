@@ -136,6 +136,31 @@ static void note_stream(int fd) {
   if (s_stream_count < CONFIG_LWIP_MAX_SOCKETS) s_streams[s_stream_count++] = n;
 }
 
+// What each live update stream may carry, by socket. Set for every request for /events, before the
+// stream starts, so a socket number used again never keeps what the last one could see.
+enum Sees : uint8_t { SEES_READINGS = 0, SEES_VPN_LOG, SEES_ALL };
+struct View {
+  uint8_t session[8];  // start of the admin session's hash, zero on a unit with no admin password yet
+  Sees sees;
+};
+static View s_views[CONFIG_LWIP_MAX_SOCKETS];
+static std::mutex s_views_mu;
+static std::vector<const void *> s_admin_only;  // set before setup, never changed
+
+static Sees sees(int fd) {
+  const int i = fd - LWIP_SOCKET_OFFSET;
+  if (i < 0 || i >= CONFIG_LWIP_MAX_SOCKETS) return SEES_READINGS;
+  std::lock_guard<std::mutex> lock(s_views_mu);
+  return s_views[i].sees;
+}
+bool stream_sees_admin(int fd) { return sees(fd) == SEES_ALL; }
+bool stream_sees_vpn_log(int fd) { return sees(fd) != SEES_READINGS; }
+bool admin_only(const void *source) {
+  for (auto *e : s_admin_only)
+    if (e == source) return true;
+  return false;
+}
+
 // Another website open in a guest's browser can request /events too. The page's own request is
 // from this address, and asks for an event stream, which an image, script or link elsewhere does not.
 static bool wants_stream(AsyncWebServerRequest *req) {
@@ -224,6 +249,44 @@ static bool is_zero(const uint8_t *p, size_t n) {
   return true;
 }
 
+void CaravanAuth::add_admin_only_(EntityBase *e, const void *source) {
+  this->admin_only_.push_back(e);
+  s_admin_only.push_back(source);
+}
+
+// mu_ held. phone: a paired phone over Tailcat. It gets the VPN detailed log, which the app shows to
+// help when it can't connect.
+void CaravanAuth::note_view_(AsyncWebServerRequest *req, int s, bool admin, bool phone) const {
+  const int i = httpd_req_to_sockfd(*req) - LWIP_SOCKET_OFFSET;
+  if (i < 0 || i >= CONFIG_LWIP_MAX_SOCKETS) return;
+  View v{};
+  v.sees = admin ? SEES_ALL : phone ? SEES_VPN_LOG : SEES_READINGS;
+  if (admin && s >= 0) memcpy(v.session, this->store_.sessions[s].hash, sizeof(v.session));
+  std::lock_guard<std::mutex> lock(s_views_mu);
+  s_views[i] = v;
+}
+
+// An open stream stops carrying what only the admin sees once that admin signs out or is signed
+// out. It carries on past the 15 minutes an admin can make changes for, so an open log keeps going.
+void CaravanAuth::check_views_() {
+  std::unique_lock<std::mutex> lock(this->mu_, std::try_to_lock);  // held while a password is checked
+  if (!lock.owns_lock()) return;
+  std::lock_guard<std::mutex> views(s_views_mu);
+  for (auto &v : s_views) {
+    if (v.sees != SEES_ALL) continue;
+    bool ok = false;
+    if (!this->store_.has_pw) {
+      ok = this->setup_open_();
+    } else {
+      static const uint8_t NOBODY[sizeof(v.session)] = {};
+      for (auto &x : this->store_.sessions)
+        ok = ok || (x.role == ROLE_ADMIN && memcmp(v.session, NOBODY, sizeof(NOBODY)) != 0 &&
+                    memcmp(x.hash, v.session, sizeof(v.session)) == 0);
+    }
+    if (!ok) v.sees = SEES_READINGS;
+  }
+}
+
 void CaravanAuth::setup() {
   this->open_setup_window_();
   this->pref_ = global_preferences->make_preference<AuthStore>(PREF_KEY, true);
@@ -257,6 +320,7 @@ void CaravanAuth::setup() {
   }
   this->setup_pairing_();
   this->base_->add_handler_without_auth(this);
+  this->set_interval("views", 2000, [this]() { this->check_views_(); });
   // Log the web server task's least free stack each time it falls, to show the margin.
   this->set_interval("httpd_stack", 60000, [this]() {
     TaskHandle_t t = xTaskGetHandle("httpd");
@@ -610,13 +674,25 @@ bool CaravanAuth::host_ok_(AsyncWebServerRequest *req) const {
   return false;
 }
 
-// What a request needs. Reading is VIEW. Changing something is ADMIN, except switching an output
-// (a switch with no entity category), setting a light's brightness (a number with none), the air
-// conditioner (a climate with none), "Check Now", and the page's theme and light or dark.
+// What a request needs. Reading is VIEW, or ADMIN for what only the admin sees. Changing something is
+// ADMIN, except switching an output (a switch with no entity category), setting a light's brightness
+// (a number with none), the air conditioner (a climate with none), "Check Now", and the page's theme
+// and light or dark.
 Level CaravanAuth::needed_(AsyncWebServerRequest *req) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef u = req->url_to(url_buf);
-  if (req->method() == HTTP_GET) return u == "/wifisave" ? LEVEL_ADMIN : LEVEL_VIEW;  // the hotspot's Wi-Fi change
+  if (req->method() == HTTP_GET) {
+    if (u == "/wifisave") return LEVEL_ADMIN;  // the hotspot's Wi-Fi change
+    const char *a = u.size() > 1 ? (const char *) memchr(u.c_str() + 1, '/', u.size() - 1) : nullptr;
+    if (a == nullptr) return LEVEL_VIEW;
+    a++;
+    const size_t left = u.c_str() + u.size() - a;
+    const char *z = (const char *) memchr(a, '/', left);
+    const StringRef id(a, z != nullptr ? z - a : left);
+    for (auto *e : this->admin_only_)
+      if (e->name_equals(id)) return LEVEL_ADMIN;
+    return LEVEL_VIEW;
+  }
   if (req->method() != HTTP_POST) return LEVEL_ADMIN;
   const char *p = u.c_str(), *end = p + u.size();
   if (u.size() < 2 || *p != '/') return LEVEL_ADMIN;
@@ -718,6 +794,7 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
                       wants_stream(request) && this->same_origin_(request);
   const bool page = request->method() == HTTP_GET &&
                     (strcmp(url.c_str(), "/") == 0 || strcmp(url.c_str(), "/index.html") == 0);
+  const bool events = strcmp(url.c_str(), "/events") == 0;  // whatever it says it accepts
   if (this->master_switch_hit_(request)) return true;
   // Another website's change is refused here, not left to the web server's own Origin check.
   if (request->method() != HTTP_GET && !this->same_origin_(request)) return true;
@@ -731,20 +808,25 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   if (tunnel) {  // a paired phone over Tailcat: family access, whatever cookie it sends
     const_cast<CaravanAuth *>(this)->tunnel_seen_(key);
     if (this->needed_(request) > LEVEL_CONTROL || this->locked_target_(request) != nullptr) return true;
+    if (events) this->note_view_(request, -1, false, true);
     if (stream) note_stream(httpd_req_to_sockfd(*request));
     if (request->method() == HTTP_POST || page) s_uses++;
     return false;
   }
   // A new unit with no admin password yet: the hotspot's own page answers, so its Wi-Fi can be set.
   if (!this->store_.has_pw && request->method() == HTTP_GET && this->hotspot_() && this->setup_open_() &&
-      !this->tailnet_peer_(request))
+      !this->tailnet_peer_(request)) {
+    if (events) this->note_view_(request, -1, true, false);
     return false;
+  }
   int s = this->session_of_(request);
   Level need = this->needed_(request);
-  if (this->level_of_(s, this->tailnet_peer_(request)) >= need) {
+  const Level lv = this->level_of_(s, this->tailnet_peer_(request));
+  if (lv >= need) {
     // An admin change keeps the admin sign-in alive for another 15 minutes.
-    if (need == LEVEL_ADMIN && this->admin_fresh_(s)) const_cast<CaravanAuth *>(this)->admin_seen_[s] = stamp(millis());
+    if (need == LEVEL_ADMIN && request->method() != HTTP_GET && this->admin_fresh_(s)) const_cast<CaravanAuth *>(this)->admin_seen_[s] = stamp(millis());
     if (this->locked_target_(request) != nullptr) return true;
+    if (events) this->note_view_(request, s, lv == LEVEL_ADMIN, false);
     if (stream) note_stream(httpd_req_to_sockfd(*request));
     if (request->method() == HTTP_POST || page) s_uses++;
     return false;  // allowed: let the normal page answer
@@ -1038,6 +1120,7 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
       return;
     }
     if (lv == LEVEL_NONE) { this->send_json_(req, 401, "{\"error\":\"Sign in first.\"}"); return; }
+    if (!post) { this->send_json_(req, 403, "{\"error\":\"Sign in as admin to see this.\",\"admin\":true}"); return; }
     if (lv == LEVEL_VIEW) { this->send_json_(req, 403, "{\"error\":\"View only. Sign in to switch things.\",\"signin\":true}"); return; }
     this->send_json_(req, 403, "{\"error\":\"Sign in as admin to change this.\",\"admin\":true}");
     return;
@@ -1231,7 +1314,7 @@ $('f').onsubmit=function(ev){ev.preventDefault();var b=$('go');b.disabled=true;$
 var body=(useCode?'code='+encodeURIComponent($('code').value):'password='+encodeURIComponent($('p').value))+'&keep='+($('k').checked?1:0);
 fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body,credentials:'same-origin'})
 .then(function(x){return x.json().then(function(j){return[x.status,j]})}).then(function(a){
-if(a[0]===200){location.replace(a[1].recovered?'/#settings':'/');return}
+if(a[0]===200){try{ls.cvSigned=Date.now()}catch(x){}location.replace(a[1].recovered?'/#settings':'/');return}
 $('e').textContent=a[1].wait?'Too many tries. Wait '+a[1].wait+' seconds and try again.':(a[1].error||'Could not sign in.');b.disabled=false})
 .catch(function(){$('e').textContent='Could not reach the unit.';b.disabled=false})};
 </script></body></html>)HTML";

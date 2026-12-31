@@ -1150,7 +1150,7 @@
     if (n !== (edit.pwn2 || '')) { say('The two new passwords are different.'); return; }
     var first = !auth || !auth.set || !auth.codes;
     authPost('/auth/password', 'current=' + encodeURIComponent(edit.pwc || '') + '&new=' + encodeURIComponent(n))
-      .then(function () { edit.pwc = edit.pwn = edit.pwn2 = undefined; accOpen = null; say('Admin password saved.');
+      .then(function () { edit.pwc = edit.pwn = edit.pwn2 = undefined; accOpen = null; say('Admin password saved.'); signInChanged();
         return first ? makeCodes(n) : loadAuth(); })
       .catch(function (e) { say(e.message); });
   }
@@ -1496,7 +1496,7 @@
       '<p><b>' + worded('In the {van} only:', 'Nearby only:') + '</b> <code translate="no">http://' + esc(here) + '</code> ' + worded('(this page now). Works on the {van}\'s Wi-Fi.', '(this page now). Works on the same Wi-Fi as the unit.') + '</p>' +
       '<p><b>' + worded('In the {van} and away, with Tailscale on your router:', 'Nearby and away, with Tailscale on your router:') + '</b> the same address works anywhere while the Tailscale app is on.</p>' +
       (vpn ? '<p><b>With Tailscale on this unit:</b> <code translate="no">http://' + esc(vpn) + '</code> works anywhere while the Tailscale app is on. Add the icon from that address.</p>'
-        : '<p><b>With Tailscale on this unit:</b> use the unit\'s Tailscale address, shown in Settings, Connection, Tailscale once it is connected.</p>') +
+        : '<p><b>With Tailscale on this unit:</b> use the unit\'s Tailscale address, ' + (isAdmin() ? 'shown in Settings, Connection, Tailscale once it is connected.' : 'which an admin can see in Settings, Connection, Tailscale.') + '</p>') +
       '<p class="mut">Start the address with <b>http://</b>, not https.</p></section>';
     h += '</div><div class="scol">';
     h += '<section class="glass card"><h3>' + ic('bt', 20) + 'Connection and the phone app</h3>' +
@@ -2748,7 +2748,7 @@
       var pw = edit.adm || '';
       if (!pw) say('Type the admin password.');
       else authPost('/auth/login', (/^[a-z0-9]{5}-[a-z0-9]{5}$/i.test(pw.trim()) ? 'code=' : 'password=') + encodeURIComponent(pw.trim()) + '&keep=1').then(function (j) {
-        edit.adm = undefined;
+        edit.adm = undefined; signInChanged();
         say(j.recovered ? 'Signed in with a backup code. Set a new admin password now.' : j.admin ? 'Signed in as admin.' : 'That is the access password. Settings need the admin password.');
         return loadAuth();
       }, function (e) { say(e.message); });
@@ -2780,7 +2780,7 @@
     }
     else if (a === 'pairresetgo') authPost('/auth/pair_reset').then(function () { accOpen = null; pairLink = null; say('Remote access reset. Pair your phones again.'); return loadPair(); }, function (e) { say(e.message); });
     else if (a === 'kioskdel') authPost('/auth/kiosk_remove', 'id=' + n).then(function () { say('Kiosk removed.'); return loadAuth(); }, function (e) { say(e.message); });
-    else if (a === 'signout') authPost('/auth/logout').then(function () { location.replace('/'); });
+    else if (a === 'signout') authPost('/auth/logout').then(function () { signInChanged(); location.replace('/'); });
     else if (a === 'signoutall') authPost('/auth/signout_all').then(function () { say('Other devices signed out. Kiosks stay signed in.'); });
     else if (a === 'advsw') adv[n] = b.getAttribute('data-v');
     else if (a === 'advkeep') {
@@ -3084,6 +3084,13 @@
   // Back on the page, or about to switch something: a ping missed means the stream may be dead,
   // so open a new one now rather than waiting out the 30 seconds.
   function freshen() { if (!es || es.readyState === 2 || Date.now() - heard > QUIET_MS) connect(); }
+  // What the live updates carry is set when they open, and signing in again ends this browser's last
+  // sign-in. So open them again, here and in its other windows.
+  function signInChanged() {
+    try { localStorage.cvSigned = Date.now(); } catch (e) {}
+    if (!away) connect();
+  }
+  window.addEventListener('storage', function (e) { if (e.key === 'cvSigned' && !away && es) connect(); });
   function connect() {
     if (es) { if (es.readyState === 2) fails++; es.close(); }
     heard = Date.now();

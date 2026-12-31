@@ -209,6 +209,7 @@ web_server:
 # Sign-in page with backup codes. Open until a password is set (the setup wizard asks).
 caravan_auth:
   id: page_auth
+  admin_only: [wifi_name_1, wifi_name_2, wifi_name_3]   # and the log
 
 # Live updates that arrive while a page is still loading are sent once it has loaded.
 page_events:
