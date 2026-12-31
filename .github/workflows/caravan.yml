@@ -1,52 +1,50 @@
-# Builds the Openarc firmware for every board and publishes the web installer, updates and van
-# templates.
+# Builds the Openarc firmware for every board as a test, and publishes a release that is already
+# built and signed.
 #
-# Release: push a tag like v1.00.00 (major, two-digit minor, two-digit patch). The firmware, its two
-# manifests (one per board, since both are ESP32-S3), the installer page and the van templates go
-# to GitHub Pages:
+# The key that signs updates is not on GitHub, so GitHub can't make a release by itself: units on
+# 1.10 or later refuse an update that isn't signed. A release is built with tools/build_release.py
+# and signed with tools/sign_release.py on the maintainer's computer, and put up as a draft GitHub
+# release (docs/releasing.md). Run this workflow on its tag with "publish" ticked, and it checks the
+# signatures, puts the web installer, updates and van templates on GitHub Pages, and makes the
+# release public:
 #   https://<owner>.github.io/<repo>/                                 web installer
 #   https://<owner>.github.io/<repo>/atoms3-lite.json, atoms3r.json, freenove-s3.json   install and update manifests
 #   https://<owner>.github.io/<repo>/templates/index.json             van templates (the page reads the branch copy live)
 #   https://<owner>.github.io/<repo>/demo/                            the page with a sample caravan
-# Units check the manifest for their board every 12 hours. The images are also attached to a
-# GitHub release.
+# Units check the manifest for their board every 12 hours.
 #
-# Run it by hand (Actions, Openarc firmware, Run workflow) to test a build without publishing.
-# deps.yml starts it on the tags it makes for dependency updates.
+# Run it by hand without "publish" to test a build (Actions, Openarc firmware, Run workflow).
 
 name: Openarc firmware
 
 on:
-  push:
-    tags: ["v*"]
   # A test build (nothing published) for changes to the workflows, such as Dependabot's.
   pull_request:
-    paths: [".github/**"]
+    paths: [".github/**", "tools/**"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the signed draft release of this tag"
+        type: boolean
+        default: false
 
 # Read only by default. The build job runs ESPHome's and the vendored components' own Python
-# while compiling, so it gets no token that can write. Publishing happens in separate jobs that
-# only take the built files.
+# while compiling, so it gets no token that can write. Publishing builds nothing.
 permissions:
   contents: read
 
 concurrency:
-  # Test builds for pull requests queue separately, so they never hold up a release.
-  group: caravan-firmware-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  # Test builds queue separately, so they never hold up a release.
+  group: caravan-firmware-${{ inputs.publish && 'release' || github.ref }}
   cancel-in-progress: false
 
 env:
   ESPHOME_VERSION: "2026.12.3"
-  BOARDS: atoms3-lite atoms3r freenove-s3
 
 jobs:
   build:
+    if: ${{ !inputs.publish }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      publish: ${{ steps.v.outputs.publish }}
-      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -65,140 +63,61 @@ jobs:
       - name: Install ESPHome
         run: pip install "esphome==${ESPHOME_VERSION}"
 
-      - name: Version
-        id: v
+      - name: Test the rules for going back and for automatic updates
         run: |
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then
-            # Versions look like 1.00.00: major, then two-digit minor and patch.
-            if ! echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]{2}\.[0-9]{2}$'; then
-              echo "::error::Tag ${GITHUB_REF_NAME} is not like v1.00.00"; exit 1
-            fi
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          fi
+          c++ -std=c++20 -Wall -Wextra -Werror -o "$RUNNER_TEMP/update_guard_test" tests/update_guard_test.cpp
+          "$RUNNER_TEMP/update_guard_test"
 
-      - name: Tailscale patches still in place
-        # This project's security and memory patches to the vendored Tailscale code
-        # (components/tailscale/UPSTREAM.md). A release without them must not go out.
-        run: python3 .github/scripts/tailscale_update.py check
+      - name: Build
+        run: python3 tools/build_release.py "dev-${GITHUB_SHA::7}" --out "$RUNNER_TEMP/release"
 
-      - name: Templates into the page
-        # The page carries the templates of this release, so they work without internet.
-        run: |
-          python3 .github/scripts/templates.py --check
-          python3 - <<'PY'
-          import glob, json
-          ts = [json.load(open(f)) for f in sorted(glob.glob("templates/*/*.json"))]
-          p = "web/caravan_ui.js"
-          s = open(p).read()
-          old = "var BUILTIN = [];"
-          assert s.count(old) == 1, "BUILTIN marker missing"
-          open(p, "w").write(s.replace(old, "var BUILTIN = " + json.dumps(ts, separators=(",", ":")) + ";"))
-          print(f"{len(ts)} templates in the page")
-          PY
-
-      - name: Languages into the page
-        # Translations from web/lang/ (the test language stays out).
-        run: python3 web/lang/lang.py check && python3 web/lang/lang.py bundle web/caravan_ui.js
-
-      - name: Compile
-        run: |
-          set -o pipefail
-          for b in $BOARDS; do
-            echo "## $b" >> "$GITHUB_STEP_SUMMARY"
-            # Components from this checkout, so the build matches the tagged source exactly.
-            esphome -s version "${{ steps.v.outputs.version }}" -s components_source ../components \
-              compile "firmware/caravan-$b.yaml" 2>&1 | tee "build-$b.log"
-            grep -E "^(RAM|Flash):" "build-$b.log" >> "$GITHUB_STEP_SUMMARY" || true
-            mkdir -p "img/$b"
-            cp "$(find firmware/.esphome/build/openarc -name firmware.ota.bin | head -1)" "img/$b/ota.bin"
-            cp "$(find firmware/.esphome/build/openarc -name firmware.factory.bin | head -1)" "img/$b/factory.bin"
-            # Kept with the release (not on Pages) to decode a crash report's addresses.
-            mkdir -p elf
-            cp "$(find firmware/.esphome/build/openarc -name firmware.elf | head -1)" "elf/caravan-$b-${{ steps.v.outputs.version }}.elf"
-            # Stops the release if the image takes more internal RAM than the board can spare.
-            python3 .github/scripts/ram_check.py "$b" "elf/caravan-$b-${{ steps.v.outputs.version }}.elf" \
-              firmware/.esphome/build/openarc/sdkconfig.openarc | tee -a "$GITHUB_STEP_SUMMARY"
-          done
-
-      - name: Manifests and installer
-        run: |
-          set -e
-          mkdir -p site
-          cp -R installer/. site/
-          mkdir -p site/img && cp docs/images/wizard.png site/img/
-          cp -R templates site/templates
-          # The demo runs this release's page (templates included) against a fake unit in the browser.
-          mkdir -p site/demo && cp web/demo/index.html web/demo/demo.js web/caravan_ui.js site/demo/
-          python3 - "${{ steps.v.outputs.version }}" <<'PY'
-          import hashlib, json, os, shutil, sys
-          v = sys.argv[1]
-          repo = os.environ["GITHUB_REPOSITORY"]
-          names = {"atoms3-lite": "AtomS3 Lite", "atoms3r": "AtomS3R", "freenove-s3": "Freenove ESP32-S3"}
-          for b in os.environ["BOARDS"].split():
-              ota, factory = f"caravan-{b}-{v}.ota.bin", f"caravan-{b}-{v}.factory.bin"
-              shutil.copy(f"img/{b}/ota.bin", f"site/{ota}")
-              shutil.copy(f"img/{b}/factory.bin", f"site/{factory}")
-              # One file serves both the web installer (parts) and the unit's updates (ota).
-              manifest = {
-                  "name": f"Openarc ({names[b]})",
-                  "version": v,
-                  "home_assistant_domain": "esphome",
-                  "new_install_prompt_erase": True,
-                  "builds": [{
-                      "chipFamily": "ESP32-S3",
-                      "parts": [{"path": factory, "offset": 0}],
-                      "ota": {
-                          "path": ota,
-                          "md5": hashlib.md5(open(f"site/{ota}", "rb").read()).hexdigest(),
-                          "release_url": f"https://github.com/{repo}/releases/tag/v{v}",
-                          "summary": f"Openarc {v}",
-                      },
-                  }],
-              }
-              json.dump(manifest, open(f"site/{b}.json", "w"), indent=2)
-          PY
-          sed -i "s/__VERSION__/${{ steps.v.outputs.version }}/" site/index.html site/demo/demo.js
-          ls -l site
+      - name: Test signing, with throwaway keys
+        run: python3 tests/sign_release_test.py "$RUNNER_TEMP/release/site/caravan-atoms3-lite-dev-${GITHUB_SHA::7}.ota.bin"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: caravan-${{ steps.v.outputs.version }}
+          name: caravan-dev
           path: |
-            site/
-            elf/
+            ${{ runner.temp }}/release/site/
+            ${{ runner.temp }}/release/elf/
+
+  # The signed files of the draft release. Everything that decides whether they are good, the
+  # digests of the keys included, comes from the tagged commit.
+  check:
+    if: ${{ inputs.publish && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # drafts can't be read with less
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Get the signed site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]{2}\.[0-9]{2}$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not like v1.00.00"; exit 1
+          fi
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p site.tar.gz
+          mkdir site && tar -xzf site.tar.gz -C site
+
+      - name: Check every update is signed
+        run: |
+          python3 tools/sign_release.py site --check --version "${GITHUB_REF_NAME#v}" \
+            --boards atoms3-lite,atoms3r,freenove-s3
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
-        if: steps.v.outputs.publish == 'true'
         with:
           path: site/
 
-  # Runs no code from the build: takes its files and attaches them to a GitHub release.
-  release:
-    needs: build
-    if: needs.build.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: caravan-${{ needs.build.outputs.version }}
-
-      - name: GitHub release
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
-        with:
-          files: |
-            site/*.bin
-            elf/*.elf
-          generate_release_notes: true
-
   pages:
-    needs: build
-    if: needs.build.outputs.publish == 'true'
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -209,3 +128,16 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
+
+  release:
+    needs: pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Make the release public
+        run: |
+          gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release delete-asset "$GITHUB_REF_NAME" site.tar.gz -R "$GITHUB_REPOSITORY" --yes

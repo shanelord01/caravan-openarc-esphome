@@ -47,7 +47,6 @@ esphome:
     - priority: -100
       then:
         - lambda: id(scr_boot_done) = true;
-        - script.execute: apply_timezone
 
 spi:
   id: screen_spi
@@ -305,53 +304,7 @@ button:
       - script.execute: screen_backlight
       - lambda: if (id(scr_disp)) id(scr_disp)->update();
 
-text:
-  # The unit's timezone, for "Set hours" night mode. The page sets it from the browser's timezone
-  # (the first time on its own, later only when asked). Format, offsets in seconds, positive west
-  # of UTC as in POSIX: "Australia/Sydney|-36000|-39600|10.1.0.7200|4.1.0.10800" (DST starts the
-  # first Sunday of October at 02:00 standard time, ends the first Sunday of April at 03:00
-  # daylight time). With no DST: "Australia/Brisbane|-36000". Empty: UTC.
-  - platform: template
-    name: "Timezone"
-    id: unit_timezone
-    icon: "mdi:map-clock"
-    mode: text
-    optimistic: true
-    restore_value: true
-    initial_value: ""
-    max_length: 100
-    entity_category: config
-    on_value:
-      - script.execute: apply_timezone
-
 script:
-  # Applies "Timezone" to the clock. A value that doesn't parse leaves the clock on UTC.
-  - id: apply_timezone
-    then:
-      - lambda: |-
-          time::ParsedTimezone tz{};
-          const std::string v = id(unit_timezone).state;
-          size_t bar = v.find('|');
-          if (bar != std::string::npos) {
-            int std_off = 0, dst_off = 0, sm = 0, sw = 0, sd = 0, st = 0, em = 0, ew = 0, ed = 0, et = 0;
-            int n = sscanf(v.c_str() + bar + 1, "%d|%d|%d.%d.%d.%d|%d.%d.%d.%d",
-                           &std_off, &dst_off, &sm, &sw, &sd, &st, &em, &ew, &ed, &et);
-            bool rules_ok = n == 10 && sm >= 1 && sm <= 12 && em >= 1 && em <= 12 && sw >= 1 && sw <= 5 &&
-                            ew >= 1 && ew <= 5 && sd >= 0 && sd <= 6 && ed >= 0 && ed <= 6 &&
-                            dst_off >= -14 * 3600 && dst_off <= 12 * 3600 &&
-                            st >= -48 * 3600 && st <= 48 * 3600 && et >= -48 * 3600 && et <= 48 * 3600;
-            if (n >= 1 && std_off >= -14 * 3600 && std_off <= 12 * 3600) {
-              tz.std_offset_seconds = std_off;
-              tz.dst_offset_seconds = std_off;
-              if (rules_ok) {
-                tz.dst_offset_seconds = dst_off;
-                tz.dst_start = {st, 0, time::DSTRuleType::MONTH_WEEK_DAY, (uint8_t) sm, (uint8_t) sw, (uint8_t) sd};
-                tz.dst_end = {et, 0, time::DSTRuleType::MONTH_WEEK_DAY, (uint8_t) em, (uint8_t) ew, (uint8_t) ed};
-              }
-            }
-          }
-          time::set_global_tz(tz);
-          ESP_LOGI("screen", "Timezone: %s", v.empty() ? "UTC (not set)" : v.c_str());
   # Sets the backlight from the settings, night mode and the last button press.
   - id: screen_backlight
     mode: queued
@@ -373,7 +326,7 @@ script:
           if (id(scr_night_mode).current_option() != "Off") {
             bool by_clock = false;
             if (id(scr_night_is).current_option() == "Set hours") {
-              auto t = id(tailscale_time).now();
+              auto t = id(unit_clock).now();
               if (t.is_valid()) {
                 by_clock = true;
                 int s = (int) id(scr_night_start).state, e = (int) id(scr_night_end).state, h = t.hour;

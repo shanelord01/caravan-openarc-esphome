@@ -70,7 +70,11 @@ If it's stored away from home, read [security](docs/security.md) too.
 
 ## Updates
 
-The unit checks for updates twice a day. When the home page shows **Update ready**, open Settings as admin and tap **Install update**. The page is unavailable for a minute or two while it installs. Your settings are kept, and a failed update rolls back to the previous version.
+The unit checks for updates twice a day. When the home page shows **Update ready**, open Settings as admin and tap **Install update**. The page is unavailable for a minute or two while it installs. Your settings are kept.
+
+To have updates install by themselves, turn on **Install updates automatically** in Settings, **This unit**. They install between 2 and 5 am, 3 days after the unit first sees a release, and wait if the page was just opened or a switch was just changed.
+
+If a new version keeps crashing, or can't get back on your Wi-Fi, to your display or to remote access, the unit goes back to the version before. The page says so.
 
 ## Help
 
@@ -98,7 +102,7 @@ Build locally:
 esphome -s components_source ../components compile firmware/caravan-atoms3-lite.yaml
 ```
 
-To release, push a tag like `v1.00.00`. The last two digits go up for fixes, the middle two for new features. [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml) builds every board, publishes the web installer and update files to GitHub Pages, and creates a GitHub release with each board's `.elf` file for decoding crash reports.
+Updates are signed, so a release is built and signed off GitHub, then published by [`.github/workflows/caravan.yml`](.github/workflows/caravan.yml). See [releasing](docs/releasing.md).
 
 ## Credits and licence
 

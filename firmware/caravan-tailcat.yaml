@@ -9,10 +9,17 @@
 tailscale:
   tailcat: {}
 
+# Openarc Remote has to come back after a firmware update, if it worked before it.
+update_guard:
+  tailcat:
+    enabled: "return id(vpn_enabled).state;"
+    connected: "return id(tailcat_relay_connected).state;"
+
 binary_sensor:
   - platform: tailscale
     tailcat_connected:
       name: "Tailcat Relay Connected"
+      id: tailcat_relay_connected
 
 text_sensor:
   - platform: tailscale

@@ -23,6 +23,7 @@ packages:
   settings: !include caravan-settings.yaml
   tailscale: !include caravan-tailscale.yaml
   tailcat: !include caravan-tailcat.yaml
+  signing: !include caravan-signing.yaml
 
 esp32:
   board: esp32-s3-devkitc-1

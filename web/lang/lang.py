@@ -44,6 +44,8 @@ PATTERNS = [
     (r'^Key added .*$', 'Key added {date}'),
     (r'^The unit has learned what \d+ switches draw\.$', 'The unit has learned what {n} switches draw.'),
     (r'^Version dev\. (.*)$', 'Version {version}. Up to date. Checks twice a day.'),
+    (r'^Installed (?!automatically).*\d.*\.$', 'Installed {date}.'),
+    (r'^Timezone: .*$', 'Timezone: {zone}.'),
     (r'^Status: .*$', 'Status: {status}'),
     (r'^Display seen nearby: .*$', 'Display seen nearby: {name}'),
     (r'^Auth key: .*$', 'Auth key: {source}'),
@@ -66,7 +68,26 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          'Locked by Master Switch', 'Locked by Master Switch. To unlock, press the power button on the display twice.',
          'wants to pair', 'Master power off', 'Master power partly off', 'Partly off', 'Asks before turning off',
          'Allow master power on this phone?\n\nIt can then turn off everything on the Master Switch, which can include the fridge, from anywhere.',
-         'Can switch master power (Beta)', 'Can\'t switch master power', 'Don\'t allow']
+         'Can switch master power (Beta)', 'Can\'t switch master power', 'Don\'t allow',
+         'The power was cut while version {version} was starting, so the unit went back to {current}.',
+         'The power was cut while version {version} was starting, so the unit went back to the version before.',
+         'Version {version} stopped just after it started, so the unit went back to {current}.',
+         'Version {version} stopped just after it started, so the unit went back to the version before.',
+         'Version {version} kept crashing, so the unit went back to {current}.',
+         'Version {version} kept crashing, so the unit went back to the version before.',
+         "Version {version} couldn't connect to your Wi-Fi, so the unit went back to {current}.",
+         "Version {version} couldn't connect to your Wi-Fi, so the unit went back to the version before.",
+         "Version {version} couldn't connect to your display, so the unit went back to {current}.",
+         "Version {version} couldn't connect to your display, so the unit went back to the version before.",
+         "Version {version} couldn't restore remote access, so the unit went back to {current}.",
+         "Version {version} couldn't restore remote access, so the unit went back to the version before.",
+         'Installed {date}.',
+         'Installed automatically {date}.',
+         'Went back {date}.',
+         "The download wasn't version {version} for this unit, so it wasn't installed.",
+         "The file wasn't for this unit, so it wasn't installed.",
+         'Refused {date}.',
+         'Timezone: {zone}.']
 
 
 def load(p):

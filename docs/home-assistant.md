@@ -29,6 +29,8 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Mains Input Power, Mains Input Energy | Power and energy in from mains. Mains is AC, so volts times amps reads a little over the real power |
 | Fault Active, Active Faults | REDARC faults |
 | Firmware | Software updates (Home Assistant shows them in Settings too) |
+| Install Updates Automatically | Installs updates overnight, 3 days after a release. Off to start with. It needs the unit's timezone, which the page sets when you open Settings, This unit |
+| Last Update | The last update installed, when, and whether the unit went back from it and why |
 | Last Restart | Why the unit last started, such as Power on, Crash, Brownout or what asked for a software restart, and how long it had run before. Under the device's Diagnostic section |
 | Display Connection, Pair Now, Check Now and others | Settings, under the device's Configuration section |
 | Battery Calibrating | On while the battery monitor is relearning the battery, after its type or capacity changes. Battery State of Charge reads unknown until it ends with the next full charge |

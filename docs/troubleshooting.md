@@ -95,7 +95,7 @@ The AtomS3R's infrared light reaches only a short way, less far than the aircon'
 
 ## Update failed
 
-The unit keeps running its old version if an update doesn't finish. If a new version installs but can't start properly, the unit goes back to the version it had. Check the unit has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-openarc-esphome/). Choose **Install** (not erase) to keep your settings.
+The unit keeps running its old version if an update doesn't finish. For the first day after an update, the unit goes back to the version it had if the new one keeps crashing, or can't get back on your Wi-Fi, to your display or to remote access that worked before. A router or display that is off doesn't count. Settings, **This unit** says what happened. A version it went back from never installs automatically again, but you can still tap **Install update**. Check the unit has internet, then try again from Settings, **This unit**, Software. You can always reinstall over USB from the [web installer](https://shanelord01.github.io/caravan-openarc-esphome/). Choose **Install** (not erase) to keep your settings.
 
 From version 1.08.00, the unit restarts first and installs the update with Bluetooth off, which leaves the most memory for the download. The page and the display link drop for about a minute, and the AtomS3R's screen shows **UPDATING**. If that start can't install the update, the unit restarts normally on the version it had.
 

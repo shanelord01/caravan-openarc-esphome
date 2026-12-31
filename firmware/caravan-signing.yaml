@@ -1,0 +1,23 @@
+# Signed updates: the unit installs an update only if it was signed with one of these keys. ESPHome
+# checks it after the download and before the unit restarts into it. USB installs are not checked,
+# so a unit can always be recovered over USB.
+#
+# Each value is the digest of a public key, safe to publish. The second is a spare, kept offline:
+# units trust both from the start, so a release signed with the spare can replace a lost or leaked
+# main key. To make a digest: espsecure digest-sbv2-public-key --keyfile <key> --output <file>
+# (then xxd -p -c 32 <file>).
+#
+# tools/sign_release.py signs a release's files. To build your own version, put your own key's
+# digest here, or leave this file out of your board file.
+
+substitutions:
+  signing_key: "7b180da979e42430120f21c891f32889207bf9f1b1edae5ec9d97d4d1b6ac16c"
+  spare_signing_key: "edfb3c30567cde2bb20a544f77d5980f61bc20e3595556c7c51ccf2106edbc80"
+
+esp32:
+  framework:
+    advanced:
+      signed_ota_verification:
+        verification_keys:
+          - ${signing_key}
+          - ${spare_signing_key}

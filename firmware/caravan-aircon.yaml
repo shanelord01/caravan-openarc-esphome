@@ -30,7 +30,7 @@ climate:
     mains_connected_id: ac_active
     inverter_id: module3_output10
     link_status_id: link_status
-    time_id: tailscale_time
+    time_id: unit_clock
     status_id: aircon_status
     van_template_id: van_template
     enabled_id: aircon_enabled

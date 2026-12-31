@@ -1523,22 +1523,52 @@
     var u = find(/^firmware$/i, 'update'), st = u ? String(u.state || '').toUpperCase() : '';
     return { e: u, ready: st === 'UPDATE AVAILABLE', busy: st === 'INSTALLING', latest: u ? String(u.value || '') : '', cur: u && u.cur };
   }
+  // What the last update did, from the unit's "Last Update": "1.10.01 installed automatically
+  // 2027-01-11 02:14" or "1.10.01 undone 2027-01-11 02:31: it could not join the Wi-Fi".
+  function lastUpdate() {
+    var m = /^(\S+) (installed automatically|installed|undone)(?: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d))?(?:: (.*))?$/.exec(txt(/^last update$/i) || '');
+    if (!m) return null;
+    // The unit's own local time, shown as it is: this device may be in another timezone.
+    var at = m[3] ? new Date(+m[3], m[4] - 1, +m[5], +m[6], +m[7]).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    return { v: m[1], how: m[2], at: at, why: m[8] || '' };
+  }
+  function wentBack(v, why, cur) {
+    v = esc(v); cur = esc(cur || '');
+    var end = cur ? 'so the unit went back to ' + cur + '.' : 'so the unit went back to the version before.';
+    if (/download/.test(why)) return v === 'unknown' ? 'The file wasn\'t for this unit, so it wasn\'t installed.' : 'The download wasn\'t version ' + v + ' for this unit, so it wasn\'t installed.';
+    if (/first minute/.test(why)) return /power/.test(why) ? 'The power was cut while version ' + v + ' was starting, ' + end : 'Version ' + v + ' stopped just after it started, ' + end;
+    if (/crashing/.test(why)) return 'Version ' + v + ' kept crashing, ' + end;
+    if (/Wi-Fi/.test(why)) return 'Version ' + v + ' couldn\'t connect to your Wi-Fi, ' + end;
+    if (/display/.test(why)) return 'Version ' + v + ' couldn\'t connect to your display, ' + end;
+    return 'Version ' + v + ' couldn\'t restore remote access, ' + end;
+  }
+  function autoUpdRow() {
+    var e = find(/^install updates automatically$/i, 'switch');
+    if (!e) return '';
+    var tze = find(/^timezone$/i, 'text');
+    // Overnight needs the unit's timezone: it takes this browser's if it has none.
+    if (isOn(e) && tze && !tze.state && !tzTried && isAdmin()) { tzTried = true; setTimeout(function () { setTz().catch(function () {}); }, 0); }
+    return diagRow('Install updates automatically', isOn(e) ? 'On' : 'Off', 'Overnight, 3 days after a release. Waits if you\'re using the page, app or switches.',
+      'autoupd', isOn(e) ? 'Turn off' : 'Turn on') + (isOn(e) ? tzRow() : '');
+  }
   function updateCard() {
-    var up = updInfo();
+    var up = updInfo(), lu = lastUpdate(), undone = lu && lu.how === 'undone';
     if (!up.e) return '';
     var h = '<section class="glass card' + (up.ready ? ' hi' : '') + '"><h3>' + ic('star', 20) + 'Software</h3>';
     if (up.busy) return h + '<p class="warnt">Updating. The unit restarts in a minute or two. Leave it plugged in.</p></section>';
+    if (undone) h += '<p class="warnt">' + wentBack(lu.v, lu.why, up.cur) + '</p>';
+    var when = lu && lu.at ? '<p class="mut">' + (undone ? (/download/.test(lu.why) ? 'Refused ' : 'Went back ') : lu.how === 'installed' ? 'Installed ' : 'Installed automatically ') + esc(lu.at) + '.</p>' : '';
     if (up.ready) {
-      h += '<p>Version <b>' + esc(up.latest) + '</b> is ready' + (up.cur ? ' (you have ' + esc(up.cur) + ')' : '') + '.</p>' +
+      h += when + '<p>Version <b>' + esc(up.latest) + '</b> is ready' + (up.cur ? ' (you have ' + esc(up.cur) + ')' : '') + '.</p>' +
         (up.e.sum ? '<p class="mut">' + esc(up.e.sum) + '</p>' : '') +
         (up.e.url ? '<p class="mut">What\'s new: ' + esc(up.e.url) + '</p>' : '') +
         '<button class="b wide acc" data-act="upd">Install update</button>' +
         '<p class="mut">Takes a minute or two. Switches and settings stay as they are.</p>';
     } else {
-      h += '<p class="mut">' + (up.cur ? 'Version ' + esc(up.cur) + '. ' : '') + 'Up to date. Checks twice a day.</p>' +
+      h += '<p class="mut">' + (up.cur ? 'Version ' + esc(up.cur) + '. ' : '') + 'Up to date. Checks twice a day.</p>' + when +
         '<button class="b wide" data-act="updcheck">Check now</button>';
     }
-    return h + '</section>';
+    return h + autoUpdRow() + '</section>';
   }
   function settings() {
     if (!isAdmin()) return settingsLimited();
@@ -2582,6 +2612,7 @@
     else if (a === 'settz') setTz().then(function () { say('Timezone set to this device\'s.'); }).catch(function () {});
     else if (a === 'scrshow') { var sb = find(/^screen show address$/i, 'button'); if (sb) post('button', sb.name, 'press').then(function () { say('The screen shows the address.'); }); }
     else if (a === 'vpntoggle') { var e2 = find(/^vpn enabled$/i, 'switch'); if (e2) post('switch', e2.name, 'toggle'); }
+    else if (a === 'autoupd') { var e4 = find(/^install updates automatically$/i, 'switch'); if (e4) post('switch', e4.name, isOn(e4) ? 'turn_off' : 'turn_on'); }
     else if (a === 'vpnlog') { var e3 = find(/^vpn detailed log$/i, 'switch'); if (e3) post('switch', e3.name, 'toggle'); }
     else if (a === 'logpause') logPaused = !logPaused;
     else if (a === 'crashon') loadCrash('on', 'Crash report on.');

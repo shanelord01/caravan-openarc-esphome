@@ -175,6 +175,14 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   void set_wanted(bool wanted);
   // True while the Bluetooth connection to the Display is open, streaming or not.
   bool link_up() const { return this->link_up_; }
+  // For update_guard, since start-up: whether live readings have arrived, how many connections
+  // failed before any did, and whether the unit holds a pairing with the display.
+  bool has_streamed() const { return this->has_streamed_; }
+  // Goes up with each setting or output changed, from here or anywhere else.
+  uint32_t changes() const { return this->changes_; }
+  void note_change() { this->changes_++; }
+  uint32_t failed_connects() const { return this->failed_connects_; }
+  bool paired() const { return this->esp_bonded_; }
   // Someone is waiting: end the rest after repeated failed connects (the gate then connects).
   void retry_now() { this->backoff_until_ = 0; }
   bool ready() const { return this->notify_started_ && this->notify_handle_ != 0; }
@@ -576,6 +584,12 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   }
   static const uint32_t PASSKEY_FRESH_MS = 30000;
   bool link_up_{false};          // BLE connection open (OPEN .. DISCONNECT)
+  uint32_t changes_{0};
+  bool has_streamed_{false};     // a frame has arrived since start-up
+  uint32_t failed_connects_{0};  // connections since start-up that failed, or hung, before streaming
+  uint32_t stalled_ms_{0};       // when this connection opened, or last counted as one
+  bool stalled_{false};          // this connection has counted as one
+  bool passkey_asked_{false};    // the Display asked for a passkey on this connection
   bool reached_stream_{false};   // current connection got as far as streaming
   bool esp_bonded_{false};       // cached esp_has_bond_()
   bool gate_open_{true};

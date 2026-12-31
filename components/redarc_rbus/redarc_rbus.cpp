@@ -164,6 +164,14 @@ void RedarcRbus::loop() {
   this->request_history_();
   this->keep_awake_check_(now);
   this->update_gate_(now);
+  // Connected, but no readings: as good as a connection that failed. Less than the 30 s the check
+  // for "Connect when in use" waits before it lets go. Counted again as slowly as reconnecting would.
+  if (this->link_up_ && this->wanted_ && !this->reached_stream_ && !this->passkey_asked_ &&
+      now - this->stalled_ms_ >= (this->stalled_ ? 300000 : 25000)) {
+    this->stalled_ = true;
+    this->stalled_ms_ = now;
+    this->failed_connects_++;
+  }
 #ifdef USE_TEXT_SENSOR
   this->publish_logs_(now);
 #endif
@@ -316,6 +324,7 @@ void RedarcRbus::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
       // earlier can never match. (How long it waits for the answer is not measured yet.) Always wait for the code the Display
       // is showing now; set_passkey() answers as soon as it is entered.
       this->passkey_pending_ = true;
+      this->passkey_asked_ = true;
       ESP_LOGW(TAG, "Display is requesting pairing. Enter the 6-digit code it is showing "
                     "NOW into 'REDARC Pairing Code'.");
       break;
@@ -375,12 +384,17 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
     case ESP_GATTC_OPEN_EVT: {
       if (param->open.status != ESP_GATT_OK) {
         ESP_LOGW(TAG, "Connect failed, status 0x%02x", param->open.status);
+        if (this->wanted_)
+          this->failed_connects_++;
         this->set_link_status_(this->wanted_ ? "Connect failed, retrying" : STANDING_BY);
       } else {
         this->connected_at_ms_ = millis();
+        this->stalled_ms_ = this->connected_at_ms_;
+        this->stalled_ = false;
         this->link_up_ = true;
         this->reached_stream_ = false;
         this->paired_this_conn_ = false;
+        this->passkey_asked_ = false;
         ESP_LOGI(TAG, "Connected; ESP %s saved bond for the Display (%d bonds stored)",
                  this->esp_has_bond_() ? "has a" : "has NO", esp_ble_get_bond_device_num());
         this->set_link_status_("Connected, securing link");
@@ -423,6 +437,10 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
         this->set_pairing_required_(false);
         this->set_link_status_(this->wanted_ ? "Disconnected, searching" : STANDING_BY);
         this->set_coex_prefer_bt_(true);  // reconnect + discovery need the radio
+        // Not one let go on purpose, one the Display refused because it forgot the pairing, or one
+        // that hung and has counted already.
+        if (this->link_up_ && this->wanted_ && !this->reached_stream_ && !this->passkey_asked_ && !this->stalled_)
+          this->failed_connects_++;
         this->link_up_ = false;
         this->esp_bonded_ = this->esp_has_bond_();
         if (!this->reached_stream_ && this->fail_streak_ < 255)
@@ -536,6 +554,7 @@ void RedarcRbus::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
           this->set_link_status_("Streaming");
         }
         this->last_frame_ms_ = millis();
+        this->has_streamed_ = true;
         this->wake_tries_ = 0;
         this->handle_frame_(param->notify.value, param->notify.value_len);
       }
@@ -685,6 +704,7 @@ bool RedarcRbus::set_parameter(uint8_t dest, uint16_t spn, uint8_t index, uint32
                                 (uint8_t) ((value >> 24) & 0xFF)};
   if (!this->send_command(frame))
     return false;
+  this->note_change();
   ESP_LOGI(TAG, "Set SPN %u index %u = %u -> node 0x%02x", spn, index, (unsigned) value, dest);
   return true;
 }
@@ -1815,8 +1835,10 @@ void RedarcRbusSwitch::write_state(bool state) {
     if (this->on_frame_.empty())
       return;  // a slot that is not in use
     const std::vector<uint8_t> &frame = state ? this->on_frame_ : this->off_frame_;
-    if (this->parent_->send_command(frame))
+    if (this->parent_->send_command(frame)) {
+      this->parent_->note_change();
       this->publish_state(state);  // optimistic; raw frames have no read-back
+    }
     return;
   }
   const uint8_t dest = this->node_address_ >= 0 ? (uint8_t) this->node_address_
@@ -1846,8 +1868,11 @@ void RedarcRbusSwitch::on_raw(uint32_t raw) {
     return;  // still waiting for the node to report the commanded state
   this->hold_until_ = 0;
   this->commanded_ = state;
-  if (!this->has_state() || state != this->state)
+  if (!this->has_state() || state != this->state) {
+    if (this->has_state())
+      this->parent_->note_change();  // switched at the display, a wall switch or the phone app
     this->publish_state(state);
+  }
 }
 
 void RedarcRbusSwitch::dump_config() {

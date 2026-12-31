@@ -27,6 +27,9 @@ esphome:
     - priority: -200
       then:
         - component.update: last_restart
+    - priority: -100
+      then:
+        - script.execute: apply_timezone
     # Right after the API has started and loaded its saved key (priority 200): a unit with no Home
     # Assistant key doesn't listen for Home Assistant at all, unless an admin pressed "Add to Home
     # Assistant" on the page just before this start. Then the key can be set for an hour.
@@ -126,11 +129,44 @@ provisioning:
 
 ota:
   # No upload port on the network: new firmware comes only from this project's releases on
-  # GitHub, or over USB. https proves the download came from GitHub, and the md5 in the manifest
-  # catches a broken download. The image itself is not signed.
+  # GitHub, or over USB. https proves the download came from GitHub, the md5 in the manifest
+  # catches a broken download, and the signature proves this project made it (caravan-signing.yaml).
   # Updates from GitHub: Settings, This unit on the page, or the update entity in Home Assistant.
   - platform: http_request
     id: github_ota
+
+# For a day after an update, goes back to the version before if the new one keeps crashing, or
+# can't get back on the Wi-Fi, to the display or to the remote access that worked before it.
+update_guard:
+  id: guard
+  board: ${release_board}
+  ota_id: github_ota
+  update_id: firmware_update
+  redarc_rbus_id: redarc_hub
+  last_update:
+    name: "Last Update"
+  # Overnight, 3 days after a release (see components/update_guard/__init__.py).
+  automatic:
+    time_id: unit_clock
+    enabled: "return id(automatic_updates).state;"
+    timezone_known: "return id(unit_timezone).state.find('|') != std::string::npos;"
+
+switch:
+  - platform: template
+    name: "Install Updates Automatically"
+    id: automatic_updates
+    icon: mdi:update
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config   # admin only on the page
+
+time:
+  - platform: sntp
+    id: unit_clock
+
+safe_mode:
+  on_safe_mode:
+    - lambda: update_guard::UpdateGuard::on_safe_mode();
 
 # Updates from GitHub install from a fresh start with Bluetooth off, for the most free memory.
 lean_update:
@@ -179,7 +215,7 @@ page_events:
 
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update, page_events]
+    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update, update_guard, page_events]
     refresh: 0s
 
 esp32_ble:
@@ -246,6 +282,23 @@ globals:
   - {id: wifi_pass_3, type: std::string, restore_value: true, max_restore_data_length: 64}
 
 text:
+  # The unit's timezone, for "Set hours" night mode and automatic updates. The page sets it from the browser's timezone
+  # (the first time on its own, later only when asked). Format, offsets in seconds, positive west
+  # of UTC as in POSIX: "Australia/Sydney|-36000|-39600|10.1.0.7200|4.1.0.10800" (DST starts the
+  # first Sunday of October at 02:00 standard time, ends the first Sunday of April at 03:00
+  # daylight time). With no DST: "Australia/Brisbane|-36000". Empty: UTC.
+  - platform: template
+    name: "Timezone"
+    id: unit_timezone
+    icon: "mdi:map-clock"
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    max_length: 100
+    entity_category: config
+    on_value:
+      - script.execute: apply_timezone
   - platform: template
     name: "Display MAC"
     id: display_mac
@@ -327,6 +380,33 @@ select:
             - script.execute: check_once
 
 script:
+  # Applies "Timezone" to the clock. A value that doesn't parse leaves the clock on UTC.
+  - id: apply_timezone
+    then:
+      - lambda: |-
+          time::ParsedTimezone tz{};
+          const std::string v = id(unit_timezone).state;
+          size_t bar = v.find('|');
+          if (bar != std::string::npos) {
+            int std_off = 0, dst_off = 0, sm = 0, sw = 0, sd = 0, st = 0, em = 0, ew = 0, ed = 0, et = 0;
+            int n = sscanf(v.c_str() + bar + 1, "%d|%d|%d.%d.%d.%d|%d.%d.%d.%d",
+                           &std_off, &dst_off, &sm, &sw, &sd, &st, &em, &ew, &ed, &et);
+            bool rules_ok = n == 10 && sm >= 1 && sm <= 12 && em >= 1 && em <= 12 && sw >= 1 && sw <= 5 &&
+                            ew >= 1 && ew <= 5 && sd >= 0 && sd <= 6 && ed >= 0 && ed <= 6 &&
+                            dst_off >= -14 * 3600 && dst_off <= 12 * 3600 &&
+                            st >= -48 * 3600 && st <= 48 * 3600 && et >= -48 * 3600 && et <= 48 * 3600;
+            if (n >= 1 && std_off >= -14 * 3600 && std_off <= 12 * 3600) {
+              tz.std_offset_seconds = std_off;
+              tz.dst_offset_seconds = std_off;
+              if (rules_ok) {
+                tz.dst_offset_seconds = dst_off;
+                tz.dst_start = {st, 0, time::DSTRuleType::MONTH_WEEK_DAY, (uint8_t) sm, (uint8_t) sw, (uint8_t) sd};
+                tz.dst_end = {et, 0, time::DSTRuleType::MONTH_WEEK_DAY, (uint8_t) em, (uint8_t) ew, (uint8_t) ed};
+              }
+            }
+          }
+          time::set_global_tz(tz);
+          ESP_LOGI("clock", "Timezone: %s", v.empty() ? "UTC (not set)" : v.c_str());
   # One short check: connect, wait for data, take about 10 s of readings, let go. Skipped while
   # the display is silent (usually the RedVision app has it), so that app is never interrupted.
   # While the page or Openarc Remote is open the link stays up afterwards.

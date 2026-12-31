@@ -141,7 +141,7 @@
     'Page Layout 1': '48.16~~~~~~d|48.17~~~~~~d|48.18~~~~~~d|48.19~~~~~~d|50.13~~~~o|master~~~1~', 'Page Layout 2': '', 'Page Layout 3': '', 'Page Layout 4': '',
     'Wi-Fi 1 Name': 'Van Wi-Fi', 'Wi-Fi 1 Password': '', 'Wi-Fi 2 Name': '', 'Wi-Fi 2 Password': '',
     'Wi-Fi 3 Name': '', 'Wi-Fi 3 Password': '',
-    'All Lights Group': '48.16 48.17 48.18 48.19', 'Van Template': 'Zone RV', 'Dimmable Lights': '48.16 48.17 48.18 48.19'
+    'All Lights Group': '48.16 48.17 48.18 48.19', 'Van Template': 'Zone RV', 'Timezone': 'Australia/Sydney|-36000|-39600|10.1.0.7200|4.1.0.10800', 'Dimmable Lights': '48.16 48.17 48.18 48.19'
   };
   Object.keys(TEXTS).forEach(function (n) { add('text', n, saved.txt[n] !== undefined ? saved.txt[n] : TEXTS[n]); });
   // A brightness for each light marked dimmable, as the unit has after its restart.
@@ -153,6 +153,8 @@
   }
   addDimmers();
   add('update', 'Firmware', 'NO UPDATE');
+  add('text_sensor', 'Last Update', '1.10.00 installed 2027-01-05 19:42');
+  add('switch', 'Install Updates Automatically', saved.sw['Install Updates Automatically'] !== undefined ? saved.sw['Install Updates Automatically'] : false);
   // Tailscale, as on an AtomS3R or Freenove board: shown connected, with a made-up address.
   add('binary_sensor', 'VPN Connected', true);
   add('text_sensor', 'VPN IP', '100.101.102.103');

@@ -9,6 +9,7 @@
 #include "esphome/components/sha256/sha256.h"
 #include <esp_http_server.h>
 #include <esp_netif.h>
+#include <atomic>
 #include <cinttypes>
 #include <cstring>
 #include <lwip/sockets.h>
@@ -91,11 +92,41 @@ static bool stream_peer(int fd, Stream *out) {
   return true;
 }
 
+static std::atomic<uint32_t> s_uses{0};
+// Who had a stream open lately, so a tablet that keeps reconnecting doesn't count as someone
+// opening the page each time. Loading the page itself always counts.
+struct Visitor {
+  uint8_t addr[16];
+  uint32_t ms;
+  bool used;
+};
+static const uint32_t VISIT_MS = 5 * 60 * 1000;
+static Visitor s_visitors[8];
+
+// With s_streams_mu held. True for someone who had no stream open in the last few minutes.
+static bool visit(const uint8_t *addr) {
+  const uint32_t now = millis();
+  Visitor *slot = &s_visitors[0];
+  for (auto &v : s_visitors) {
+    if (v.used && memcmp(v.addr, addr, sizeof(v.addr)) == 0) {
+      const bool back = now - v.ms > VISIT_MS;
+      v.ms = now;
+      return back;
+    }
+    if (!v.used || (slot->used && now - v.ms > now - slot->ms)) slot = &v;
+  }
+  memcpy(slot->addr, addr, sizeof(slot->addr));
+  slot->ms = now;
+  slot->used = true;
+  return true;
+}
+
 // Web server task: a request that is allowed through opens a live update stream.
 static void note_stream(int fd) {
   Stream n;
   if (!stream_peer(fd, &n)) return;
   std::lock_guard<std::mutex> lock(s_streams_mu);
+  if (visit(n.addr)) s_uses++;
   for (size_t i = 0; i < s_stream_count; i++) {
     if (s_streams[i].fd == fd) {
       s_streams[i] = n;
@@ -132,6 +163,14 @@ bool page_in_use() {
   }
   s_stream_count = kept;
   return kept > 0;
+}
+
+uint32_t page_uses() {
+  if (page_in_use()) {  // whoever still has it open hasn't left
+    std::lock_guard<std::mutex> lock(s_streams_mu);
+    for (size_t i = 0; i < s_stream_count; i++) visit(s_streams[i].addr);
+  }
+  return s_uses;
 }
 }  // namespace esphome::caravan_auth
 
@@ -677,6 +716,8 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
   bool tunnel = this->tunnel_key_(request, key);
   const bool stream = request->method() == HTTP_GET && strcmp(url.c_str(), "/events") == 0 &&
                       wants_stream(request) && this->same_origin_(request);
+  const bool page = request->method() == HTTP_GET &&
+                    (strcmp(url.c_str(), "/") == 0 || strcmp(url.c_str(), "/index.html") == 0);
   if (this->master_switch_hit_(request)) return true;
   // Another website's change is refused here, not left to the web server's own Origin check.
   if (request->method() != HTTP_GET && !this->same_origin_(request)) return true;
@@ -691,6 +732,7 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
     const_cast<CaravanAuth *>(this)->tunnel_seen_(key);
     if (this->needed_(request) > LEVEL_CONTROL || this->locked_target_(request) != nullptr) return true;
     if (stream) note_stream(httpd_req_to_sockfd(*request));
+    if (request->method() == HTTP_POST || page) s_uses++;
     return false;
   }
   // A new unit with no admin password yet: the hotspot's own page answers, so its Wi-Fi can be set.
@@ -704,6 +746,7 @@ bool CaravanAuth::canHandle(AsyncWebServerRequest *request) const {
     if (need == LEVEL_ADMIN && this->admin_fresh_(s)) const_cast<CaravanAuth *>(this)->admin_seen_[s] = stamp(millis());
     if (this->locked_target_(request) != nullptr) return true;
     if (stream) note_stream(httpd_req_to_sockfd(*request));
+    if (request->method() == HTTP_POST || page) s_uses++;
     return false;  // allowed: let the normal page answer
   }
   return true;

@@ -11,6 +11,9 @@ esp32:
       CONFIG_LWIP_MAX_SOCKETS: "24"
       CONFIG_LWIP_TCPIP_TASK_STACK_SIZE: "6144"
       CONFIG_ML_NVS_MAX_PEERS: "32"
+      # Off: update_guard decides whether an update stays. This would keep one as soon as the VPN
+      # connects, before its first minute is up.
+      CONFIG_ML_OTA_ROLLBACK: n
       # Internal RAM: Wi-Fi, Bluetooth, the VPN and the page all need it. These come from
       # Espressif's "Minimizing RAM usage" guide.
       # Wi-Fi code runs from flash instead of IRAM: over 27 KB back, at some Wi-Fi throughput.
@@ -28,11 +31,8 @@ esp32:
       CONFIG_LWIP_TCP_SND_BUF_DEFAULT: "11520"
       CONFIG_LWIP_TCP_WND_DEFAULT: "11520"
 
-time:
-  - platform: sntp
-    id: tailscale_time
-
 tailscale:
+  id: vpn
   hostname: ${name}
   # Devices the unit can talk to at once. Each paired phone keeps one place. On a larger tailnet the
   # rest are left out, up to about 50 devices: past that the list no longer fits netmap_buffer_kb.
@@ -44,6 +44,12 @@ tailscale:
   # `netcheck_override: false` and `derp_region: 5` (5 is Sydney; regions:
   # https://login.tailscale.com/derpmap/default).
   netcheck_override: true
+
+# Tailscale has to come back after a firmware update, if it worked before it.
+update_guard:
+  tailscale:
+    enabled: "return id(vpn_enabled).state && id(vpn).has_auth_key();"
+    connected: "return id(vpn).is_connected();"
 
 binary_sensor:
   - platform: tailscale
@@ -65,6 +71,7 @@ switch:
   - platform: tailscale
     vpn_enabled:
       name: "VPN Enabled"
+      id: vpn_enabled
       restore_mode: RESTORE_DEFAULT_ON
       entity_category: config   # admin only on the page
     # The VPN's detailed log (Tailcat, relay and tunnel steps) in the unit's log. Off unless

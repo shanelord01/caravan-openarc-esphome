@@ -88,6 +88,9 @@ int web_connections();
 // Whether anyone has the page or Openarc Remote open: both keep a live update stream (/events)
 // while they are in front. Main loop only.
 bool page_in_use();
+// Goes up each time someone opens the page or Openarc Remote, or changes something. A page that is
+// left open, or keeps reconnecting, counts once. Main loop only, at least every few minutes.
+uint32_t page_uses();
 
 class CaravanAuth : public AsyncWebHandler, public Component {
  public:
