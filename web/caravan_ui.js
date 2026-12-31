@@ -185,7 +185,7 @@
     var dom = id.slice(0, id.indexOf('/')), name = id.slice(id.indexOf('/') + 1);
     var e = ents[id] || (ents[id] = { domain: dom, name: name });
     // Settings switches are not outputs: they live on their settings pages, not the home page.
-    if (dom === 'switch' && order.indexOf(name) < 0 && !/^(vpn|screen) /i.test(name) && !/^(show load split|storage profile|air conditioner control|master switch)$/i.test(name)) order.push(name);
+    if (dom === 'switch' && order.indexOf(name) < 0 && !/^(vpn|screen) /i.test(name) && !/^(show load split|storage profile|air conditioner control|master switch|install updates automatically)$/i.test(name)) order.push(name);
     if (dom === 'climate') {
       e.mode = d.mode; e.fan = d.fan_mode; e.preset = d.preset; e.target = parseFloat(d.target_temperature);
       if (/^air conditioner$/i.test(name) && /^(COOL|HEAT|HEAT_COOL|DRY|FAN_ONLY)$/.test(d.mode)) {
@@ -332,6 +332,7 @@
     var m = parsePairs(txt(/^channel map$/i), ';');
     optionalNow = {};
     delete m['Master Switch'];   // Home Assistant's own; the page's is masterLook()
+    delete m['Install Updates Automatically'];   // a setting: autoUpdRow()
     for (var k in m) if (/!$/.test(m[k])) { m[k] = m[k].slice(0, -1); optionalNow[m[k]] = true; }
     return m;
   }
@@ -1126,7 +1127,7 @@
         // The unit has new firmware since this page was opened: load the page that goes with it.
         if (pageFw && j.firmware && j.firmware !== pageFw) { newFw = true; reloadIfIdle(); }
         pageFw = pageFw || j.firmware;
-        auth = j; schedule(); if (j.admin) loadCrash();
+        auth = j; schedule(); if (j.admin) { loadCrash(); loadAutoUpd(); }
       }).catch(function () {});
   }
   // The crash report in Settings: read it, or turn it on or off, or clear it (act).
@@ -1542,7 +1543,22 @@
     if (/display/.test(why)) return 'Version ' + v + ' couldn\'t connect to your display, ' + end;
     return 'Version ' + v + ' couldn\'t restore remote access, ' + end;
   }
+  // Not in the live stream, so that apps don't list it as a switch: read while its row shows.
+  var autoAt = 0, autoSet = 0;   // when it was last read, and last changed here
+  function loadAutoUpd() {
+    var at = autoAt = Date.now();
+    return fetch('/switch/Install%20Updates%20Automatically', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && at > autoSet) { onState(j); schedule(); } }).catch(function () {});   // not an answer from before the change
+  }
+  function setAutoUpd(name, on) {
+    post('switch', name, on ? 'turn_on' : 'turn_off').then(function () {
+      autoAt = autoSet = Date.now();
+      onState({ id: 'switch/' + name, value: on, state: on ? 'ON' : 'OFF' }); schedule();
+      setTimeout(loadAutoUpd, 1000);   // and what the unit made of it
+    }).catch(function () {});
+  }
   function autoUpdRow() {
+    if (Date.now() - autoAt > 10000) loadAutoUpd();
     var e = find(/^install updates automatically$/i, 'switch');
     if (!e) return '';
     var tze = find(/^timezone$/i, 'text');
@@ -2612,7 +2628,7 @@
     else if (a === 'settz') setTz().then(function () { say('Timezone set to this device\'s.'); }).catch(function () {});
     else if (a === 'scrshow') { var sb = find(/^screen show address$/i, 'button'); if (sb) post('button', sb.name, 'press').then(function () { say('The screen shows the address.'); }); }
     else if (a === 'vpntoggle') { var e2 = find(/^vpn enabled$/i, 'switch'); if (e2) post('switch', e2.name, 'toggle'); }
-    else if (a === 'autoupd') { var e4 = find(/^install updates automatically$/i, 'switch'); if (e4) post('switch', e4.name, isOn(e4) ? 'turn_off' : 'turn_on'); }
+    else if (a === 'autoupd') { var e4 = find(/^install updates automatically$/i, 'switch'); if (e4) setAutoUpd(e4.name, !isOn(e4)); }
     else if (a === 'vpnlog') { var e3 = find(/^vpn detailed log$/i, 'switch'); if (e3) post('switch', e3.name, 'toggle'); }
     else if (a === 'logpause') logPaused = !logPaused;
     else if (a === 'crashon') loadCrash('on', 'Crash report on.');

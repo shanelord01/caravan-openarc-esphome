@@ -93,10 +93,11 @@ text_sensor:
     disabled_by_default: true   # for the page; too long for Home Assistant
     update_interval: 60s
     # "Master Switch" is for Home Assistant. The page and the app have their own control for it, and
-    # leave out a switch marked "!" here.
+    # leave out a switch marked "!" here. The other is a setting: an app that listed it while 1.10.00
+    # still streamed it (see page_events) keeps it until told here.
     lambda: |-
       std::string map = id(redarc_hub).channel_map();
-      return map + (map.empty() ? "" : ";") + "Master Switch=ha!";
+      return map + (map.empty() ? "" : ";") + "Master Switch=ha!;Install Updates Automatically=ha!";
   # The type of each IO module ("48=Rogue;36=Prime"), so the page can name them.
   - platform: template
     name: "Module Types"

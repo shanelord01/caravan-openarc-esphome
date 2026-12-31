@@ -158,7 +158,7 @@ switch:
     icon: mdi:update
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    entity_category: config   # admin only on the page
+    entity_category: config   # admin only on the page, which reads it by itself (page_events)
 
 time:
   - platform: sntp
@@ -212,6 +212,7 @@ caravan_auth:
 
 # Live updates that arrive while a page is still loading are sent once it has loaded.
 page_events:
+  leave_out: [automatic_updates]   # in Settings only, so not in an app's list of switches
 
 external_components:
   - source: ${components_source}
