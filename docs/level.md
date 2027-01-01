@@ -20,7 +20,7 @@ Tap **Level** on the home page. It shows how the van is sitting now:
 - The big figure is how much higher one side or end is than the other. Beside it is the same tilt in degrees.
 - **Level** is within 0.2°.
 
-It doesn't tell you what to change, as you may want a lean, such as the nose up a little so rain runs off the roof.
+The drawings tilt more than the van does, so a small lean is easy to see. It doesn't tell you what to change, as you may want a lean, such as the nose up a little so rain runs off the roof.
 
 ## Rain
 
