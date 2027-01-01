@@ -2070,10 +2070,10 @@
   // The saved rain position: how the van sat when the roof drained well. Saving needs a reading, clearing doesn't.
   function lvRain(live) {
     var r = lv && lv.rain, off = level() < 2 ? ' disabled' : '', about = tip('Save how the van sits when rain runs off the roof well, so you can match it next time.');
-    if (!r) return live ? '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain</b>' + about + '</p><button class="b" data-act="lv" data-n="rain-save" aria-label="Save rain position"' + off + '>Save</button></div></section>' : '';
+    if (!r) return live ? '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain position</b>' + about + '</p><button class="b" data-act="lv" data-n="rain-save" aria-label="Save rain position"' + off + '>Save</button></div></section>' : '';
     var s = r.side, f = r.front, a = s.by || s.deg, b = f.by || f.deg, side = s.lean === 'left' ? 'Left ' + a : 'Right ' + a, nose = f.nose === 'down' ? 'down ' + b : 'up ' + b;
     var t = s.lean ? f.nose ? side + ', nose ' + nose : side : f.nose ? 'Nose ' + nose : 'Level';
-    return '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain</b>' + about + '<span class="at">' + esc(t) + '</span></p>' + (live && r.here ? '<em role="img" aria-label="Sitting at this position">' + ic('check', 24) + '</em>' : '') +
+    return '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain position</b>' + about + '<span class="at">' + esc(t) + '</span></p>' + (live && r.here ? '<em role="img" aria-label="Sitting at this position">' + ic('check', 24) + '</em>' : '') +
       '<button class="b" data-act="lv" data-n="rain-more" aria-label="Change rain position" aria-expanded="' + lvMore + '">' + ic('more', 22) + '</button></div>' +
       (lvMore ? '<div class="row"><button class="b" data-act="lv" data-n="rain-clear"' + off + '>Clear</button><button class="b" data-act="lv" data-n="rain-save"' + (live ? off : ' disabled') + '>Save new</button></div>' : '') + '</section>';
   }

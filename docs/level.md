@@ -22,11 +22,11 @@ Tap **Level** on the home page. It shows how the van is sitting now:
 
 The drawings tilt more than the van does, so a small lean is easy to see. It doesn't tell you what to change, as you may want a lean, such as the nose up a little so rain runs off the roof.
 
-## Rain
+## Rain position
 
 Saves how the van sits when rain runs off the roof well, so you can match it at the next site.
 
-1. With the van sitting how you like it, open **Level** and tap **Save** beside **Rain**.
+1. With the van sitting how you like it, open **Level** and tap **Save** beside **Rain position**. In the app, **3D** has **Water runoff**, which shows where rain would run off the roof as the van sits now.
 2. Next time, the saved lean and nose show under the live ones. A tick shows when the van is within 0.2° of both.
 
 Tap **...** to save a new one or clear it. CarPlay and Android Auto show the saved figures too.

@@ -87,7 +87,7 @@ PATTERNS = [
 # Messages built from parts in caravan_ui.js, which the demo does not show.
 EXTRA = ['Level', 'Hitch', 'Close', 'Connecting', 'This can take a few seconds.', 'Paused', 'Not used for 10 minutes.', 'Carry on', 'Try again', 'No reading',
          'The Savvy app may be using the sensor, or it has no power.', "The unit isn't answering.", 'No level sensor', 'An admin can add one in Settings, Extras.',
-         'Raise hitch', 'Lower hitch', 'Rain', 'Save rain position', 'Change rain position', 'Sitting at this position', 'Replace the saved rain position?', 'Clear the saved rain position?', 'Rain position saved.',
+         'Raise hitch', 'Lower hitch', 'Rain position', 'Save rain position', 'Change rain position', 'Sitting at this position', 'Replace the saved rain position?', 'Clear the saved rain position?', 'Rain position saved.',
          'Remove this sensor? Saved positions go too.', 'Left {size}', 'Right {size}', 'Nose up {size}', 'Nose down {size}', 'Left {size}, nose up {rise}', 'Left {size}, nose down {rise}', 'Right {size}, nose up {rise}', 'Right {size}, nose down {rise}',
          'Side to side', 'Front to back', 'Leaning left', 'Leaning right', 'Nose down', 'Nose up', 'Wind 100 mm above the ball', 'Wind 4 in above the ball', 'Save hitch height',
          'Check the ball is clear', 'Ready', 'Saved {time}', 'Clear', 'Save new', 'Hitch height saved.', 'Cleared.', 'Sensor saved.', 'Sensor removed.', 'Saved.',
