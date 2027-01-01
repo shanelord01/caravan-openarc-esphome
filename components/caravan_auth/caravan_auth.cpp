@@ -9,9 +9,11 @@
 #include "esphome/components/sha256/sha256.h"
 #include <esp_http_server.h>
 #include <esp_netif.h>
+#include <algorithm>
 #include <atomic>
 #include <cinttypes>
 #include <cstring>
+#include <iterator>
 #include <lwip/sockets.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -1063,6 +1065,78 @@ void CaravanAuth::state_(AsyncWebServerRequest *req, int s, Level lv) {
   this->send_json_(req, 200, j + "}");
 }
 
+// Loads: GET /auth/loads for anyone who may see the page, with the owner's item names for the family and
+// paired phones but not for guests. POST /auth/loads is for the admin, and starting Step by step also
+// needs a device on the van's own Wi-Fi: nobody switches a van from away. POST /auth/loads/stop is for
+// anyone who may use the switches: it stops the switching and puts back what was on.
+void CaravanAuth::loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, const uint8_t *key) {
+  const bool post = req->method() == HTTP_POST;
+  std::string act, error;
+  int code = 200;
+  bool names = false, sign_in = false;  // sign_in: an admin could do it
+  {
+    // Let go before asking the load split, which has a lock of its own.
+    std::lock_guard<std::mutex> lock(this->mu_);
+    const int s = tunnel ? -1 : this->session_of_(req);
+    const Level lv = tunnel ? LEVEL_CONTROL : this->level_of_(s, this->tailnet_peer_(req));
+    if (tunnel) this->tunnel_seen_(key);
+    names = tunnel || s >= 0 || lv == LEVEL_ADMIN;
+    act = post ? req->arg("do") : "";
+    if (!this->host_ok_(req) && (post || tunnel || s < 0)) {
+      code = 403;
+      error = "Open this page by the unit's address or openarc.local.";
+    } else if (req->method() != HTTP_GET && !this->same_origin_(req)) {
+      code = 403;
+      error = "Request from another website refused.";
+    } else if (lv == LEVEL_NONE) {
+      code = 401;
+      error = "Sign in first.";
+    } else if (!post) {
+      if (stop || req->method() != HTTP_GET) {
+        code = 400;
+        error = "Unknown request.";
+      }
+    } else if (stop) {
+      if (lv < LEVEL_CONTROL) {
+        code = 403;
+        error = "View only. Sign in to switch things.";
+      } else if (act != "stop" && act != "rest" && act != "seen") {
+        code = 400;
+        error = "Unknown request.";
+      }
+    } else {
+      static const char *const ACTS[] = {"start", "next", "heater", "base", "item",   "skip", "leave", "close",
+                                         "use",   "keep", "choice", "forget", "auto", "name", "unname", "feeds"};
+      if (lv != LEVEL_ADMIN) {
+        code = 403;
+        sign_in = !tunnel;
+        error = "Sign in as admin to change this.";
+      } else if (std::none_of(std::begin(ACTS), std::end(ACTS), [&act](const char *a) { return act == a; }) ||
+                 req->arg("val").size() > 700 || req->arg("text").size() > 800 || req->arg("out").size() > 8) {
+        code = 400;
+        error = "Unknown request.";
+      } else if (act == "start" && (!this->store_.has_pw || !this->van_wifi_(req))) {
+        code = 403;
+        error = "Start this from the same Wi-Fi as the unit.";
+      }
+      // Each tap keeps the admin sign-in alive for another 15 minutes.
+      if (code == 200 && s >= 0 && this->admin_fresh_(s)) this->admin_seen_[s] = stamp(millis());
+    }
+  }
+  if (code != 200) {
+    this->send_json_(req, code, "{\"error\":" + json_str(error) + (sign_in ? ",\"admin\":true}" : "}"));
+    return;
+  }
+  if (!post) {
+    this->send_json_(req, 200, this->loads_json_(names));
+    return;
+  }
+  ESP_LOGI(TAG, "Loads: %s", act.c_str());
+  const std::string out = req->arg("out"), val = req->arg("val"), text = req->arg("text");
+  this->defer([this, act, out, val, text]() { this->loads_act_(act, out, val, text); });
+  this->send_json_(req, 200, "{\"ok\":true}");
+}
+
 void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef u = req->url_to(url_buf);
@@ -1073,6 +1147,10 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   if (url.compare(0, 8, "/app/v1/") == 0) { this->app_(req, url, tunnel); return; }
   this->body_.clear();  // a JSON body is only read by /app/v1/pair
   this->body_over_ = false;
+  if (this->loads_json_ && (url == "/auth/loads" || url == "/auth/loads/stop")) {
+    this->loads_(req, url != "/auth/loads", tunnel, key);
+    return;
+  }
   std::lock_guard<std::mutex> lock(this->mu_);
   if (!this->host_ok_(req) && (req->method() != HTTP_GET || tunnel || this->session_of_(req) < 0)) {
     this->send_json_(req, 403, "{\"error\":\"Open this page by the unit's address or openarc.local.\"}");

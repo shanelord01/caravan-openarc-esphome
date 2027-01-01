@@ -58,6 +58,15 @@ text:
   # The outputs that were on when the storage profile went on, put back when it goes off.
   - {platform: template, name: "Storage Was On", id: storage_was_on, mode: text, optimistic: true, restore_value: true, initial_value: "", max_length: 255, internal: true}
 
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: |-
+            id(loads).set_start_block([]() -> const char * {
+              return id(storage_profile).state ? "storage_profile" : nullptr;
+            });
+
 switch:
   # Storage profile: while on, the storage AC limit and only the outputs in "Storage Keep On" on.
   # Off puts the normal AC limit and the outputs that were on back. It does not change the system
@@ -86,6 +95,11 @@ switch:
             return;
           }
           id(storage_restored) = true;
+          if (id(loads).steps_switching()) {
+            ESP_LOGW("storage", "Step by step is running: storage profile not changed");
+            id(redarc_hub).resend_state(id(storage_profile));
+            return;
+          }
           if (id(redarc_hub).outputs_held()) {
             ESP_LOGW("storage", "Outputs locked by the Master Switch, or not reported yet: storage profile not changed");
             id(redarc_hub).resend_state(id(storage_profile));
@@ -105,6 +119,7 @@ switch:
             id(storage_profile).publish_state(false);
             return;
           }
+          id(loads).end_asking();  // everything is about to go off
           id(ac_limit).set_held(true);
           if (!std::isnan(id(storage_ac).state))
             id(ac_limit).apply(id(storage_ac).state);
@@ -125,6 +140,11 @@ switch:
             return;
           }
           id(storage_restored) = true;
+          if (id(loads).steps_busy()) {
+            ESP_LOGW("storage", "Step by step is running: storage profile not changed");
+            id(redarc_hub).resend_state(id(storage_profile));
+            return;
+          }
           if (id(redarc_hub).outputs_held()) {
             ESP_LOGW("storage", "Outputs locked by the Master Switch, or not reported yet: storage profile not changed");
             id(redarc_hub).resend_state(id(storage_profile));

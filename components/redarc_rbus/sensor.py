@@ -1,8 +1,8 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import pins
-from esphome.components import ble_client, sensor
-from esphome.const import CONF_ID, STATE_CLASS_MEASUREMENT
+from esphome.components import ble_client, sensor, text_sensor
+from esphome.const import CONF_ID, ENTITY_CATEGORY_DIAGNOSTIC, STATE_CLASS_MEASUREMENT
 from esphome.core import CORE
 import esphome.final_validate as fv
 from esphome.components.esp32 import add_idf_sdkconfig_option
@@ -37,6 +37,11 @@ CONF_LOAD_POWER = "load_power"
 CONF_LOAD_ENERGY = "load_energy"
 CONF_MIXED_POWER = "mixed_power"
 CONF_MIXED_ENERGY = "mixed_energy"
+CONF_SPLIT = "split"
+CONF_ALWAYS_ON_CURRENT = "always_on_current"
+CONF_ALWAYS_ON_ITEMS = "always_on_items"
+CONF_OTHER_ITEMS = "other_items"
+CONF_MODULE_LOADS = "module_loads"
 CONF_BATTERY_POWER_ID = "battery_power_id"
 CONF_BATTERY_CHARGE_ENERGY = "battery_charge_energy"
 CONF_BATTERY_DISCHARGE_ENERGY = "battery_discharge_energy"
@@ -227,6 +232,29 @@ CONFIG_SCHEMA = (
                     cv.Optional(CONF_LOAD_ENERGY): _energy(),
                     cv.Optional(CONF_MIXED_POWER): _power(),
                     cv.Optional(CONF_MIXED_ENERGY): _energy(),
+                    # The finished split, for the page and the apps (see split_text_ in load_split.cpp).
+                    cv.Optional(CONF_SPLIT): text_sensor.text_sensor_schema(
+                        entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+                    ),
+                    # What it has learned and measured, for Home Assistant (see show_figures_).
+                    cv.Optional(CONF_ALWAYS_ON_CURRENT): sensor.sensor_schema(
+                        unit_of_measurement="A",
+                        accuracy_decimals=2,
+                        device_class="current",
+                        state_class=STATE_CLASS_MEASUREMENT,
+                    ),
+                    cv.Optional(CONF_ALWAYS_ON_ITEMS): text_sensor.text_sensor_schema(
+                        entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+                    ),
+                    cv.Optional(CONF_OTHER_ITEMS): text_sensor.text_sensor_schema(
+                        entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+                    ),
+                    cv.Optional(CONF_MODULE_LOADS): cv.All(
+                        cv.ensure_list(
+                            text_sensor.text_sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC)
+                        ),
+                        cv.Length(max=4),
+                    ),
                     # Energy into and out of the battery, from its power.
                     cv.Inclusive(CONF_BATTERY_POWER_ID, "battery"): cv.use_id(sensor.Sensor),
                     cv.Inclusive(CONF_BATTERY_CHARGE_ENERGY, "battery"): _energy(),
@@ -360,6 +388,15 @@ async def to_code(config):
             if key in conf:
                 sens = await sensor.new_sensor(conf[key])
                 cg.add(getattr(ls, setter)(sens))
+        if CONF_SPLIT in conf:
+            cg.add(ls.set_split_sensor(await text_sensor.new_text_sensor(conf[CONF_SPLIT])))
+        if CONF_ALWAYS_ON_CURRENT in conf:
+            cg.add(ls.set_base_sensor(await sensor.new_sensor(conf[CONF_ALWAYS_ON_CURRENT])))
+        for key, setter in ((CONF_ALWAYS_ON_ITEMS, ls.set_always_sensor), (CONF_OTHER_ITEMS, ls.set_others_sensor)):
+            if key in conf:
+                cg.add(setter(await text_sensor.new_text_sensor(conf[key])))
+        for i, c in enumerate(conf.get(CONF_MODULE_LOADS, [])):
+            cg.add(ls.set_module_sensor(i, await text_sensor.new_text_sensor(c)))
         if CONF_BATTERY_POWER_ID in conf:
             cg.add(ls.set_battery_power_source(await cg.get_variable(conf[CONF_BATTERY_POWER_ID])))
         if CONF_CAR_VOLTAGE_ID in conf:

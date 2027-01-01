@@ -68,6 +68,17 @@ jobs:
           c++ -std=c++20 -Wall -Wextra -Werror -o "$RUNNER_TEMP/update_guard_test" tests/update_guard_test.cpp
           "$RUNNER_TEMP/update_guard_test"
 
+      - name: Test how loads are learned and Step by step
+        run: |
+          mkdir "$RUNNER_TEMP/loads"
+          cp components/redarc_rbus/load_s* "$RUNNER_TEMP/loads/"
+          touch "$RUNNER_TEMP/loads/redarc_rbus.h"  # tests/stub/hub.h stands in for it
+          c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -include tests/stub/hub.h -Itests/stub -I"$RUNNER_TEMP/loads" \
+            -o "$RUNNER_TEMP/load_split_test" tests/load_split_test.cpp "$RUNNER_TEMP"/loads/*.cpp
+          # A unit never frees the load split, so neither does the test.
+          ASAN_OPTIONS=detect_leaks=0 "$RUNNER_TEMP/load_split_test" tests/data/load_replay.txt
+
       - name: Build
         run: python3 tools/build_release.py "dev-${GITHUB_SHA::7}" --out "$RUNNER_TEMP/release"
 

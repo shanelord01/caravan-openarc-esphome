@@ -43,6 +43,10 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Master Power | RedVision's Master Switch: On, Off, or Partly off when the IO modules differ |
 | Master Switch (switch) | Turns master power on or off, the same as pressing the display's power button twice. It shows off while any IO module's Master Switch is off. If your router, or the unit itself, is on the Master Switch, turning it off also cuts it off, and someone has to turn it back on at the display |
 | Logic Circuits | The circuits RedVision keeps on by itself, which Storage mode turns off, and the Master Switch if they are set up that way, with their state. Under Diagnostic |
+| Always On Current | What's drawn apart from the switches: the figure you saved in [Step by step](loads.md#step-by-step), or the one the unit works out |
+| Always On Items | The names you gave what's always on, such as `Router, Cameras`. Under Diagnostic |
+| Other Items | The other things without a switch that you named, with their amps if measured, such as `Roof fan 0.30 A`. Under Diagnostic |
+| Module 1 Loads to Module 4 Loads | What each output on that module draws, in amps. Under Diagnostic, see [what each switch draws](#what-each-switch-draws) |
 | Relearn Loads | Forgets what each switch draws and starts learning again. Under Configuration |
 | Locked Outputs | The outputs the Master Switch is holding off, by address, such as `48.16 48.17`. Under Diagnostic |
 
@@ -81,7 +85,20 @@ In Home Assistant, go to Settings, **Dashboards**, **Energy**, and add:
 
 Name each output after its switch, like **Fridge**.
 
-**Learned Loads** is turned off in Home Assistant, as it is for the page: Settings, **Your van**, **Loads** shows how many switches it has learned, hides the split on the home page, and starts the learning again.
+## What each switch draws
+
+**Module 3 Loads** reads like `1=1.80, 6=4.00m, 8=4.60/2.60m`: output 1 draws 1.80 A, output 6 draws 4.00 A, and output 8 draws 4.60 A when it turns on and 2.60 A once it has been on for 10 minutes. `m` means you measured a figure in Step by step. Outputs it hasn't learned are left out.
+
+To get one switch as its own sensor, go to Settings, **Devices & services**, **Helpers**, add a **Template** sensor with the unit A, and use this with your own entity and output number:
+
+```jinja
+{% set found = states('sensor.caravan_module_3_loads') | regex_findall('(?:^|, )8=([0-9.]+)') %}
+{{ found[0] if found else none }}
+```
+
+Home Assistant takes 255 characters in one reading. If your item names don't fit, the last ones are counted, such as `3 more`.
+
+**Learned Loads** and **Load Split** are turned off in Home Assistant, as they are for the page and apps: Settings, **Your van**, **Loads** shows how many switches it has learned, hides the split on the home page, and starts the learning again.
 
 ## Dashboard example
 

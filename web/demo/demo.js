@@ -106,10 +106,12 @@
   add('switch', 'Show Load Split', saved.sw['Show Load Split'] !== undefined ? saved.sw['Show Load Split'] : true);
   // What the unit would have learned each switch draws, from the survey of a real van at 13.3 V.
   var DRAW = { 'Ceiling Lights Master': 1.2, 'Bed Light': 0.8, 'Kitchen Light': 1.9, 'Lounge Light': 1.7, 'Toilet Light': 1.5,
-    'External Lights': 2.7, 'GPS': 0.08, 'Apple TV': 0.5, 'Fridge': 4.0, 'Starlink': 2.5, 'Inverter': 2.9, 'Water Tank 2': 3.4, 'Water Tank 3': 3.1 };
-  add('text_sensor', 'Learned Loads', switchKeys.filter(function (k) { return DRAW[label[k]]; }).map(function (k) {
+    'External Lights': 2.7, 'GPS': 0.08, 'Apple TV': 0.5, 'Fridge': 4.5, 'Starlink': 3.6, 'Inverter': 2.9, 'Water Tank 2': 3.4, 'Water Tank 3': 3.1 };
+  function learnedText() { return switchKeys.filter(function (k) { return DRAW[label[k]]; }).map(function (k) {
     return slotName(k).replace(/^Module (\d) Output (\d+)$/, '$1.$2') + '=' + DRAW[label[k]].toFixed(2) + '/' + (3 + k.length % 4) + (/fridge|freezer/i.test(label[k]) ? 'f' : '') + ';';
-  }).join(''));
+  }).join(''); }
+  add('text_sensor', 'Learned Loads', learnedText());
+  add('text_sensor', 'Load Split', '');
   ['Read Switch Names', 'Pair Now', 'Check Now', 'Check for Update', 'Restart', 'Save Wi-Fi Networks', 'Relearn Loads',
     'Add to Home Assistant', 'VPN Reconnect']
     .forEach(function (n) { add('button', n, ''); });
@@ -248,6 +250,7 @@
     set('sensor/Battery Power', r(batt * volts, 0));
     set('sensor/Battery Temperature', r(23.5 + Math.sin(sim.t / 90), 1));
     set('sensor/Load Current', r(load, 1));
+    showSplit(load);
     set('sensor/Solar Power', r(solar, 0));
     set('sensor/Solar Voltage', r(37.8 + Math.random(), 1));
     set('sensor/Solar Current', r(solar / 38, 1));
@@ -262,6 +265,101 @@
     tankKeys.forEach(function (k) { set('sensor/' + slotName(k), Math.round(sim.tank[k])); });
     if (sim.t % 5 === 0) log('D', 'redarc_rbus', 'Battery ' + sim.soc.toFixed(1) + '% ' + volts.toFixed(2) + ' V, ' + batt.toFixed(1) + ' A');
     if (sim.t % 5 === 0) emit('ping', '');
+  }
+
+  /* --------------------------------------------------------------- loads */
+  // Step by step, as the unit does it but about five times as fast: OFF, the owner's part, what has
+  // its own battery, the baseline, each switch, items without one, then everything back.
+  function slot(k) { return slotName(k).replace(/^Module (\d) Output (\d+)$/, '$1.$2'); }
+  function drawOf(k) { return k === '50.17' ? sim.fridge : AMPS[k] || 0.2; }
+  var loads = {}, items = [{ name: 'Router', always: 1 }, { name: 'Cameras', always: 1 }, { name: 'Roof fan', a: 0.3 }], test = null, byHand = 0, savedBase = 0, feeds = {};
+  switchKeys.forEach(function (k) {
+    loads[slot(k)] = { c: k === '50.17' ? 'f' : 'n' };
+    if (DRAW[label[k]]) loads[slot(k)].a = DRAW[label[k]];
+  });
+  loads[slot('48.17')].m = 1; loads[slot('48.17')].c = 'm'; loads[slot('48.17')].now = 1.2; loads[slot('48.17')].was = 1.9;
+  function keyAt(s) { return switchKeys.filter(function (k) { return slot(k) === s; })[0]; }
+  function loadNow() { return 0.5 + byHand + switchKeys.reduce(function (a, k) { return a + (on(k) ? drawOf(k) : 0); }, 0); }
+  function showSplit(load) {
+    var s = 'total=' + load.toFixed(2) + ';', rest = load, p = '';
+    switchKeys.forEach(function (k) { if (on(k) && loads[slot(k)].a !== undefined) { rest -= drawOf(k); p += slot(k) + '=' + drawOf(k).toFixed(2) + ';'; } });
+    set('text_sensor/Load Split', s + 'mixed=' + Math.max(0, rest).toFixed(2) + ';base=0.50;' + p + (savedBase || test ? '' : on('50.17') ? 'hold=' + slot('50.17') + 'f;' : '') + 'steady=1;' + (test && !/^(restore|ask|done)$/.test(test.step) ? 'test=1;' : ''));
+  }
+  function goTo(step, stage) { test.step = step; test.stage = stage || 'rest'; test.at = Date.now(); test.ready = 0; delete test.item; delete test.adds; }
+  function testTick() {
+    if (!test || test.step === 'done') return;
+    var t = (Date.now() - test.at) / 1000, k, todo;
+    test['for'] = Math.floor(t * 5); test.left = Math.max(0, 1800 - Math.floor((Date.now() - test.t0) / 200)); test.load = Math.round(loadNow() * 100) / 100;
+    var pick = function (c) { return switchKeys.filter(function (x) { return c.indexOf(loads[slot(x)].c) >= 0 && (!test.only || slot(x) === test.only); }); };
+    if (test.step === 'off') {
+      todo = pick('fm').filter(on);
+      if (!todo.length) goTo(test.only ? (loads[test.only].c === 'b' ? 'battery' : 'items') : 'hand_off');
+      else if (t > 1) { setSwitch(slotName(todo[0]), false); test.item = slot(todo[0]); test.at = Date.now(); }
+    } else if (/^(hand_off|heater|base|hand_on)$/.test(test.step)) test.ready = t > 3 ? 1 : 0;
+    else if (test.step === 'battery') {
+      todo = pick('b').filter(on);
+      if (test.stage === 'settling') { if (t > 3) { loads[test.item].s = drawOf(keyAt(test.item)); loads[test.item].m = 2; measured(keyAt(test.item), loads[test.item].s); test.results.push({ o: test.item, r: 'o', a: loads[test.item].s }); goTo('battery'); } }
+      else if (!todo.length) goTo(test.only ? 'restore' : 'base');
+      else if (t > 2) { k = todo[0]; setSwitch(slotName(k), false); goTo('battery', 'settling'); test.item = slot(k); }
+    } else if (test.step === 'items') {
+      todo = pick('m').filter(function (x) { return !test.did[x]; });
+      k = test.item && keyAt(test.item);
+      if (test.stage === 'rest') {
+        if (!todo.length) goTo(test.only ? 'restore' : 'hand');
+        else if (t > 2) { k = todo[0]; setSwitch(slotName(k), true); goTo('items', 'running'); test.item = slot(k); }
+      } else if (test.stage === 'running') {
+        test.adds = drawOf(k);
+        if (t > 6 || test.skip) { setSwitch(slotName(k), false); test.stage = 'settling'; test.at = Date.now(); delete test.adds; }
+      } else if (t > 2) {
+        if (!test.skip) { loads[slot(k)].a = drawOf(k); loads[slot(k)].m = 1; measured(k, drawOf(k)); delete loads[slot(k)].now; }
+        test.results.push(test.skip ? { o: slot(k), r: 'k' } : { o: slot(k), r: 'o', a: drawOf(k) });
+        test.did[k] = 1; test.skip = 0; goTo('items');
+      }
+    } else if (test.step === 'hand_run') { test.adds = 0.3; if (t > 6) { goTo('hand_back'); test.adds = 0.3; } }
+    else if (test.step === 'hand_end') { if (t > 2) { items.push({ name: test.name, a: 0.3 }); test.results.push({ name: test.name, r: 'o', a: 0.3 }); goTo('hand'); } }
+    else if (test.step === 'restore') {
+      todo = test.was.filter(function (x) { return !on(x); });
+      if (!todo.length) goTo('done'); else if (t > 1) { setSwitch(slotName(todo[0]), true); test.at = Date.now(); }
+    }
+  }
+  // Measured figures replace what was learned.
+  function measured(k, a) { DRAW[label[k]] = a; set('text_sensor/Learned Loads', learnedText()); }
+  setInterval(testTick, 300);
+  function loadsReply(q, method) {
+    if (method === 'GET') {
+      var j = { loads: loads, items: items };
+      if (savedBase) j.saved_base = savedBase;
+      if (feeds.power) j.power = feeds.power;
+      if (feeds.wifi) j.wifi = feeds.wifi;
+      if (test) { j.test = {}; Object.keys(test).forEach(function (k) { if (!/^(at|t0|was|did|skip)$/.test(k)) j.test[k] = test[k]; }); if (!test.ready) delete j.test.ready; }
+      return reply(j);
+    }
+    var a = q['do'], s = test && test.step;
+    if (a === 'start') {
+      String(q.val || '').split(';').forEach(function (p) { p = p.split('='); if (loads[p[0]]) loads[p[0]].c = p[1]; else if (p[1]) feeds[p[0]] = p[1]; });
+      test = { t0: Date.now(), results: [], did: {} };
+      if (q.out) test.only = q.out;
+      test.was = switchKeys.filter(function (k) { return on(k) && /[fmb]/.test(loads[slot(k)].c) && (!q.out || slot(k) === q.out); })
+        .sort(function (x, y) { return (loads[slot(y)].c === 'f') - (loads[slot(x)].c === 'f'); });
+      goTo('off'); testTick(); showSplit(loadNow());
+    } else if (a === 'stop' && test && !/^(restore|done)$/.test(s)) {
+      if (test.item && on(keyAt(test.item)) && test.was.indexOf(keyAt(test.item)) < 0) setSwitch(slotName(keyAt(test.item)), false);
+      test.why = 'stop'; goTo('restore');
+    }
+    else if (a === 'close') test = null;
+    else if (a === 'feeds') { feeds[q.val] = q.out || 'none'; if (loads[q.out]) loads[q.out].c = 'k'; }
+    else if (a === 'choice' && loads[q.out]) loads[q.out].c = q.val;
+    else if (a === 'use' && loads[q.out]) { loads[q.out].a = loads[q.out].now; delete loads[q.out].now; }
+    else if (a === 'keep' && loads[q.out]) delete loads[q.out].now;
+    else if (a === 'unname') items = items.filter(function (i) { return i.name !== q.text; });
+    else if (a === 'forget') Object.keys(loads).forEach(function (k) { delete loads[k].m; delete loads[k].now; });
+    else if (a === 'base') { items = items.filter(function (i) { return !i.always; }); String(q.text || '').split('\n').forEach(function (n) { if (n) items.push({ name: n, always: 1 }); }); test.base_saved = 1; savedBase = 0.5; goTo('items'); }
+    else if (a === 'auto') savedBase = 0;
+    else if (a === 'heater') { goTo('heater'); test.name = q.text; }
+    else if (a === 'item') { goTo('hand_on'); test.name = q.text; }
+    else if (a === 'skip') { if (s === 'items') test.skip = 1; else goTo(s === 'heater' ? 'hand_off' : 'hand'); }
+    else if (a === 'next' && (!q.val || q.val === s)) goTo({ hand_off: 'battery', heater: 'hand_off', base: 'items', hand: 'restore', hand_on: 'hand_run', hand_back: 'hand_end' }[s] || s);
+    return reply({ ok: true });
   }
 
   /* ------------------------------------------------------------- requests */
@@ -340,6 +438,7 @@
     if (dom === 'auth') {
       if (name === 'state') return reply(authState);
       if (name === 'password') return reply({ ok: true });
+      if (name === 'loads') return loadsReply(q, act === 'stop' ? 'POST' : method);
       if (name === 'codes') return reply({ codes: ['DEMO-1111', 'DEMO-2222', 'DEMO-3333', 'DEMO-4444', 'DEMO-5555'] });
       if (name === 'guest') { authState.guest = q.mode; return reply({ ok: true }); }
       if (name === 'access') { authState.access = !!q['new']; return reply({ ok: true }); }
@@ -414,7 +513,7 @@
     var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
-    var hashes = ['', '#settings', '#help', '#history', '#loads', '#customise', '#templates', '#logs', '#setup'];
+    var hashes = ['', '#settings', '#help', '#history', '#loads', '#quick', '#steps', '#customise', '#templates', '#logs', '#setup'];
     ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'master', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
       'bluetooth', 'pairing', 'wifi', 'phones', 'tailscale', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {

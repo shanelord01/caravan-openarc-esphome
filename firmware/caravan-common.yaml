@@ -148,7 +148,8 @@ update_guard:
   # Overnight, 3 days after a release (see components/update_guard/__init__.py).
   automatic:
     time_id: unit_clock
-    enabled: "return id(automatic_updates).state;"
+    # Not during Step by step: the restart would leave things off for longer.
+    enabled: "return id(automatic_updates).state && !id(loads).steps_switching();"
     timezone_known: "return id(unit_timezone).state.find('|') != std::string::npos;"
 
 switch:
@@ -209,7 +210,7 @@ web_server:
 # Sign-in page with backup codes. Open until a password is set (the setup wizard asks).
 caravan_auth:
   id: page_auth
-  admin_only: [wifi_name_1, wifi_name_2, wifi_name_3]   # and the log
+  admin_only: [wifi_name_1, wifi_name_2, wifi_name_3, always_on_items, other_items]   # and the log
 
 # Live updates that arrive while a page is still loading are sent once it has loaded.
 page_events:
@@ -620,6 +621,23 @@ sensor:
         name: "Mixed Load Power"
       mixed_energy:
         name: "Mixed Load Energy"
+      split:
+        name: "Load Split"
+        disabled_by_default: true   # for the page and the apps; changes too often for Home Assistant
+      # For Home Assistant. The page and the apps read these from /auth/loads.
+      always_on_current:
+        name: "Always On Current"
+      always_on_items:
+        name: "Always On Items"
+        id: always_on_items
+      other_items:
+        name: "Other Items"
+        id: other_items
+      module_loads:
+        - name: "Module 1 Loads"
+        - name: "Module 2 Loads"
+        - name: "Module 3 Loads"
+        - name: "Module 4 Loads"
       battery_power_id: battery_power
       battery_charge_energy:
         name: "Battery Charge Energy"

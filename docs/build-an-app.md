@@ -155,6 +155,21 @@ Refusals have a `reason` next to the `error`:
 
 **Units on 1.09.10** only take it on the unit's Wi-Fi, with a one-time token. A router that shares that network over Tailscale puts a phone on it from anywhere. Later firmware still accepts this. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat, answers `{"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}`. Then `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the unit's Wi-Fi and not through Tailcat, with no `Origin` header, answers `202 {"id": "<id>"}`. Extra refusals: `403` `not_wifi`, `409` `no_wifi` (the unit isn't on Wi-Fi), `410` `token` (missing, wrong, used or older than 15 seconds), and `429` with `wait` after too many wrong tokens or passwords.
 
+### Load names and Step by step
+
+`GET /auth/loads` has the names the owner gave things without a switch:
+
+```json
+{"loads": {"3.6": {"c": "f", "a": 4.0}}, "saved_base": 2.1,
+ "items": [{"name": "Router", "always": 1}, {"name": "Roof fan", "a": 0.3}]}
+```
+
+`always` marks what's always on. The others come and go, and `a` is the amps the owner measured. `items` is left out for anyone who isn't signed in or paired. Older firmware answers `404`.
+
+[Step by step](loads.md#step-by-step) itself runs on the unit's page and needs an admin, so an app can't start it. While it runs, `GET /auth/loads` also has `test`, whose `step` is `done` once it has finished, and `Load Split` has `test=1` while it's switching things. Anyone who can use the switches can stop it: `POST /auth/loads/stop` with `do=stop`. The unit then turns back on what was on before.
+
+If it gets to do that only after a long time, it turns the fridge back on and asks about the rest: `Load Split` has `ask=1`. To turn the rest back on, send `do=rest` to the same address. To dismiss `left_off` and `left_on`, send `do=seen`.
+
 ### Signing in on the unit's Wi-Fi
 
 An app that isn't paired can sign in like the page: `POST /auth/login` with `password=<password>` (add `keep=0` for a sign-in that ends when the app closes). The unit sets a cookie. Send it back with each request. `GET /auth/state` says where you stand:
@@ -204,5 +219,6 @@ Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Ba
 | `Master Power` | `On`, `Off` when RedVision's Master Switch holds its outputs off, or `Partly off` when the IO modules differ. Empty until the unit has heard it, and on a type of module it doesn't know. Keeps its last value in Storage mode |
 | `Locked Outputs` | `48.16 48.17`: outputs the Master Switch holds off. The unit refuses to turn them on (`423`) until master power is back. `none` if there are none |
 | `Learned Loads` | `base=0.40;1.3=1.80/12;2.6=4.10/5f;`: the load with nothing switched on, then by `module.output` the amps each output draws and how many times it was measured. `f` marks a load that cycles by itself, like a fridge ([how it works](loads.md)) |
+| `Load Split` | `total=8.70;mixed=2.10;base=2.10;3.6=4.00;3.8=2.60;steady=1;`: the finished split, in amps, so your app doesn't have to work it out. `total` is the load it was worked out from, a 30 second average, and `mixed` plus the `module.output` parts add up to it. Only outputs that are on and learned are listed. Then, only when they apply: `steady=1`, steady enough to learn a switch now; `hold=3.8s`, the output that keeps the baseline from being worked out; `test=1`, Step by step is switching things, but not once it's putting them back; `ask=1`, it asks whether to turn the rest back on; `fridge=3.6`, a fridge it turned off hasn't come back on, so tell people and offer to turn that output on; `left_off=3.4,3.5` and `left_on=3.7`, what it couldn't put back, until the switch reports the right state or someone dismisses it. Skip any other name you don't know. Empty with no readings. Older firmware doesn't have it: use `Learned Loads` with `Load Current` |
 
 To show an output with its RedVision name, look up its `node.channel` in `Channel Map`, then that in `Switch Names`.

@@ -173,6 +173,9 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   // Whether the unit should be connected to the display. The gate below still holds it off while
   // it isn't paired, or rests after repeated failed connects.
   void set_wanted(bool wanted);
+  // While held, the connection to the display is wanted whatever set_wanted() was last told. For Step
+  // by step, which must be able to put back what it turned off.
+  void hold_link(bool hold);
   // True while the Bluetooth connection to the Display is open, streaming or not.
   bool link_up() const { return this->link_up_; }
   // For update_guard, since start-up: whether live readings have arrived, how many connections
@@ -330,6 +333,21 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool entity_locked(const EntityBase *e) const;
   // Some output slot is locked or, in the first minute after connecting, not reported yet.
   bool outputs_held() const;
+  // Has this output's module reported it since connecting?
+  bool output_reported(uint8_t module, uint8_t output) const;
+  // Its state as the module last reported it since connecting: 0 (off), 1 (on), or -1 if that isn't known.
+  int8_t output_state(uint8_t module, uint8_t output) const;
+  // Tells whether the first modules are still the ones they were. A new one goes after them.
+  uint32_t layout_id(uint8_t modules) const;
+  uint8_t layout_modules() const { return this->layout_.count; }
+  // Are the names being read from the display, or about to change the outputs?
+  bool reading_names() const;
+  // While set the names aren't read again: that pauses the readings, and can change which output is which.
+  void keep_layout(bool keep) { this->keep_layout_ = keep; }
+  // Watches one output for its module's next report: watched() is then 0 (off) or 1 (on), and -1 until
+  // it comes. Unlike the switch, this never shows a change that was only sent.
+  void watch_output(uint8_t module, uint8_t output);
+  int8_t watched() const { return this->watched_; }
   // Sends a switch's state to the page, the app and Home Assistant again, though it has not changed.
   static void resend_state(switch_::Switch *sw);
   // Master power on or off, for an admin on the page or an allowed phone in the app. False if nothing or not all was sent.
@@ -594,6 +612,13 @@ class RedarcRbus : public Component, public ble_client::BLEClientNode {
   bool esp_bonded_{false};       // cached esp_has_bond_()
   bool gate_open_{true};
   bool wanted_{true};       // see set_wanted()
+  bool asked_{true};        // what it was last told
+  bool held_link_{false};   // see hold_link()
+  bool keep_layout_{false};
+  bool layout_restart_{false};
+  uint8_t watch_node_{0};   // see watch_output()
+  uint8_t watch_ch_{0};
+  int8_t watched_{-1};
   bool lean_said_{false};   // told the page this start is only for an update
   uint8_t fail_streak_{0};       // consecutive connections that never reached streaming
   uint32_t backoff_until_{0};

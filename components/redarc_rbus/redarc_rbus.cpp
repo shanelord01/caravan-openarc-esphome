@@ -723,6 +723,10 @@ static const uint32_t LABEL_COLLECT_MS = 4000;  // per request
 static const size_t LABEL_PASSES = 2;           // requests per node
 
 void RedarcRbus::read_channel_labels() {
+  if (this->keep_layout_) {
+    ESP_LOGW(TAG, "Step by step is running: channel labels not read");
+    return;
+  }
   if (!this->ready() || this->sending_filters_ || this->label_phase_ != LabelPhase::IDLE) {
     ESP_LOGW(TAG, "Can't read channel labels now (not connected, or busy)");
     return;
@@ -1528,6 +1532,7 @@ void RedarcRbus::save_layout_from_labels_() {
   this->layout_pref_.save(&l);
   global_preferences->sync();
   ESP_LOGI(TAG, "New layout saved (%u IO modules); restarting so the switches and tanks appear", l.count);
+  this->layout_restart_ = true;
   this->set_timeout("layout_restart", 3000, []() {
 #ifdef USE_CRASH_REPORT
     crash_report::note_restart("New switch layout read from the display");
@@ -1654,6 +1659,42 @@ bool RedarcRbus::outputs_held() const {
       return true;
   }
   return false;
+}
+
+bool RedarcRbus::output_reported(uint8_t module, uint8_t output) const {
+#ifdef USE_TEXT_SENSOR
+  const uint8_t ch = this->out_channel_(module, output);
+  return ch != 0 && this->io_heard_now_(this->layout_.node[module], ch);
+#else
+  return false;
+#endif
+}
+
+int8_t RedarcRbus::output_state(uint8_t module, uint8_t output) const {
+#ifdef USE_TEXT_SENSOR
+  const uint8_t ch = this->out_channel_(module, output);
+  if (ch == 0 || !this->ready() || !this->io_heard_now_(this->layout_.node[module], ch))
+    return -1;
+  const auto it = this->io_states_.find(((uint16_t) this->layout_.node[module] << 8) | ch);
+  return it == this->io_states_.end() || it->second > 1 ? -1 : (int8_t) it->second;
+#else
+  return -1;
+#endif
+}
+
+uint32_t RedarcRbus::layout_id(uint8_t modules) const {
+  uint32_t h = 2166136261UL;
+  for (uint8_t i = 0; i < modules && i < this->layout_.count; i++)
+    h = (h ^ this->layout_.node[i]) * 16777619UL;
+  return h;
+}
+
+bool RedarcRbus::reading_names() const { return this->label_phase_ != LabelPhase::IDLE || this->layout_restart_; }
+
+void RedarcRbus::watch_output(uint8_t module, uint8_t output) {
+  this->watch_ch_ = this->out_channel_(module, output);
+  this->watch_node_ = this->watch_ch_ != 0 ? this->layout_.node[module] : 0;
+  this->watched_ = -1;
 }
 
 void RedarcRbus::resend_state(switch_::Switch *sw) {
@@ -2214,7 +2255,14 @@ void RedarcRbus::publish_power_(sensor::Sensor *s, PublishGate &gate, uint64_t p
     s->publish_state(w);
 }
 
+void RedarcRbus::hold_link(bool hold) {
+  this->held_link_ = hold;
+  this->set_wanted(this->asked_);
+}
+
 void RedarcRbus::set_wanted(bool wanted) {
+  this->asked_ = wanted;
+  wanted = wanted || this->held_link_;
   const bool changed = wanted != this->wanted_;
   this->wanted_ = wanted;
   // With a connection open, the disconnect event sets the text. Not paired keeps its own text,
@@ -2376,6 +2424,10 @@ void RedarcRbus::handle_frame_(const uint8_t *data, uint16_t len) {
   }
   if (pgn == 130304) {
     const uint16_t key = ((uint16_t) hdr[3] << 8) | pay[0];
+    const int watch = (int) this->watch_ch_ - pay[0];
+    if (this->watch_ch_ != 0 && hdr[3] == this->watch_node_ && watch >= 0 && watch < 7 &&
+        (pay[1 + watch] >> 2) != 0x3f && (pay[1 + watch] & 0x03) <= 1)
+      this->watched_ = pay[1 + watch] & 0x03;
 #ifdef USE_TEXT_SENSOR
     this->io_heard_.insert(key);
 #endif
