@@ -155,7 +155,7 @@ Refusals have a `reason` next to the `error`:
 
 **Units on 1.09.10** only take it on the unit's Wi-Fi, with a one-time token. A router that shares that network over Tailscale puts a phone on it from anywhere. Later firmware still accepts this. `POST /app/v1/master` with `do=on` or `do=off`, through Tailcat, answers `{"id": "<16 hex>", "token": "<22 characters>", "at": "192.168.4.20", "expires_in": 15}`. Then `POST http://<at>/app/v1/master/confirm` with `token=<token>`, over the unit's Wi-Fi and not through Tailcat, with no `Origin` header, answers `202 {"id": "<id>"}`. Extra refusals: `403` `not_wifi`, `409` `no_wifi` (the unit isn't on Wi-Fi), `410` `token` (missing, wrong, used or older than 15 seconds), and `429` with `wait` after too many wrong tokens or passwords.
 
-### Load names and Step by step
+### Load names and Step by step (Beta)
 
 `GET /auth/loads` has the names the owner gave things without a switch:
 
@@ -166,7 +166,7 @@ Refusals have a `reason` next to the `error`:
 
 `always` marks what's always on. The others come and go, and `a` is the amps the owner measured. `items` is left out for anyone who isn't signed in or paired. Older firmware answers `400`.
 
-[Step by step](loads.md#step-by-step) itself runs on the unit's page and needs an admin, so an app can't start it. While it runs, `GET /auth/loads` also has `test`, whose `step` is `done` once it has finished, and `Load Split` has `test=1` while it's switching things. Anyone who can use the switches can stop it: `POST /auth/loads/stop` with `do=stop`. The unit then turns back on what was on before.
+[Step by step](loads.md#step-by-step-beta) (Beta) itself runs on the unit's page and needs an admin, so an app can't start it. While it runs, `GET /auth/loads` also has `test`, whose `step` is `done` once it has finished, and `Load Split` has `test=1` while it's switching things. Anyone who can use the switches can stop it: `POST /auth/loads/stop` with `do=stop`. The unit then turns back on what was on before.
 
 If it gets to do that only after a long time, it turns the fridge back on and asks about the rest: `Load Split` has `ask=1`. To turn the rest back on, send `do=rest` to the same address. To dismiss `left_off` and `left_on`, send `do=seen`.
 

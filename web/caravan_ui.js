@@ -1585,10 +1585,10 @@
   }
   // Step by step.
   function stepsView() {
-    if (!ld) return ldHead('settings/loads', 'Step by step') + '<p class="mut wait">Loading...</p></main>';
+    if (!ld) return ldHead('settings/loads', 'Step by step', 'Beta') + '<p class="mut wait">Loading...</p></main>';
     if (ldRunning()) ldOne = '';
     if (ld.test && !ldOne) return stepRun(ld.test);
-    if (!isAdmin()) return ldHead('home', 'Step by step') + ldCard('<p class="mut">Nothing is being measured now.</p>') + '</main>';
+    if (!isAdmin()) return ldHead('home', 'Step by step', 'Beta') + ldCard('<p class="mut">Nothing is being measured now.</p>') + '</main>';
     var why = ld.refused && own(LDWHY, ld.refused) ? ldCard('<p>' + LDWHY[ld.refused] + '</p>', true) : '';
     var note = '<h3>' + ic('alert', 20) + 'Things will turn on by themselves</h3>';
     var risk = '<p class="mut">If Openarc loses the display, something may stay on or off until it reconnects. Stay nearby, as you may need to use the display.</p>';
@@ -1615,7 +1615,7 @@
         ldCard(note + '<p class="mut">Make sure nothing you set to Measure could cause harm, and nobody is working on the electrics. If Openarc loses the display, the fridge may stay off or an item may stay on until it reconnects. Stay nearby, as you may need to use the display.</p>' +
           '<div class="row">' + ldBtn('back', 'Cancel') + ldBtn('start', 'Accept and start', 'acc') + '</div>', true) + '</main>';
     }
-    var h = ldHead('settings/loads', 'Your switches') + why + '<p class="mut">Choose what happens to each one. Openarc remembers it.</p>';
+    var h = ldHead('settings/loads', 'Your switches', 'Beta') + why + '<p class="mut">Choose what happens to each one. Openarc remembers it.</p>';
     if (!ks.length) return h + ldCard('<p class="mut">No switches found yet. Connect to the display first.</p>') + '</main>';
     var rowsH = '';
     ks.forEach(function (k) {
@@ -1815,7 +1815,7 @@
     var h = ldCard('<h3>' + ic('bolt', 20) + 'Quick learn<span class="ltag">On</span></h3><p class="mut">Needs no setup. It learns each switch as you use it, while the unit is connected to the display.</p>' +
       '<p class="lab">' + (nl ? nl + ' of ' + Math.max(nl, all) + ' switches learned' : 'Nothing learned yet') + '</p>' +
       '<button class="b wide" data-act="view" data-n="quick">See what\'s left</button>');
-    h += ldCard('<h3>' + ic('list', 20) + 'Step by step</h3><p class="mut">Openarc turns its switches off, then measures them one at a time. You help with things it can\'t switch. More accurate.</p>' +
+    h += ldCard('<h3>' + ic('list', 20) + 'Step by step<span class="ltag">Beta</span></h3><p class="mut">Openarc turns its switches off, then measures them one at a time. You help with things it can\'t switch. More accurate.</p>' +
       '<p class="lab">' + (run ? 'Running now' : meas ? meas + (meas > 1 ? ' switches measured' : ' switch measured') : 'Not done yet') + '</p>' +
       '<button class="b wide acc" data-act="ldgo">' + (run ? 'Show progress' : ld && ld.test ? 'See the results' : meas ? 'Start again' : 'Start') + '</button>');
     h += '<section class="glass card">';

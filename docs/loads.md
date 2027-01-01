@@ -13,7 +13,7 @@ The battery card on the home page shows the whole load, like **8.7 A**. Tap that
 REDARC measures the total load, but not what each switch uses. So the unit works it out by watching the load as things turn on and off.
 
 - **Quick learn** needs no setup. It learns each switch as you use it, while the unit is connected to the display.
-- **Step by step** is more accurate. Openarc turns its switches off, then measures them one at a time. You help with things it can't switch, so they get a name and a figure too.
+- **Step by step** (Beta) is more accurate. Openarc turns its switches off, then measures them one at a time. You help with things it can't switch, so they get a name and a figure too.
 
 The Loads page shows **Measured** beside a Step by step figure, and how many times it has learned the others. Quick learn never changes a figure you measured. If the last few results keep coming out different, the Loads page shows both and you choose which to keep.
 
@@ -47,7 +47,7 @@ The unit treats a switch as a fridge if its RedVision name says Fridge or Freeze
 
 Something with its own battery, like a Starlink battery, draws more while that battery fills. Choose **Has its own battery** for it in Step by step. The extra is then counted as its own for up to two hours after it turns on.
 
-## Step by step
+## Step by step (Beta)
 
 Allow about a minute for each switch, plus the time to turn things off. You need to be at the van, on the same Wi-Fi as the unit, and signed in as admin.
 
@@ -129,7 +129,7 @@ Watts are worked out from the amps and the battery voltage.
 
 ## Show, hide or start again
 
-Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Loads** has **Quick learn** and **Step by step**. It also has:
+Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Loads** has **Quick learn** and **Step by step** (Beta). It also has:
 
 - **Show** or **Hide**, to keep the split off the home page. Loads then goes back to a plain figure.
 - **More detail**, which opens the Loads page.
@@ -143,7 +143,7 @@ Only the admin sees this page.
 
 ## In the apps
 
-The iPhone and Android apps show the same split and names. Step by step runs on the unit's page, not in the apps.
+The iPhone and Android apps show the same split and names. Step by step (Beta) runs on the unit's page, not in the apps.
 
 ## In Home Assistant
 

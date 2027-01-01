@@ -45,7 +45,7 @@ Home Assistant finds the unit by itself when both are on the same network.
 | Master Power | RedVision's Master Switch: On, Off, or Partly off when the IO modules differ |
 | Master Switch (switch) | Turns master power on or off, the same as pressing the display's power button twice. It shows off while any IO module's Master Switch is off. If your router, or the unit itself, is on the Master Switch, turning it off also cuts it off, and someone has to turn it back on at the display |
 | Logic Circuits | The circuits RedVision keeps on by itself, which Storage mode turns off, and the Master Switch if they are set up that way, with their state. Under Diagnostic |
-| Always On Current | What's drawn apart from the switches: the figure you saved in [Step by step](loads.md#step-by-step), or the one the unit works out |
+| Always On Current | What's drawn apart from the switches: the figure you saved in [Step by step](loads.md#step-by-step-beta) (Beta), or the one the unit works out |
 | Always On Items | The names you gave what's always on, such as `Router, Cameras`. Under Diagnostic |
 | Other Items | The other things without a switch that you named, with their amps if measured, such as `Roof fan 0.30 A`. Under Diagnostic |
 | Module 1 Loads to Module 4 Loads | What each output on that module draws, in amps. Under Diagnostic, see [what each switch draws](#what-each-switch-draws) |
