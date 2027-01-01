@@ -1972,8 +1972,8 @@
     return h;
   }
   /* --------------------------------------------------------------- level */
-  // The level sensor (SavvyLevel), from /auth/level. The unit works out what to raise and by how much. It
-  // reads the sensor only while it's asked with open=1, so that is sent only while a reading is on screen.
+  // The level sensor (SavvyLevel), from /auth/level. It shows how the van
+  // sits now, never what to do about it, as a lean can be on purpose. The unit reads the sensor only while it's asked with open=1, so that is sent only while a reading is on screen.
   var lv = null, lvAt = 0, lvBusy = false, lvTab = 'level', lvNew = true, lvFail = 0, lvSeen = 0, lvSeq = 0, lvOld = false;
   function levelSet() { return txt(/^level sensor$/i) === 'Set up'; }
   function lvShowing() { return view === 'level' || view === 'settings' && spage === 'level' && !!lv && (lv.trial || /^(finding|nothing)$/.test(lv.state)); }
@@ -2004,19 +2004,14 @@
   function levelTile() {
     return levelSet() ? '<button class="glass tile actile lvtile" data-act="view" data-n="level"><span class="bub">' + ic('level', 22) + '</span><span class="nm">Level</span>' + ic('next', 20) + '</button>' : '';
   }
-  // Line drawings. The tilt is drawn larger than life, and only the arrow has a colour.
-  function lvArrow(x, y, down) {
-    var t = down ? y + 17 : y, b = down ? y : y + 17, s = down ? -6 : 6;
-    return '<path class="lva" d="M' + x + ' ' + b + 'V' + t + 'M' + (x - 6) + ' ' + (t + s) + 'L' + x + ' ' + t + 'L' + (x + 6) + ' ' + (t + s) + '"/>';
-  }
+  // Line drawings. The tilt is drawn larger than life.
   function lvTurn(a, px) { return ' transform="rotate(' + a.toFixed(2) + ' ' + px + ' 126)"'; }
   function lvSvg(box, h, label) { return '<svg class="lvd" viewBox="' + box + '" role="img" aria-label="' + esc(label) + '">' + h + '</svg>'; }
   // Seen from behind. deg: under 0 with the left side low, the opposite way to the sensor's.
   function lvRear(deg, flat, label) {
-    var a = flat ? 0 : Math.max(-11, Math.min(11, deg * 9)), px = a < 0 ? 135 : 65, lx = a < 0 ? 65 : 135, t = lvTurn(a, px);
-    return lvSvg('-30 0 260 174', '<path class="lvg" d="M-12 126H212"' + t + '/><g' + t + '><rect class="k" x="57" y="100" width="16" height="26" rx="4"/><rect class="k" x="127" y="100" width="16" height="26" rx="4"/>' +
-      '<path d="M58 14H142q9 0 9 9V104q0 4-4 4H53q-4 0-4-4V23q0-9 9-9z"/><rect class="w" x="66" y="30" width="68" height="30" rx="5"/><path d="M49 88H151M58 97h9M133 97h9"/></g>' +
-      (flat ? '' : lvArrow(lx, 133 + Math.abs(70 * Math.sin(a * Math.PI / 180)))), label);
+    var a = flat ? 0 : Math.max(-11, Math.min(11, deg * 9)), px = a < 0 ? 135 : 65, t = lvTurn(a, px);
+    return lvSvg('-30 0 260 158', '<path class="lvg" d="M-12 126H212"' + t + '/><g' + t + '><rect class="k" x="57" y="100" width="16" height="26" rx="4"/><rect class="k" x="127" y="100" width="16" height="26" rx="4"/>' +
+      '<path d="M58 14H142q9 0 9 9V104q0 4-4 4H53q-4 0-4-4V23q0-9 9-9z"/><rect class="w" x="66" y="30" width="68" height="30" rx="5"/><path d="M49 88H151M58 97h9M133 97h9"/></g>', label);
   }
   function lvWheel(x) { return '<circle class="k" cx="' + x + '" cy="113" r="13"/><circle class="h" cx="' + x + '" cy="113" r="4.5"/>'; }
   function lvVan(jockey) {
@@ -2028,10 +2023,8 @@
     return '<path d="M78 16H240q8 0 8 8V104H34V82q0-6 6-8l20-7 8-43q1-8 10-8z"/><path class="w" d="M46 72l17-6 6-28h20v34z"/><rect class="w" x="112" y="34" width="36" height="24" rx="4"/><rect class="w" x="186" y="34" width="36" height="24" rx="4"/>' + lvWheel(70) + lvWheel(206);
   }
   function lvSide(deg, flat, motor, label) {
-    var m = motor ? 6 : 9, a = flat ? 0 : Math.max(-m, Math.min(m, deg * 9)), px = motor && a < 0 ? 206 : motor ? 70 : 165, x = motor ? (a < 0 ? 70 : 206) : 30, t = lvTurn(a, px);
-    var dy = (px - x) * Math.sin(-a * Math.PI / 180);
-    return lvSvg('0 0 260 174', '<path class="lvg" d="M4 126H256"' + t + '/><g' + t + '>' + (motor ? lvMotor() : lvVan(true)) + '</g>' +
-      (flat ? '' : motor || a < 0 ? lvArrow(x, 133 + dy) : lvArrow(8, 105 + dy, true)), label);
+    var m = motor ? 6 : 9, a = flat ? 0 : Math.max(-m, Math.min(m, deg * 9)), px = motor && a < 0 ? 206 : motor ? 70 : 165, t = lvTurn(a, px);
+    return lvSvg('0 0 268 158', '<path class="lvg" d="M4 126H256"' + t + '/><g' + t + '>' + (motor ? lvMotor() : lvVan(true)) + '</g>', label);
   }
   // to: 1 to raise, -1 to lower, 0 at the saved height, null with none saved.
   function lvHitch(deg, to, label) {
@@ -2045,11 +2038,6 @@
   // "25 mm" as a big figure and a small unit.
   function lvNum(v) { var p = v.split(' '); return '<b class="lvn">' + esc(p[0]) + (p[1] ? '<small>' + esc(p[1]) + '</small>' : '') + '</b>'; }
   function lvZone(art, label, v, side) { return '<section class="lvz">' + art + '<div class="lvr"><div><p>' + label + '</p>' + v + '</div><div class="lvs">' + side + '</div></div></section>'; }
-  function lvSideText(s) { return s.by ? (s.do === 'left' ? 'Raise left' : 'Raise right') : s.do === 'left' ? 'Left is low' : 'Right is low'; }
-  function lvFrontText(f, motor) {
-    return motor ? (f.by ? (f.do === 'raise' ? 'Raise front' : 'Raise back') : f.do === 'raise' ? 'Front is low' : 'Back is low')
-      : f.by ? (f.do === 'raise' ? 'Raise hitch' : 'Lower hitch') : f.do === 'raise' ? 'Hitch is low' : 'Hitch is high';
-  }
   function lvMsg(title, text, btn) { return '<section class="lvm"><h2>' + title + '</h2>' + (text ? '<p>' + text + '</p>' : '') + (btn || '') + '</section>'; }
   function lvBtn(act, label, cls) { return '<button class="b wide' + (cls === undefined ? ' acc' : cls) + '" data-act="lv" data-n="' + act + '">' + label + '</button>'; }
   function lvMessage() {
@@ -2067,9 +2055,9 @@
     if (tab === 'hitch') return h + (msg || lvHitchView()) + lvSaved(!msg) + '</main>';
     if (msg) return h + msg + '</main>';
     var s = lv.side, f = lv.front, deg = function (x) { return x.by ? '<i>' + esc(x.deg) + '</i>' : ''; };
-    var st = s.do ? lvSideText(s) : 'Side to side', ft = f.do ? lvFrontText(f, motor) : 'Front to back';
-    return h + '<div class="lvzs">' + lvZone(lvRear(-lv.roll, !s.do, st), st, lvNum(s.do ? s.by || s.deg : 'Level'), (s.blocks ? '<i>' + s.blocks + (s.blocks > 1 ? ' blocks' : ' block') + '</i>' : '') + deg(s)) +
-      lvZone(lvSide(lv.pitch, !f.do, motor, ft), ft, lvNum(f.do ? f.by || f.deg : 'Level'), deg(f)) + '</div></main>';
+    var st = !s.lean ? 'Side to side' : s.lean === 'left' ? 'Leaning left' : 'Leaning right', ft = !f.nose ? 'Front to back' : f.nose === 'low' ? 'Nose low' : 'Nose high';
+    return h + '<div class="lvzs">' + lvZone(lvRear(-lv.roll, !s.lean, st), st, lvNum(s.lean ? s.by || s.deg : 'Level'), deg(s)) +
+      lvZone(lvSide(lv.pitch, !f.nose, motor, ft), ft, lvNum(f.nose ? f.by || f.deg : 'Level'), deg(f)) + '</div></main>';
   }
   function lvHitchView() {
     var k = lv.hitch, t = !k ? (lv.units === 'in' ? 'Wind 4 in above the ball' : 'Wind 100 mm above the ball') : !k.do ? 'Check the ball is clear' : k.do === 'raise' ? 'Raise hitch' : 'Lower hitch';
@@ -2078,7 +2066,7 @@
   // The saved height, and changing it. Saving needs a reading, clearing doesn't.
   function lvSaved(live) {
     var k = lv && lv.hitch, off = level() < 2 ? ' disabled' : '';
-    if (!k) return live ? '<div class="lvf"><p>Level side to side first.</p><button class="b wide acc" data-act="lv" data-n="save"' + off + '>Save hitch height</button></div>' : '';
+    if (!k) return live ? '<div class="lvf"><button class="b wide acc" data-act="lv" data-n="save"' + off + '>Save hitch height</button></div>' : '';
     var at = k.at ? new Date(k.at * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     return '<div class="lvf">' + (at ? '<p>Saved ' + esc(at) + '</p>' : '') + '<div class="row"><button class="b" data-act="lv" data-n="clear"' + off + '>Clear</button><button class="b" data-act="lv" data-n="save"' + (live ? off : ' disabled') + '>Save new</button></div></div>';
   }
@@ -2098,13 +2086,13 @@
     }
     if (!lv.set) return c('SavvyLevel', 'Close the Savvy app first.', lvBtn('find', 'Find sensor'));
     var inch = lv.units === 'in';
-    var box = function (key, label, ph) {
+    var box = function (key, label) {
       var v = lv[key] ? inch ? Math.round(lv[key] / 2.54) / 10 : lv[key] : '';
-      return '<label class="lvi"><span>' + label + '</span><input data-lv="' + key + '" type="number" min="0" step="any" inputmode="decimal" placeholder="' + (ph || '') + '" value="' + v + '"><em>' + (inch ? 'in' : 'mm') + '</em></label>';
+      return '<label class="lvi"><span>' + label + '</span><input data-lv="' + key + '" type="number" min="0" step="any" inputmode="decimal" value="' + v + '"><em>' + (inch ? 'in' : 'mm') + '</em></label>';
     };
     var ago = lv.ago === undefined ? '' : lv.ago < 60 ? 'Last read just now' : lv.ago < 3600 ? 'Last read ' + Math.round(lv.ago / 60) + ' min ago' : 'Last read over an hour ago';
     return ldCard('<p class="lab">Show sizes in</p><div class="seg">' + [['mm', 'mm'], ['in', 'Inches']].map(function (u) { return '<button class="' + (lv.units === u[0] ? 'sel' : '') + '" data-act="lv" data-n="units-' + u[0] + '">' + u[1] + '</button>'; }).join('') + '</div>' +
-      box('width', 'Wheel to wheel') + box('length', lv.motor ? 'Front to back wheels' : 'Wheel to jockey wheel') + box('block', 'Block height', 'Optional')) +
+      box('width', 'Wheel to wheel') + box('length', lv.motor ? 'Front to back wheels' : 'Wheel to jockey wheel')) +
       ldCard('<h3>' + ic('level', 20) + 'SavvyLevel</h3>' + (ago ? '<p class="mut">' + ago + '</p>' : '') + lvBtn('remove', 'Remove sensor', ''));
   }
   // A size typed in Settings, in mm or inches. Empty clears it.
@@ -3707,7 +3695,7 @@
     '.okt{display:flex;align-items:center;gap:6px;color:#3f9a47;font-weight:600}.wait{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}' +
     '.opt{display:block;width:100%;text-align:left;margin:10px 0 0;padding:14px;border-radius:18px;border:1px solid var(--edge);background:var(--field)}.opt b{display:block}.opt span{font-size:13px;color:var(--mut)}.opt.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}' +
     '.tag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;border:1px solid var(--edge);font-size:.7em;font-weight:600;vertical-align:middle;opacity:.8}.qr{display:block;width:min(260px,100%);margin:12px auto;border-radius:8px}.stores{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin:6px 0}.stores a,.stores img{display:block}.stores .apl{height:40px;margin:10px 0}.stores .gpl{height:60px}.storeqr{display:none;align-items:center;gap:16px;margin:6px 0 10px}.storeqr .qr{width:132px;margin:0;flex:none}.legal{font-size:11px}@media(min-width:700px){.storeqr{display:flex}}.pair{margin-top:10px}.pair.ask{border-top:1px solid var(--edge);padding-top:10px}' +
-    // Level. Amber marks what to move, in every theme.
+    // Level. Amber marks the saved hitch height, in every theme.
     '.lvtile{margin-top:12px}.lv{--lva:#c8740c;--lvk:#241d18;--lvf:#fff;--lvw:#e9e4da}[data-tone=dark] .lv{--lva:#f2a83b;--lvk:#f4ede1;--lvf:#262320;--lvw:#4a443d}' +
     '.lvd{display:block;width:100%;max-width:300px;margin:0 auto}.lvd g{fill:var(--lvf);stroke:var(--lvk);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}.lvd .k{fill:var(--lvk)}.lvd .w{fill:var(--lvw)}.lvd .h{fill:var(--lvf);stroke:none}.lvd .n{fill:none}' +
     '.lvd .lvg{stroke:var(--mut);stroke-opacity:.45;stroke-width:1.6}.lvd .lva{fill:none;stroke:var(--lva);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}.lvd .lvb{fill:none;stroke:var(--lvk);stroke-width:2.6;stroke-linejoin:round}.lvd .lvb.k{fill:var(--lvk)}' +

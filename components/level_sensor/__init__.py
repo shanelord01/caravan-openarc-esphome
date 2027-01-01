@@ -1,4 +1,4 @@
-"""Level sensor: reads a SavvyLevel (Savvy4) over Bluetooth and says what to raise, and by how much.
+"""Level sensor: reads a SavvyLevel (Savvy4) over Bluetooth and says how the van is sitting, and by how much.
 
 The unit connects only while a Level screen is open on the page or in an app, as the sensor takes one
 connection at a time, and lets go after 10 minutes without the van moving. Nothing is written to the

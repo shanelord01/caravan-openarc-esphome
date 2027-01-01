@@ -1,6 +1,6 @@
 #pragma once
 
-// How a tilt is shown: which end to raise, by how much, and when it counts as level or at the saved
+// How a tilt is shown: by how much, and when it counts as level or at the saved
 // hitch height. No ESPHome in here, so tests/level_sensor_test.cpp can run it on a computer.
 
 #include <algorithm>
@@ -19,7 +19,7 @@ static const float HITCH_HIGH = 25;    // mm over it that reads Ready
 
 inline float rise(float deg, float mm) { return std::sin(deg * 0.01745329252f) * mm; }
 
-// "25 mm" in steps of 5, or "1¼ in" in quarters. Never 0: this is only asked when something is to move.
+// "25 mm" in steps of 5, or "1¼ in" in quarters. Never 0: this is only asked when it isn't level.
 inline std::string length_text(float mm, bool inches) {
   mm = std::fabs(mm);
   char buf[24];
@@ -66,9 +66,6 @@ struct Ready {
   bool on{false};
   bool tell(float to_go) { return this->on = to_go <= (this->on ? HITCH_LOW : 0) && to_go >= -HITCH_HIGH; }
 };
-
-// Blocks of this height under the low wheel: the nearest number, 0 when less than half of one.
-inline int blocks(float mm, float block) { return block > 0 ? (int) std::lround(std::fabs(mm) / block) : 0; }
 
 // A value from the sensor: a big-endian float. NAN when it isn't one, or isn't a tilt.
 inline float tilt(const uint8_t *data, size_t len) {

@@ -384,7 +384,7 @@
   // Answers /auth/level as components/level_sensor does, with a van that sways a little. "?level=1.2,-3" in the
   // demo's address sets the tilt, side to side then front to back.
   var LEVEL_AT = (/[?&]level=(-?[\d.]+),(-?[\d.]+)/.exec(location.search) || [0, 0.7, -0.6]).slice(1).map(Number);
-  var lvs = saved.level = saved.level || { units: 'mm', width: 2100, length: 4500, block: 0, hitch: null, at: 0 };
+  var lvs = saved.level = saved.level || { units: 'mm', width: 2100, length: 4500, hitch: null, at: 0 };
   var lvOpen = 0, lvFound = 0, lvFind = '';
   function lvLength(mm) {
     mm = Math.abs(mm);
@@ -403,8 +403,8 @@
       else if (a === 'cancel') lvFind = '';
       else if (a === 'use' || a === 'remove') { lvs.off = a === 'remove'; lvs.hitch = null; lvFind = ''; set('text_sensor/Level Sensor', lvs.off ? 'Not set up' : 'Set up'); }
       else if (a === 'units') lvs.units = q.val;
-      else if (/^(width|length|block)$/.test(a)) {
-        var n = +q.val, lim = { width: [1000, 4000], length: [1000, 15000], block: [5, 500] }[a];
+      else if (/^(width|length)$/.test(a)) {
+        var n = +q.val, lim = { width: [1000, 4000], length: [1000, 15000] }[a];
         if (n && (n < lim[0] || n > lim[1])) return reply({ error: 'That size doesn\'t look right.' }, 409);
         lvs[a] = n;
       }
@@ -415,13 +415,13 @@
     if (method === 'GET') { if (!open) lvOpen = 0; else if (!lvOpen) lvOpen = now; }
     open = open || !!lvOpen;
     var state = lvFind === 'finding' ? 'finding' : !lvFind && lvs.off ? 'off' : open && now - lvOpen > 1500 || lvFind === 'trial' ? 'live' : 'connecting';
-    var j = { state: state, set: !lvs.off, motor: motor, units: lvs.units, trial: lvFind === 'trial', width: lvs.width, length: lvs.length, block: lvs.block, ago: 120 };
+    var j = { state: state, set: !lvs.off, motor: motor, units: lvs.units, trial: lvFind === 'trial', width: lvs.width, length: lvs.length, ago: 120 };
     if (lvs.hitch !== null && !motor) j.hitch = { at: lvs.at };
     if (state === 'live') {
-      var flat = Math.abs(roll) <= 0.2, even = Math.abs(pitch) <= 0.2, across = rise(roll, lvs.width);
+      var flat = Math.abs(roll) <= 0.2, even = Math.abs(pitch) <= 0.2;
       j.roll = roll; j.pitch = pitch;
-      j.side = { 'do': flat ? '' : roll > 0 ? 'left' : 'right', deg: lvDeg(roll), by: flat || !lvs.width ? '' : lvLength(across), blocks: flat || !lvs.block ? 0 : Math.round(Math.abs(across) / lvs.block) };
-      j.front = { 'do': even ? '' : pitch < 0 ? 'raise' : 'lower', deg: lvDeg(pitch), by: even || !lvs.length ? '' : lvLength(rise(pitch, lvs.length)) };
+      j.side = { lean: flat ? '' : roll > 0 ? 'left' : 'right', deg: lvDeg(roll), by: flat || !lvs.width ? '' : lvLength(rise(roll, lvs.width)) };
+      j.front = { nose: even ? '' : pitch < 0 ? 'low' : 'high', deg: lvDeg(pitch), by: even || !lvs.length ? '' : lvLength(rise(pitch, lvs.length)) };
       if (j.hitch) {
         var go = rise(lvs.hitch, lvs.length || 4500) - rise(pitch, lvs.length || 4500), ready = go <= 5 && go >= -25;
         j.hitch['do'] = ready ? '' : go > 0 ? 'raise' : 'lower'; j.hitch.by = ready ? '' : lvs.length ? lvLength(go) : lvDeg(lvs.hitch - pitch);

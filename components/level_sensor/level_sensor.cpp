@@ -315,14 +315,13 @@ const char *LevelSensor::act(const std::string &act, const std::string &val) {
     if (val != "mm" && val != "in")
       return "Unknown request.";
     this->saved_.inches = val == "in";
-  } else if (act == "width" || act == "length" || act == "block") {
+  } else if (act == "width" || act == "length") {
     char *end;
     const long v = strtol(val.c_str(), &end, 10);  // mm, 0 to clear
-    const long most = act == "width" ? 4000 : act == "length" ? 15000 : 500;
-    const long least = act == "width" ? 1000 : act == "length" ? 1000 : 5;
-    if (val.empty() || *end != 0 || v < 0 || v > most || (v != 0 && v < least))
+    const long most = act == "width" ? 4000 : 15000;
+    if (val.empty() || *end != 0 || v < 0 || v > most || (v != 0 && v < 1000))
       return "That size doesn't look right.";
-    (act == "width" ? this->saved_.width : act == "length" ? this->saved_.length : this->saved_.block) = v;
+    (act == "width" ? this->saved_.width : this->saved_.length) = v;
   } else {
     return "Unknown request.";
   }
@@ -363,8 +362,7 @@ std::string LevelSensor::json(bool open, bool wake, bool admin) {
                   ",\"motor\":" + (this->motor_ ? "true" : "false") + ",\"units\":\"" + (in ? "in" : "mm") + "\"";
   if (admin) {
     j += ",\"trial\":" + std::string(this->find_ == FIND_TRIAL ? "true" : "false") +
-         ",\"width\":" + to_string(this->saved_.width) + ",\"length\":" + to_string(this->saved_.length) +
-         ",\"block\":" + to_string(this->saved_.block);
+         ",\"width\":" + to_string(this->saved_.width) + ",\"length\":" + to_string(this->saved_.length);
     if (this->read_ms_ != 0)
       j += ",\"ago\":" + to_string((now - this->read_ms_) / 1000);  // seconds since the last reading
   }
@@ -374,14 +372,14 @@ std::string LevelSensor::json(bool open, bool wake, bool admin) {
     const float roll = this->roll_.v, pitch = this->pitch_.v;
     snprintf(buf, sizeof(buf), ",\"roll\":%.2f,\"pitch\":%.2f", roll, pitch);
     j += buf;
-    // side: what to raise, "" when level. by: how far, in the owner's units, or "" with no size entered.
+    // How it sits now, never what to do about it: a lean can be on purpose, to drain the roof.
+    // lean: the low side, nose: "low" or "high", both "" when level. by: how far one end is over the
+    // other, in the owner's units, or "" with no size entered.
     const bool flat = this->side_.tell(roll);
-    const float across = rise(roll, this->saved_.width);
-    j += std::string(",\"side\":{\"do\":\"") + (flat ? "" : roll > 0 ? "left" : "right") + "\",\"deg\":\"" +
-         degrees_text(roll) + "\",\"by\":\"" + (flat || !this->saved_.width ? "" : length_text(across, in)) +
-         "\",\"blocks\":" + to_string(flat ? 0 : blocks(across, this->saved_.block)) + "}";
+    j += std::string(",\"side\":{\"lean\":\"") + (flat ? "" : roll > 0 ? "left" : "right") + "\",\"deg\":\"" +
+         degrees_text(roll) + "\",\"by\":\"" + (flat || !this->saved_.width ? "" : length_text(rise(roll, this->saved_.width), in)) + "\"}";
     const bool even = this->front_.tell(pitch);
-    j += std::string(",\"front\":{\"do\":\"") + (even ? "" : pitch < 0 ? "raise" : "lower") + "\",\"deg\":\"" +
+    j += std::string(",\"front\":{\"nose\":\"") + (even ? "" : pitch < 0 ? "low" : "high") + "\",\"deg\":\"" +
          degrees_text(pitch) + "\",\"by\":\"" +
          (even || !this->saved_.length ? "" : length_text(rise(pitch, this->saved_.length), in)) + "\"}";
   }

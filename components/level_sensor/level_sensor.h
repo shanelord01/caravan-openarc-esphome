@@ -50,8 +50,7 @@ class LevelSensor : public Component, public ble_client::BLEClientNode, public e
     uint8_t inches;
     uint16_t width;   // mm, wheel to wheel. 0: not entered
     uint16_t length;  // mm, wheels to jockey wheel, or front to back wheels
-    uint16_t block;   // mm
-    uint16_t spare;
+    uint16_t spare[2];
     float hitch;      // the saved pitch, NAN when there is none
     uint32_t hitch_at;  // Unix time, 0 when the clock wasn't set
   };

@@ -79,8 +79,8 @@ PATTERNS = [
 # Messages built from parts in caravan_ui.js, which the demo does not show.
 EXTRA = ['Level', 'Hitch', 'Close', 'Connecting', 'This can take a few seconds.', 'Paused', 'Not used for 10 minutes.', 'Carry on', 'Try again', 'No reading',
          'The Savvy app may be using the sensor, or it has no power.', "The unit isn't answering.", 'No level sensor', 'An admin can add one in Settings, Extras.',
-         'Raise left', 'Raise right', 'Left is low', 'Right is low', 'Raise hitch', 'Lower hitch', 'Hitch is low', 'Hitch is high', 'Raise front', 'Raise back', 'Front is low', 'Back is low',
-         'Side to side', 'Front to back', '{n} blocks', '{n} block', 'Wind 100 mm above the ball', 'Wind 4 in above the ball', 'Level side to side first.', 'Save hitch height',
+         'Raise hitch', 'Lower hitch',
+         'Side to side', 'Front to back', 'Leaning left', 'Leaning right', 'Nose low', 'Nose high', 'Wind 100 mm above the ball', 'Wind 4 in above the ball', 'Save hitch height',
          'Check the ball is clear', 'Ready', 'Saved {time}', 'Clear', 'Save new', 'Hitch height saved.', 'Cleared.', 'Sensor saved.', 'Sensor removed.', 'Saved.',
          'Looking for the sensor', 'This can take 20 seconds.', 'No sensor found', 'Close the Savvy app and check the sensor has power.', 'Is this your sensor?', 'Use this sensor', 'Not mine',
          'Hitch is {deg} low. Wind the jockey wheel and this should change.', 'Hitch is {deg} high. Wind the jockey wheel and this should change.',

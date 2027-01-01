@@ -45,11 +45,6 @@ int main() {
   CHECK(r.tell(-25));
   CHECK(!r.tell(-26));
 
-  CHECK(blocks(50, 25) == 2);
-  CHECK(blocks(-35, 40) == 1);
-  CHECK(blocks(10, 40) == 0);
-  CHECK(blocks(50, 0) == 0);
-
   const uint8_t a[] = {0x3F, 0x2B, 0x43, 0x96};  // 0.669
   CHECK(std::fabs(tilt(a, 4) - 0.669f) < 0.001f);
   CHECK(std::isnan(tilt(a, 3)));
