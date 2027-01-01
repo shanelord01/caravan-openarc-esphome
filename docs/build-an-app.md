@@ -164,7 +164,7 @@ Refusals have a `reason` next to the `error`:
  "items": [{"name": "Router", "always": 1}, {"name": "Roof fan", "a": 0.3}]}
 ```
 
-`always` marks what's always on. The others come and go, and `a` is the amps the owner measured. `items` is left out for anyone who isn't signed in or paired. Older firmware answers `404`.
+`always` marks what's always on. The others come and go, and `a` is the amps the owner measured. `items` is left out for anyone who isn't signed in or paired. Older firmware answers `400`.
 
 [Step by step](loads.md#step-by-step) itself runs on the unit's page and needs an admin, so an app can't start it. While it runs, `GET /auth/loads` also has `test`, whose `step` is `done` once it has finished, and `Load Split` has `test=1` while it's switching things. Anyone who can use the switches can stop it: `POST /auth/loads/stop` with `do=stop`. The unit then turns back on what was on before.
 
