@@ -288,8 +288,10 @@
   // Step by step, as the unit does it but about five times as fast: OFF, the owner's part, what has
   // its own battery, the baseline, each switch, items without one, then everything back.
   function slot(k) { return slotName(k).replace(/^Module (\d) Output (\d+)$/, '$1.$2'); }
-  function drawOf(k) { return k === '50.17' ? sim.fridge : AMPS[k] || 0.2; }
-  var loads = {}, items = [{ name: 'Router', always: 1 }, { name: 'Cameras', always: 1 }, { name: 'Roof fan', a: 0.3 }], test = null, byHand = 0, savedBase = 0, feeds = {};
+  // A water pump: 0.5 A with the taps closed, 4.5 A with one open. Outside a test one is always open.
+  function pumpOf(k) { return !!PUMPS[k] && loads[slot(k)].c === 'p'; }
+  function drawOf(k) { return k === '50.17' ? sim.fridge : pumpOf(k) ? (test && !tap ? 0.5 : 4.5) : AMPS[k] || 0.2; }
+  var loads = {}, items = [{ name: 'Router', always: 1 }, { name: 'Cameras', always: 1 }, { name: 'Roof fan', a: 0.3 }], test = null, byHand = 0, tap = 0, savedBase = 0, feeds = {};
   switchKeys.forEach(function (k) {
     loads[slot(k)] = { c: k === '50.17' ? 'f' : 'n' };
     if (DRAW[label[k]]) loads[slot(k)].a = DRAW[label[k]];
@@ -300,29 +302,35 @@
   function showSplit(load) {
     var s = 'total=' + load.toFixed(2) + ';', rest = load, p = '';
     switchKeys.forEach(function (k) { if (on(k) && loads[slot(k)].a !== undefined) { rest -= drawOf(k); p += slot(k) + '=' + drawOf(k).toFixed(2) + ';'; } });
-    set('text_sensor/Load Split', s + 'mixed=' + Math.max(0, rest).toFixed(2) + ';base=0.50;' + p + (savedBase || test ? '' : on('50.17') ? 'hold=' + slot('50.17') + 'f;' : '') + 'steady=1;' + (test && !/^(restore|ask|done)$/.test(test.step) ? 'test=1;' : ''));
+    set('text_sensor/Load Split', s + 'mixed=' + Math.max(0, rest).toFixed(2) + ';base=0.50;' + p + (savedBase || test ? '' : on('50.17') ? 'hold=' + slot('50.17') + 'f;' : '') + 'steady=1;' + (test && !/^(restore|ask|done)$/.test(test.step) ? 'test=1;' + (test.ending ? 'ending=1;' : '') : ''));
   }
   function goTo(step, stage) { test.step = step; test.stage = stage || 'rest'; test.at = Date.now(); test.ready = 0; delete test.item; delete test.adds; }
   function testTick() {
     if (!test || test.step === 'done') return;
     var t = (Date.now() - test.at) / 1000, k, todo;
-    test['for'] = Math.floor(t * 5); test.left = Math.max(0, 1800 - Math.floor((Date.now() - test.t0) / 200)); test.load = Math.round(loadNow() * 100) / 100;
+    test['for'] = Math.floor(t * 5); test.left = Math.max(0, 1800 + (test.extra || 0) - Math.floor((Date.now() - test.t0) / 200));
+    if (!/^(restore|ask|done)$/.test(test.step)) {
+      if (test.left <= 60) test.ending = 1; else delete test.ending;
+      if (test.was.some(function (x) { return loads[slot(x)].c === 'f' && !on(x); })) test.fridge_off = Math.floor((Date.now() - test.t0) / 200) + 1;
+      if (!test.left) { stopTest('time'); return; }
+    } else { delete test.ending; delete test.fridge_off; }
+    test.load = Math.round(loadNow() * 100) / 100;
     var pick = function (c) { return switchKeys.filter(function (x) { return c.indexOf(loads[slot(x)].c) >= 0 && (!test.only || slot(x) === test.only); }); };
     if (test.step === 'off') {
-      todo = pick('fm').filter(on);
+      todo = pick('fmp').filter(on);
       if (!todo.length) goTo(test.only ? (loads[test.only].c === 'b' ? 'battery' : 'items') : 'hand_off');
       else if (t > 1) { setSwitch(slotName(todo[0]), false); test.item = slot(todo[0]); test.at = Date.now(); }
-    } else if (/^(hand_off|heater|base|hand_on)$/.test(test.step)) test.ready = t > 3 ? 1 : 0;
+    } else if (/^(hand_off|heater|base|hand_on|pump_on)$/.test(test.step)) test.ready = t > 3 ? 1 : 0;
     else if (test.step === 'battery') {
       todo = pick('b').filter(on);
       if (test.stage === 'settling') { if (t > 3) { loads[test.item].s = drawOf(keyAt(test.item)); loads[test.item].m = 2; measured(keyAt(test.item), loads[test.item].s); test.results.push({ o: test.item, r: 'o', a: loads[test.item].s }); goTo('battery'); } }
       else if (!todo.length) goTo(test.only ? 'restore' : 'base');
       else if (t > 2) { k = todo[0]; setSwitch(slotName(k), false); goTo('battery', 'settling'); test.item = slot(k); }
     } else if (test.step === 'items') {
-      todo = pick('m').filter(function (x) { return !test.did[x]; });
+      todo = pick('mp').filter(function (x) { return !test.did[x]; });
       k = test.item && keyAt(test.item);
       if (test.stage === 'rest') {
-        if (!todo.length) goTo(test.only ? 'restore' : 'hand');
+        if (!todo.length) goTo('pump');
         else if (t > 2) { k = todo[0]; setSwitch(slotName(k), true); goTo('items', 'running'); test.item = slot(k); }
       } else if (test.stage === 'running') {
         test.adds = drawOf(k);
@@ -332,12 +340,27 @@
         test.results.push(test.skip ? { o: slot(k), r: 'k' } : { o: slot(k), r: 'o', a: drawOf(k) });
         test.did[k] = 1; test.skip = 0; goTo('items');
       }
+    } else if (test.step === 'pump') {
+      todo = pick('p').filter(function (x) { return !test.tapped[x]; });
+      if (!todo.length) goTo(test.only ? 'restore' : 'hand');
+      else if (t > 2) { k = todo[0]; setSwitch(slotName(k), true); goTo('pump_on'); test.item = slot(k); }
+    } else if (test.step === 'pump_run') { test.adds = 4; if (t > 6) { k = test.item; goTo('pump_back'); test.item = k; test.adds = 4; test.ready = 1; } }
+    else if (test.step === 'pump_end') {
+      if (t > 2) {
+        k = keyAt(test.item);
+        (feeds.pump === 'one' ? pick('p') : [k]).forEach(function (x) { test.tapped[x] = 1; loads[slot(x)].p = 4.5; });
+        test.results.push({ o: test.item, r: 'o', a: 4.5, p: 1 }); setSwitch(slotName(k), false); goTo('pump');
+      }
     } else if (test.step === 'hand_run') { test.adds = 0.3; if (t > 6) { goTo('hand_back'); test.adds = 0.3; } }
     else if (test.step === 'hand_end') { if (t > 2) { items.push({ name: test.name, a: 0.3 }); test.results.push({ name: test.name, r: 'o', a: 0.3 }); goTo('hand'); } }
     else if (test.step === 'restore') {
       todo = test.was.filter(function (x) { return !on(x); });
       if (!todo.length) goTo('done'); else if (t > 1) { setSwitch(slotName(todo[0]), true); test.at = Date.now(); }
     }
+  }
+  function stopTest(why) {
+    if (test.item && on(keyAt(test.item)) && test.was.indexOf(keyAt(test.item)) < 0) setSwitch(slotName(keyAt(test.item)), false);
+    test.why = why; goTo('restore');
   }
   // Measured figures replace what was learned.
   function measured(k, a) { DRAW[label[k]] = a; set('text_sensor/Learned Loads', learnedText()); }
@@ -348,23 +371,25 @@
       if (savedBase) j.saved_base = savedBase;
       if (feeds.power) j.power = feeds.power;
       if (feeds.wifi) j.wifi = feeds.wifi;
-      if (test) { j.test = {}; Object.keys(test).forEach(function (k) { if (!/^(at|t0|was|did|skip)$/.test(k)) j.test[k] = test[k]; }); if (!test.ready) delete j.test.ready; }
+      if (feeds.pump) j.pump = feeds.pump;
+      if (test) { j.test = {}; Object.keys(test).forEach(function (k) { if (!/^(at|t0|was|did|tapped|skip|extra)$/.test(k)) j.test[k] = test[k]; }); if (!test.ready) delete j.test.ready; }
       return reply(j);
     }
     var a = q['do'], s = test && test.step;
     if (a === 'start') {
       String(q.val || '').split(';').forEach(function (p) { p = p.split('='); if (loads[p[0]]) loads[p[0]].c = p[1]; else if (p[1]) feeds[p[0]] = p[1]; });
-      test = { t0: Date.now(), results: [], did: {} };
+      test = { t0: Date.now(), results: [], did: {}, tapped: {} };
+      tap = 0;
       if (q.out) test.only = q.out;
-      test.was = switchKeys.filter(function (k) { return on(k) && /[fmb]/.test(loads[slot(k)].c) && (!q.out || slot(k) === q.out); })
+      if (q.val === 'hand') { test.only = 'hand'; test.was = []; goTo('hand'); testTick(); return reply({ ok: true }); }
+      test.was = switchKeys.filter(function (k) { return on(k) && /[fmbp]/.test(loads[slot(k)].c) && (!q.out || slot(k) === q.out); })
         .sort(function (x, y) { return (loads[slot(y)].c === 'f') - (loads[slot(x)].c === 'f'); });
       goTo('off'); testTick(); showSplit(loadNow());
-    } else if (a === 'stop' && test && !/^(restore|done)$/.test(s)) {
-      if (test.item && on(keyAt(test.item)) && test.was.indexOf(keyAt(test.item)) < 0) setSwitch(slotName(keyAt(test.item)), false);
-      test.why = 'stop'; goTo('restore');
-    }
+    } else if (a === 'stop' && test && !/^(restore|done)$/.test(s)) stopTest('stop');
+    else if (a === 'more' && test && test.ending) test.extra = (test.extra || 0) + 60 * q.val;
     else if (a === 'close') test = null;
     else if (a === 'feeds') { feeds[q.val] = q.out || 'none'; if (loads[q.out]) loads[q.out].c = 'k'; }
+    else if (a === 'pumps') feeds.pump = q.val;
     else if (a === 'choice' && loads[q.out]) loads[q.out].c = q.val;
     else if (a === 'use' && loads[q.out]) { loads[q.out].a = loads[q.out].now; delete loads[q.out].now; }
     else if (a === 'keep' && loads[q.out]) delete loads[q.out].now;
@@ -374,7 +399,11 @@
     else if (a === 'auto') savedBase = 0;
     else if (a === 'heater') { goTo('heater'); test.name = q.text; }
     else if (a === 'item') { goTo('hand_on'); test.name = q.text; }
-    else if (a === 'skip') { if (s === 'items') test.skip = 1; else goTo(s === 'heater' ? 'hand_off' : 'hand'); }
+    else if (a === 'skip') {
+      if (s === 'items') test.skip = 1;
+      else if (/^pump_/.test(s)) { var pk = keyAt(test.item); tap = 0; test.tapped[pk] = 1; test.results.push({ o: test.item, r: 'k', p: 1 }); setSwitch(slotName(pk), false); goTo('pump'); }
+      else goTo(s === 'heater' ? 'hand_off' : 'hand'); }
+    else if (a === 'next' && /^pump_/.test(s) && q.val === s) { var it = test.item; tap = s === 'pump_on' ? 1 : 0; goTo(s === 'pump_on' ? 'pump_run' : 'pump_end'); test.item = it; }
     else if (a === 'next' && (!q.val || q.val === s)) goTo({ hand_off: 'battery', heater: 'hand_off', base: 'items', hand: 'restore', hand_on: 'hand_run', hand_back: 'hand_end' }[s] || s);
     return reply({ ok: true });
   }

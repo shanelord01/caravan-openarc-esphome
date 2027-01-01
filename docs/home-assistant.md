@@ -89,7 +89,7 @@ Name each output after its switch, like **Fridge**.
 
 ## What each switch draws
 
-**Module 3 Loads** reads like `1=1.80, 6=4.00m, 8=4.60/2.60m`: output 1 draws 1.80 A, output 6 draws 4.00 A, and output 8 draws 4.60 A when it turns on and 2.60 A once it has been on for 10 minutes. `m` means you measured a figure in Step by step. Outputs it hasn't learned are left out.
+**Module 3 Loads** reads like `1=1.80, 6=4.00m, 8=4.60/2.60m`: output 1 draws 1.80 A, output 6 draws 4.00 A, and output 8 draws 4.60 A when it turns on and 2.60 A once it has been on for 10 minutes. A water pump measured in Step by step reads like `3=0.55-5.20m`: 0.55 A with the taps closed, and 5.20 A with one open. `m` means you measured a figure in Step by step. Outputs it hasn't learned are left out.
 
 To get one switch as its own sensor, go to Settings, **Devices & services**, **Helpers**, add a **Template** sensor with the unit A, and use this with your own entity and output number:
 

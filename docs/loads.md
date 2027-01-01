@@ -58,12 +58,15 @@ Start it from Settings, **Loads**, **Step by step**.
 | Choice | What Openarc does |
 |---|---|
 | **Measure** | Turns it off, on for 30 seconds, then off again |
-| **Fridge or freezer** | Turns it off first and back on first. It's off for 30 minutes at most, unless the display disconnects or master power goes off |
-| **Has its own battery** | Turns it off last and measures the drop |
+| **Fridge or freezer** | Turns it off first and back on first. It's off for 30 minutes at most, unless you add more time, the display disconnects or master power goes off |
+| **Has its own battery** | Turns it off last and measures the drop. Leave it on when you're asked to turn things off by hand |
+| **Water pump** | For a pump that runs when you open a tap. Measures it with the taps closed like the rest, then asks you to open one |
 | **Keep on** | Never switches it. Use this for your router, alarms, medical gear and whatever powers the Openarc unit |
 | **Leave alone** | Never switches it. Turn it off yourself if it's safe to |
 
-Use **Leave alone** for heaters, inverters, and anything that moves, heats or pumps, unless you know it's safe to cut its power. If a diesel heater runs from one of these switches, turn it off at its own control and let it cool down first.
+Use **Leave alone** for heaters, inverters, anything that moves or heats, and pumps that don't stop by themselves, like a grey water pump. Measure them only if you know it's safe. If a diesel heater runs from one of these switches, turn it off at its own control and let it cool down first.
+
+If you choose Water pump for more than one switch, you also say whether they run the same pump. Some vans have one pump and a switch for each tank that opens its valve. Openarc then measures the pump running once, and counts it once when more than one of those switches is on.
 
 You also say which switch powers the unit and which powers your Wi-Fi. If one does, it stays on Keep on, or the unit would turn itself off or you'd lose the page.
 
@@ -73,17 +76,26 @@ You also say which switch powers the unit and which powers your Wi-Fi. If one do
 
 **4. Save what's always on.** Once the load has been steady for 30 seconds, tick what's still on, like a router or cameras, and save.
 
-**5. One at a time.** Openarc measures each switch. Then you can name and measure things without a switch, like a roof fan. A water pump only draws with a tap open, so measure it here too.
+**5. One at a time.** Openarc measures each switch. Next it turns each water pump on again and asks you to open a cold tap, then to close it after 30 seconds. If a tank is empty, tap **Skip**. Then you can name and measure things without a switch, like a roof fan.
+
+Some systems turn on a second output with the one you switch. Openarc notices when that output goes on and off with the one it's measuring, and counts the two as one. If several switches turn on the same output and it draws something itself, set it to **Measure** too, or its draw is counted once for each of them.
 
 **6. Finish.** Openarc turns back on what was on before, fridge first.
 
-You can press **Stop** at any time, and so can anyone who can use the switches. It also stops by itself at 30 minutes, or if master power goes off, RedVision goes into Storage mode, or the display disconnects. What you've measured is kept, and Openarc turns back on what was on before, once the display is connected and master power is on. It keeps trying a fridge until its switch reports that it's on. Anything else that doesn't come back on, or won't turn off, is shown on the home page until it does or you dismiss it. If more than about 30 minutes have passed by then, it turns the fridge back on and asks before anything else. The home page shows the question for 24 hours. After that, things stay as they are and it lists what's still off. Turning on the storage profile also ends the question.
+**Need more than 30 minutes?** In the last minute, the page counts down and asks an admin whether to add 5 or 10 more minutes. You can add more each time it asks. It says how long the fridge has been off, so you can decide. If nobody answers, it stops and turns back on what was on before, fridge first. If it's partway through measuring something, that one isn't saved. The home page on the unit asks too. The phone app doesn't.
 
-If you switch something yourself while it runs, it stays how you left it, except the fridge, which goes back on. Openarc can't always tell it was you within about 15 seconds of master power or Storage mode changing, the unit restarting, or Openarc switching that same item. If that happens, switch it again.
+You can press **Stop** at any time, and so can anyone who can use the switches. It also stops by itself when its time runs out, or if master power goes off, RedVision goes into Storage mode, or the display disconnects. What you've measured is kept, and Openarc turns back on what was on before, once the display is connected and master power is on. It keeps trying a fridge until its switch reports that it's on. Anything else that doesn't come back on, or won't turn off, is shown on the home page until it does or you dismiss it. If its time ran out more than about 5 minutes before then, it turns the fridge back on and asks before anything else. The home page shows the question for 24 hours. After that, things stay as they are and it lists what's still off. Turning on the storage profile also ends the question.
+
+If you switch something yourself while it runs, it stays how you left it, except the fridge, which goes back on. Openarc can't always tell it was you within about 15 seconds of master power or Storage mode changing, the unit restarting, or Openarc switching that same item. The same goes for something you turn off within 5 seconds of Openarc turning something else off, as it may have gone off by itself with it. If that happens, switch it again. If a switch turns on a second output by itself and you had turned that second one off, it comes on again when Openarc turns the switch back on.
 
 > **Stay nearby.** Openarc switches through its Bluetooth link to the display. If that drops, the fridge may stay off, or the item being measured may stay on, until it reconnects. You may need to use the display. If the fridge doesn't come back on, the home page says so.
 
-To measure one switch again, tap it on the Loads page. Only the ones you set to Measure or Has its own battery can be tapped, once you've said which switches power the unit and your Wi-Fi.
+### Measure something else
+
+You don't have to start over to measure one more thing. At the bottom of the Loads page, tap **Measure something else**. Everything you've measured is kept.
+
+- **Something without a switch**, like a roof fan. You turn it on and off when asked. Openarc doesn't switch anything, so the fridge stays on. If its compressor starts or stops at the same moment, the result may be Not clear. Measure it again.
+- **A switch.** Only that one is turned on and off. You can also tap a switch in the list on the Loads page if you've set it to Measure, Has its own battery or Water pump. First use Step by step once, as it asks which switches power the unit and your Wi-Fi. Fridges and switches set to **Keep on** aren't offered.
 
 It won't start while the Storage Profile or Storage mode is on, master power is off, a switch hasn't reported its state yet, or the unit is reading names from the display. While it runs, the unit doesn't read names again.
 
@@ -120,7 +132,7 @@ The split appears on the home page once the unit has learned at least one switch
 The figures are good for things that draw a steady amount, like lights, a GPS or a router. They're rougher for things that change by themselves:
 
 - **A fridge** draws a lot while its compressor runs and very little between cycles. Its figure is the most it draws running, and it's shown drawing what's left above the baseline, up to that. The Loads page marks it **varies**. If you change the fridge, use **Learn again**.
-- **Water pumps** only draw while a tap is open.
+- **Water pumps** draw far more while a tap is open. One you measured in Step by step shows its figure with the taps closed, and goes up when the load jumps by about what the pump adds, until it drops back. Openarc can only go by the size of the jump. Anything else that draws about as much as the pump, such as a fridge starting, can be taken for a tap while a pump switch is on. If a resting fridge could explain the jump, Openarc picks whichever is closer, and stops counting it as a tap after 5 minutes. Otherwise it can last up to 30 minutes. A tap that's only open a little may not be noticed. A pump you haven't measured this way counts as one steady figure.
 - **An inverter** draws more as you plug more into it.
 
 If switches like lights add up to more than the load above the baseline on their own, they're scaled down together, and the fridge gets what's left, down to nothing. The split never adds up to more than the total load.

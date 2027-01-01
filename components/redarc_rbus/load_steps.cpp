@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -16,10 +17,8 @@ namespace redarc_rbus {
 static const char *const TAG = "load_steps";
 static const uint32_t RECORD_MAGIC = 0x4C535331;  // "LSS1"
 
-static const uint32_t LIMIT_MS = 30 * 60 * 1000;  // the longest the fridge is left off
-// Put back this long after the start or more, only the fridge goes on without asking. A little past
-// the limit, so a run that reaches it still puts everything back.
-static const uint32_t LATE_S = 35 * 60;
+// Put back this long after its time was up or more, only the fridge goes on without asking.
+static const uint32_t LATE_S = 5 * 60;
 static const uint32_t ASK_MS = 24 * 60 * 60 * 1000;  // how long it asks about the rest
 static const uint32_t KEEP_MS = 60 * 60 * 1000;   // how long the results stay
 static const uint32_t REPORT_MIN_MS = 1000;       // a report sooner than this may be from before the change
@@ -40,7 +39,8 @@ static const uint32_t SILENT_MS = 10000;          // no readings for this long: 
 static const uint8_t TRIES = 3;                   // measurements of one item
 static const time_t CLOCK_SET = 1735689600;       // 2025: any earlier and the clock isn't set
 
-static const char *const STEPS[] = {"off",      "hand_off", "heater",  "battery", "base", "items", "hand",
+static const char *const STEPS[] = {"off",      "hand_off", "heater",  "battery", "base", "items",
+                                    "pump",    "pump_on",  "pump_run", "pump_back", "pump_end", "hand",
                                     "hand_on", "hand_run", "hand_back", "hand_end", "restore", "ask", "done"};
 
 static uint32_t unix_now() {
@@ -75,6 +75,8 @@ void LoadSteps::resume() {
   this->split_->hub_->keep_layout(true);
   this->off_ = this->record_.was_on;
   this->touched_ = this->record_.touched;
+  // The rest is as it was at the start.
+  this->expected_ = this->record_.began & ~(this->record_.was_on | this->record_.measured | this->record_.touched);
   // A command may still have been on its way.
   this->unsure_ = this->record_.was_on | this->record_.measured;
   if (this->record_.item != 0xFF)
@@ -96,10 +98,10 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
     return "not_reported";
   if (const char *why = this->trouble_(millis()))
     return why;
+  this->hand_ = only == 0xFF && choices == "hand";
   uint8_t choice[LoadSplit::MAX_OUTPUTS]{};
   uint8_t found = 0;
-  static const char *const KEYS = "nmfbkl";
-  std::string power, wifi;
+  std::string power, wifi, pump;
   size_t at = 0;
   while (at < choices.size()) {
     size_t end = choices.find(';', at);
@@ -116,8 +118,10 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
       power = val;
     } else if (key == "wifi") {
       wifi = val;
-    } else if (sp->out_of_(key, idx) && val.size() == 1 && strchr(KEYS + 1, val[0]) != nullptr) {
-      choice[idx] = strchr(KEYS, val[0]) - KEYS;
+    } else if (key == "pump" && (val == "one" || val == "each")) {
+      pump = val;
+    } else if (sp->out_of_(key, idx) && val.size() == 1 && strchr(CHOICE_KEYS + 1, val[0]) != nullptr) {
+      choice[idx] = strchr(CHOICE_KEYS, val[0]) - CHOICE_KEYS;
       found++;
     } else {
       return "choices";
@@ -128,18 +132,22 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
       continue;
     if (!hub->output_reported(o.idx / SLOT_OUTPUTS, o.idx % SLOT_OUTPUTS))
       return "not_reported";
-    if (only == 0xFF && choice[o.idx] == CHOICE_NONE)
+    if (only == 0xFF && !this->hand_ && choice[o.idx] == CHOICE_NONE)
       return "choices";
   }
   if (only != 0xFF) {
     const uint8_t c = this->load_(only).choice;
-    if (c != CHOICE_MEASURE && c != CHOICE_BATTERY)
+    if (c != CHOICE_MEASURE && c != CHOICE_BATTERY && c != CHOICE_PUMP)
       return "choices";
+    // Several water pump switches: do they run one pump?
+    if (c == CHOICE_PUMP && pump.empty() && __builtin_popcountll(this->chosen_(CHOICE_PUMP)) > 1 &&
+        (this->load_(0).feeds & (LoadSplit::PUMPS_ONE | LoadSplit::PUMPS_EACH)) == 0)
+      return "pump";
     // The owner has said what powers the unit and the Wi-Fi, and it is neither.
     for (uint8_t f : {LoadSplit::FEEDS_POWER, LoadSplit::FEEDS_WIFI})
       if (!sp->fed_known_(f) || (this->load_(only).feeds & f) != 0)
         return f == LoadSplit::FEEDS_POWER ? "power" : "wifi";
-  } else {
+  } else if (!this->hand_) {
     if (found == 0)
       return "choices";
     // Turning off what powers the unit would leave everything off, and the Wi-Fi carries Stop.
@@ -150,6 +158,11 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
       if (*s != "none" && (!sp->out_of_(*s, idx) || choice[idx] != CHOICE_KEEP))
         return s == &power ? "power" : "wifi";
     }
+    // Several water pump switches: do they run one pump?
+    if (pump.empty() && std::count(std::begin(choice), std::end(choice), CHOICE_PUMP) > 1)
+      return "pump";
+    if (!pump.empty())
+      sp->set_pumps_(pump == "one");
     for (const auto &o : sp->outputs_)
       if (!o.sw->is_internal())
         sp->set_choice_(o.idx, choice[o.idx]);
@@ -168,14 +181,17 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
     if (!o.sw->is_internal() && o.sw->state)
       on |= bit_(o.idx);
   this->expected_ = on;
-  uint64_t ours = this->chosen_(CHOICE_FRIDGE) | this->chosen_(CHOICE_MEASURE) | this->chosen_(CHOICE_BATTERY);
+  uint64_t ours = this->chosen_(CHOICE_FRIDGE) | this->one_by_one_() | this->chosen_(CHOICE_BATTERY);
   if (only != 0xFF)
     ours = bit_(only);
+  if (this->hand_)
+    ours = 0;
   this->record_ = Record{};
   this->record_.magic = RECORD_MAGIC;
   this->record_.started = unix_now();
   this->record_.was_on = on & ours;
   this->record_.fridges = this->chosen_(CHOICE_FRIDGE) & ours;
+  this->record_.began = on;
   this->record_.item = 0xFF;
   // Without this nothing could be put back after a restart.
   if (!this->save_record_(true)) {
@@ -186,7 +202,7 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
   hub->hold_link(true);
   hub->keep_layout(true);
   ESP_LOGI(TAG, "Step by step started");
-  this->go_(OFF);
+  this->go_(this->hand_ ? HAND : OFF);
   return nullptr;
 }
 
@@ -208,6 +224,10 @@ int8_t LoadSteps::reported_(uint8_t idx) const {
 }
 
 void LoadSteps::restore_() {
+  if (this->hand_ || (this->resumed_ && (this->record_.was_on | this->record_.measured) == 0 && this->record_.item == 0xFF)) {
+    this->finish_();  // it switched nothing, so there is nothing to wait for
+    return;
+  }
   this->cmd_ = 0xFF;
   this->retry_ms_ = 0;
   this->failed_ = this->again_ = 0;
@@ -234,7 +254,7 @@ void LoadSteps::send_(uint8_t idx, bool on) {
     this->cmd_tries_ = 0;
   this->cmd_ = idx;
   this->cmd_on_ = on;
-  this->cmd_ms_ = this->sent_ms_ = millis();
+  this->cmd_ms_ = this->sent_ms_ = this->way_ms_[on] = millis();
   this->unsure_ |= bit_(idx);
   if (!on)
     this->off_ |= bit_(idx);
@@ -277,6 +297,8 @@ void LoadSteps::changed(uint8_t idx, bool on) {
   this->expected_ ^= bit_(idx);
   if (idx == this->cmd_)
     return;  // its module says it hasn't changed yet: sent again by sent_()
+  if (this->linked_(idx, on))
+    return;
   this->disturbed_ = true;
   if ((this->unsure_ & bit_(idx)) != 0 || this->split_->system_lately_())
     return;
@@ -289,6 +311,51 @@ void LoadSteps::changed(uint8_t idx, bool on) {
     this->recent_ = 0;
   this->recent_ |= bit_(idx);
   this->recent_ms_ = now;
+}
+
+// Did this output change by itself because one just sent the same way did? Something may have been sent the
+// other way since.
+bool LoadSteps::linked_(uint8_t idx, bool on) {
+  if (this->way_ms_[on] == 0 || millis() - this->way_ms_[on] > LoadSplit::FOLLOW_MS)
+    return false;
+  if (on) {
+    if (this->step_ != ITEMS && this->step_ != PUMP && this->step_ != PUMP_ON)
+      return false;
+    this->follow_ |= bit_(idx);
+    return true;
+  }
+  if ((this->follow_ & bit_(idx)) != 0) {  // it came on with it, so it goes off with it
+    this->unfollow_ |= bit_(idx);
+    return true;
+  }
+  this->disturbed_ = true;
+  if (((this->record_.began | this->record_.was_on | this->touched_) & bit_(idx)) == 0 || this->split_->system_lately_())
+    return false;
+  // It was on before, so it goes back on.
+  if ((this->record_.was_on & bit_(idx)) == 0)
+    this->added_ |= bit_(idx);
+  this->record_.was_on |= bit_(idx);
+  this->off_ |= bit_(idx);
+  if (this->fridge_(idx))
+    this->record_.fridges |= bit_(idx);
+  this->record_.touched &= ~bit_(idx);
+  this->touched_ &= ~bit_(idx);
+  this->change_ms_ = millis();
+  this->save_record_(true);
+  return true;
+}
+
+bool LoadSteps::fridge_(uint8_t idx) const {
+  const auto *o = this->split_->output_(idx);
+  return this->split_->loads_->of[idx].choice == CHOICE_FRIDGE || (o != nullptr && o->cycles);
+}
+
+// What came on with an item and didn't go off with it: someone turned it on, so it stays on.
+bool LoadSteps::stayed_() {
+  const uint64_t stayed = this->follow_ & ~this->unfollow_;
+  this->touched_ |= stayed;
+  this->follow_ &= ~stayed;
+  return stayed != 0;
 }
 
 // The changes sent have held, once their modules still report them a while after the last one.
@@ -347,9 +414,9 @@ bool LoadSteps::agree_(float rise, float fall) const {
   return std::fabs(rise - fall) <= std::max({0.15f, 3 * this->noise_, std::max(rise, fall) * 0.15f});
 }
 
-void LoadSteps::result_(uint8_t idx, char code, float amps, const std::string &name) {
+void LoadSteps::result_(uint8_t idx, char code, float amps, const std::string &name, bool tap) {
   if (this->results_.size() < 80)
-    this->results_.push_back({idx, code, std::isnan(amps) ? LoadSplit::NO_AMPS : (uint16_t) lroundf(std::max(0.0f, std::min(amps, 600.0f)) * 100), name});
+    this->results_.push_back({idx, code, std::isnan(amps) ? LoadSplit::NO_AMPS : (uint16_t) lroundf(std::max(0.0f, std::min(amps, 600.0f)) * 100), name, tap, 0});
 }
 
 void LoadSteps::loop(uint32_t now) {
@@ -374,7 +441,7 @@ void LoadSteps::loop(uint32_t now) {
     this->save_record_(true);
   }
   if (this->step_ < RESTORE) {
-    const char *why = now - this->start_ms_ >= LIMIT_MS ? "time" : this->trouble_(now);
+    const char *why = this->left_(now) == 0 ? "time" : this->trouble_(now);
     if (why != nullptr)
       this->stop_(why);
   }
@@ -397,6 +464,11 @@ void LoadSteps::loop(uint32_t now) {
       this->ready_ = this->level_(RUN_MS, w) && this->holds_still_(w);
       break;
     }
+    case PUMP:
+    case PUMP_ON:
+    case PUMP_RUN:
+    case PUMP_BACK:
+    case PUMP_END: this->pump_loop_(now); break;
     case HAND_OFF:
     case HEATER:
     case HAND_ON:
@@ -485,6 +557,11 @@ void LoadSteps::battery_loop_(uint32_t now) {
   this->before_ = ok ? w.mean : NAN;
   this->disturbed_ = false;
   this->item_ = lowest(todo);
+  if (!this->is_on_(this->item_)) {  // it went off with another, so there is no drop to see
+    this->result_(this->item_, 'u', NAN);
+    this->done_ |= bit_(this->item_);
+    return;
+  }
   this->stage_ = GOING_OFF;
   this->send_(this->item_, false);
 }
@@ -496,10 +573,10 @@ void LoadSteps::items_loop_(uint32_t now) {
   LoadSplit::Window w;
   switch (this->stage_) {
     case REST: {
-      const uint64_t set = this->only_ != 0xFF ? bit_(this->only_) : this->chosen_(CHOICE_MEASURE);
+      const uint64_t set = this->only_ != 0xFF ? bit_(this->only_) : this->one_by_one_();
       const uint8_t idx = lowest(set & ~this->done_);
       if (idx == 0xFF) {
-        this->only_ == 0xFF ? this->go_(HAND) : this->restore_();
+        this->go_(PUMP);
         return;
       }
       if (this->is_on_(idx)) {  // someone turned it on, or it wouldn't go off
@@ -516,19 +593,7 @@ void LoadSteps::items_loop_(uint32_t now) {
         this->noise_ = w.sd;
       this->before_ = have ? w.mean : NAN;
       this->running_ = NAN;
-      this->disturbed_ = this->skip_ = false;
-      this->item_ = this->record_.item = idx;
-      if ((this->touched_ & bit_(idx)) != 0) {  // someone turned it off: it goes back off
-        this->record_.was_on &= ~bit_(idx);
-        this->touched_ &= ~bit_(idx);
-        this->recent_ &= ~bit_(idx);
-        this->record_.touched &= ~bit_(idx);
-      }
-      if ((this->record_.was_on & bit_(idx)) == 0)
-        this->record_.measured |= bit_(idx);
-      this->save_record_(true);
-      this->stage_ = GOING_ON;
-      this->send_(idx, true);
+      this->begin_item_(idx);
       return;
     }
     case GOING_ON:
@@ -581,10 +646,159 @@ void LoadSteps::items_loop_(uint32_t now) {
   }
 }
 
+// Turns an item on to measure it, and notes that it has to go off again.
+void LoadSteps::begin_item_(uint8_t idx) {
+  this->stayed_();
+  this->disturbed_ = this->skip_ = false;
+  this->follow_ = this->unfollow_ = this->held_ = 0;
+  for (uint64_t m = this->split_->with_(idx); m != 0; m &= m - 1)
+    if (this->is_on_(lowest(m)))
+      this->held_ |= bit_(lowest(m));
+  this->item_ = this->record_.item = idx;
+  if ((this->touched_ & bit_(idx)) != 0) {  // someone turned it off: it goes back off
+    this->record_.was_on &= ~bit_(idx);
+    this->touched_ &= ~bit_(idx);
+    this->recent_ &= ~bit_(idx);
+    this->record_.touched &= ~bit_(idx);
+  }
+  if ((this->record_.was_on & bit_(idx)) == 0)
+    this->record_.measured |= bit_(idx);
+  this->save_record_(true);
+  this->stage_ = GOING_ON;
+  this->send_(idx, true);
+}
+
+// Each water pump once more: Openarc turns it on, and the owner opens and closes a tap.
+void LoadSteps::pump_loop_(uint32_t now) {
+  const Sent s = this->sent_();
+  if (s == WAITING)
+    return;
+  LoadSplit::Window w;
+  const bool have = this->level_(LOOK_MS, w), still = have && this->holds_still_(w);
+  if (this->step_ != PUMP && !this->is_on_(this->item_)) {  // someone turned it off
+    this->record_.item = 0xFF;
+    this->save_record_(false);
+    this->result_(this->item_, 't', NAN, "", true);
+    this->pumped_ |= bit_(this->item_);
+    this->go_(PUMP);
+    return;
+  }
+  switch (this->step_) {
+    case PUMP: {
+      if (this->stage_ == GOING_ON) {
+        if (s == FAILED) {
+          this->result_(this->item_, 'x', NAN, "", true);
+          this->pumped_ |= bit_(this->item_);
+          this->stage_ = GOING_OFF;
+          this->send_(this->item_, false);
+          return;
+        }
+        this->go_(PUMP_ON);
+        return;
+      }
+      if (this->stage_ == GOING_OFF) {
+        if (s == FAILED) {
+          this->result_(this->item_, 'x', NAN, "", true);
+          this->stop_("switch");
+          return;
+        }
+        this->record_.item = 0xFF;
+        this->save_record_(false);
+        this->go_(PUMP);
+        return;
+      }
+      uint64_t todo = (this->only_ != 0xFF ? bit_(this->only_) : ~0ULL) & this->chosen_(CHOICE_PUMP) & ~this->pumped_;
+      // Without a standby figure there is nothing to add to.
+      for (const auto &r : this->results_)
+        if (!r.tap && r.idx != 0xFF && r.code != 'o' && r.code != 's')
+          todo &= ~bit_(r.idx);
+      const uint8_t idx = lowest(todo);
+      if (idx == 0xFF) {
+        this->only_ == 0xFF ? this->go_(HAND) : this->restore_();
+        return;
+      }
+      if (this->is_on_(idx)) {
+        this->result_(idx, 't', NAN, "", true);
+        this->pumped_ |= bit_(idx);
+        return;
+      }
+      if (still || now - this->step_ms_ >= PATIENCE_MS)
+        this->begin_item_(idx);
+      return;
+    }
+    case PUMP_ON:
+      // On standby, and long enough for it to have filled the pipes.
+      if (std::isnan(this->before_) && (still || (have && now - this->step_ms_ >= PATIENCE_MS))) {
+        this->before_ = w.mean;
+        this->disturbed_ = false;
+      }
+      this->ready_ = !std::isnan(this->before_);
+      return;
+    case PUMP_RUN:
+      if (now - this->step_ms_ < RUN_MS)
+        return;
+      if (this->split_->window_(this->step_ms_ + REACH_MS, now, 4, w))
+        this->running_ = w.mean;
+      this->step_ = PUMP_BACK;
+      this->ready_ = true;
+      return;
+    case PUMP_END: {
+      const bool back = still && std::fabs(w.mean - this->before_) <= std::max(0.15f, 3 * this->noise_);
+      if (!back && now - this->step_ms_ < PATIENCE_MS)
+        return;
+      const float rise = this->running_ - this->before_, fall = have ? this->running_ - w.mean : NAN;
+      if (std::isfinite(rise) && std::isfinite(fall) && !this->disturbed_ && this->agree_(rise, fall)) {
+        this->pumped_as_(std::max(0.0f, (rise + fall) / 2));
+      } else {
+        this->result_(this->item_, 'u', NAN, "", true);
+      }
+      this->pumped_ |= bit_(this->item_);
+      this->go_(PUMP);
+      this->stage_ = GOING_OFF;
+      this->send_(this->item_, false);
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+// What an open tap adds to a pump's standby figure. If the switches run one pump, it is the same for all.
+void LoadSteps::pumped_as_(float amps) {
+  if (amps < this->too_small_()) {
+    this->result_(this->item_, 's', amps, "", true);
+    return;
+  }
+  uint64_t all = bit_(this->item_);
+  if (this->split_->one_pump_()) {
+    all |= this->chosen_(CHOICE_PUMP);
+    for (const auto &r : this->results_)
+      if (!r.tap && r.idx != 0xFF && r.code != 'o' && r.code != 's')  // no standby figure from this run
+        all &= ~bit_(r.idx);
+  }
+  for (uint64_t m = all; m != 0; m &= m - 1) {
+    LoadSplit::Load &l = this->load_(lowest(m));
+    if (l.start != LoadSplit::NO_AMPS)
+      l.drops[0] = (uint16_t) lroundf(l.start + amps * 100);
+  }
+  this->pumped_ |= all;
+  this->split_->save_loads_();
+  this->result_(this->item_, 'o', this->load_(this->item_).drops[0] * 0.01f, "", true);
+}
+
 // An item is off again: did its rise and its fall agree?
 void LoadSteps::measured_(float after) {
+  if (this->stayed_())
+    this->disturbed_ = true;  // not with this item after all
   const float rise = this->running_ - this->before_, fall = this->running_ - after;
-  const bool valid = std::isfinite(rise) && std::isfinite(fall) && !this->disturbed_ && this->agree_(rise, fall);
+  // What would have come on with it, had another output not kept it on. Only its own figure can tell.
+  float held = 0;
+  for (uint64_t m = this->held_; m != 0; m &= m - 1) {
+    const uint16_t own = this->load_(lowest(m)).start;
+    held += own == LoadSplit::NO_AMPS ? NAN : own * 0.01f;
+  }
+  const bool valid = std::isfinite(rise) && std::isfinite(fall) && std::isfinite(held) && !this->disturbed_ &&
+                     this->agree_(rise, fall);
   this->stage_ = REST;
   this->step_ms_ = millis();
   if (this->skip_) {
@@ -595,15 +809,22 @@ void LoadSteps::measured_(float after) {
       return;  // the same item again
     this->result_(this->item_, this->tries_ > TRIES ? 'x' : 'u', NAN);
   } else {
-    const float amps = std::max(0.0f, (rise + fall) / 2);
+    const float amps = std::max(0.0f, (rise + fall) / 2) + held;
     LoadSplit::Load &l = this->load_(this->item_);
-    if (amps < this->too_small_()) {
+    // What goes on and off with it counts as part of it, unless that one has this as a part already.
+    uint64_t with = this->held_;
+    for (uint64_t m = this->follow_; m != 0; m &= m - 1)
+      if ((this->split_->with_(lowest(m)) & bit_(this->item_)) == 0)
+        with |= bit_(lowest(m));
+    this->split_->set_with_(this->item_, with);
+    const bool pump = l.choice == CHOICE_PUMP;
+    if (amps < this->too_small_() && !pump) {
       // Too small to stand out, so not a measured figure. Better than none, though.
       if (l.start == LoadSplit::NO_AMPS) {
         l.start = (uint16_t) lroundf(amps * 100);
         l.start_n = l.count = 1;
-        this->split_->save_loads_();
       }
+      this->split_->save_loads_();
       this->result_(this->item_, 's', amps);
     } else {
       l.start = (uint16_t) lroundf(amps * 100);
@@ -612,8 +833,9 @@ void LoadSteps::measured_(float after) {
       l.measured |= LoadSplit::MEASURED_START;
       this->split_->odd_[this->item_] = LoadSplit::Odd{};
       this->split_->save_loads_();
-      this->result_(this->item_, 'o', amps);
+      this->result_(this->item_, pump && amps < this->too_small_() ? 's' : 'o', amps);
     }
+    this->results_.back().with = this->follow_;
   }
   this->tries_ = 0;
   this->done_ |= bit_(this->item_);
@@ -630,8 +852,11 @@ void LoadSteps::hand_loop_(uint32_t now) {
       this->ready_ = still;
       break;
     case HAND_ON:
-      if (std::isnan(this->before_) && (still || (have && now - this->step_ms_ >= PATIENCE_MS)))
+      if (std::isnan(this->before_) && (still || (have && now - this->step_ms_ >= PATIENCE_MS))) {
         this->before_ = w.mean;
+        if (this->hand_)
+          this->noise_ = std::min(w.sd, 1.0f);
+      }
       this->ready_ = !std::isnan(this->before_);
       break;
     case HAND_RUN:
@@ -676,6 +901,8 @@ void LoadSteps::save_baseline_(const std::string &names) {
   for (const auto &o : this->split_->outputs_) {
     if (!o.on)
       continue;
+    if (this->split_->carried_(o))
+      continue;
     const float a = o.cycles ? NAN : this->split_->figure_(o);
     if (std::isnan(a)) {
       this->base_block_ = o.idx;
@@ -707,6 +934,13 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
   if (act == "close") {
     if (this->step_ == DONE)
       this->closed_ = true;
+  } else if (act == "more") {
+    // Only when asked, so a tap sent twice doesn't add twice.
+    const int minutes = val == "5" ? 5 : val == "10" ? 10 : 0;
+    if (minutes != 0 && this->ending() && this->record_.extra < 60000) {
+      this->record_.extra += minutes;
+      this->save_record_(true);
+    }
   } else if (act == "stop") {
     if (this->step_ < RESTORE)
       this->stop_("stop");
@@ -739,14 +973,33 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
       this->go_(HAND);
     else if (this->step_ == HEATER)
       this->go_(HAND_OFF);
-    else if (this->step_ == ITEMS && (this->stage_ == GOING_ON || this->stage_ == RUNNING))
+    else if (this->step_ >= PUMP_ON && this->step_ <= PUMP_END) {
+      this->result_(this->item_, 'k', NAN, "", true);
+      this->pumped_ |= bit_(this->item_);
+      this->go_(PUMP);
+      this->stage_ = GOING_OFF;
+      this->send_(this->item_, false);
+    } else if (this->step_ == ITEMS && (this->stage_ == GOING_ON || this->stage_ == RUNNING))
       this->skip_ = true;
   } else if (act == "next") {
     // The step it was tapped in, so a tap sent twice doesn't skip one.
     if (!val.empty() && val != STEPS[this->step_])
       return;
     switch (this->step_) {
-      case HAND_OFF: this->go_(BATTERY); break;
+      case HAND_OFF:
+        // What the owner switched meanwhile: on, it is measured and goes back on. Off, it can't be.
+        for (uint64_t m = this->chosen_(CHOICE_BATTERY) & this->touched_; m != 0; m &= m - 1) {
+          const uint8_t idx = lowest(m);
+          if (this->is_on_(idx)) {
+            this->record_.was_on |= bit_(idx);
+            this->touched_ &= ~bit_(idx);
+          } else if ((this->record_.was_on & bit_(idx)) != 0) {
+            this->result_(idx, 't', NAN);
+          }
+        }
+        this->save_record_(true);
+        this->go_(BATTERY);
+        break;
       case HEATER: {
         const float drop = this->level_(LOOK_MS, w) ? this->before_ - w.mean : NAN;
         const bool ok = std::isfinite(drop) && this->holds_still_(w) && drop >= this->too_small_();
@@ -764,15 +1017,17 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
         this->go_(ITEMS);
         break;
       case HAND: this->restore_(); break;
+      case PUMP_ON:
       case HAND_ON:
         if (this->ready_) {
-          this->step_ = HAND_RUN;
+          this->step_ = this->step_ == PUMP_ON ? PUMP_RUN : HAND_RUN;
           this->step_ms_ = millis();
           this->ready_ = false;
         }
         break;
+      case PUMP_BACK:
       case HAND_BACK:
-        this->step_ = HAND_END;
+        this->step_ = this->step_ == PUMP_BACK ? PUMP_END : HAND_END;
         this->step_ms_ = millis();
         this->ready_ = false;
         break;
@@ -816,6 +1071,7 @@ void LoadSteps::restore_loop_(uint32_t now) {
     this->cmd_ = 0xFF;
     return;
   }
+  this->lost_ |= waited || this->resumed_;
   if (waited) {
     // Anything may have changed meanwhile, and it may have been long.
     this->timed_ = false;
@@ -829,7 +1085,7 @@ void LoadSteps::restore_loop_(uint32_t now) {
       const uint32_t t = unix_now();
       s = t != 0 && this->record_.started != 0 && t >= this->record_.started ? t - this->record_.started : UINT32_MAX;
     }
-    this->late_ |= s > LATE_S;
+    this->late_ |= s > this->limit_() / 1000 + LATE_S;
   }
   const Sent s = this->sent_();
   if (s == WAITING)
@@ -876,7 +1132,11 @@ void LoadSteps::restore_loop_(uint32_t now) {
   const bool ask = this->late_ && !this->go_on_;
   const uint64_t todo = (fridges & ~this->failed_) != 0 ? fridges & ~this->failed_ : ask ? 0 : rest;
   if (todo != 0) {
-    this->item_ = lowest(todo);
+    // What went off with another may come back on with it.
+    const uint64_t first = todo & ~this->added_;
+    if (first == 0 && now - this->sent_ms_ < LoadSplit::FOLLOW_MS)
+      return;
+    this->item_ = lowest(first != 0 ? first : todo);
     this->send_(this->item_, true);
     return;
   }
@@ -894,6 +1154,9 @@ void LoadSteps::restore_loop_(uint32_t now) {
   this->record_.was_on = rest;
   this->record_.fridges = 0;
   this->record_.started = 0;
+  for (uint64_t m = this->record_.began; m != 0; m &= m - 1)
+    if (this->fridge_(lowest(m)))
+      this->record_.began &= ~bit_(lowest(m));
   this->note_left_on_();
   // What went off again is someone's to turn on from here, also after a restart.
   for (uint64_t m = this->record_.measured; m != 0; m &= m - 1)
@@ -909,6 +1172,20 @@ void LoadSteps::restore_loop_(uint32_t now) {
 // fridge until its module says it is on, anything else once.
 bool LoadSteps::check_() {
   bool good = true;
+  this->stayed_();
+  // A fridge may have gone off with something this switched while nobody saw it. It goes back on.
+  for (uint64_t m = this->lost_ ? this->record_.began & ~this->record_.was_on : 0; m != 0; m &= m - 1) {
+    const uint8_t idx = lowest(m);
+    if (!this->fridge_(idx) || this->reported_(idx) != 0)
+      continue;
+    this->record_.was_on |= bit_(idx);
+    this->record_.fridges |= bit_(idx);
+    this->off_ |= bit_(idx);
+    this->touched_ &= ~bit_(idx);
+    this->done_ &= ~bit_(idx);
+    this->save_record_(true);
+    good = false;
+  }
   for (uint64_t m = this->record_.was_on & this->done_; m != 0; m &= m - 1) {
     const uint8_t idx = lowest(m);
     const bool fridge = (this->record_.fridges & bit_(idx)) != 0;
@@ -997,9 +1274,8 @@ void LoadSteps::json(std::string &j, bool names) const {
   static const char *const STAGES[] = {"rest", "going_on", "running", "going_off", "settling"};
   char buf[96];
   const uint32_t now = millis();
-  const uint32_t gone = now - this->start_ms_;
   snprintf(buf, sizeof(buf), ",\"test\":{\"step\":\"%s\",\"stage\":\"%s\",\"left\":%u,\"for\":%u", STEPS[this->step_],
-           STAGES[this->stage_], (unsigned) (gone < LIMIT_MS ? (LIMIT_MS - gone) / 1000 : 0),
+           STAGES[this->stage_], (unsigned) (this->left_(now) / 1000),
            (unsigned) ((now - this->step_ms_) / 1000));
   j += buf;
   auto key = [&](const char *name, uint8_t idx) {
@@ -1014,6 +1290,8 @@ void LoadSteps::json(std::string &j, bool names) const {
     key("item", this->item_);
   if (this->only_ != 0xFF)
     key("only", this->only_);
+  if (this->hand_)
+    word("only", "hand");
   if (this->why_ != nullptr)
     word("why", this->why_);
   if (this->wait_ != nullptr && this->step_ == RESTORE)
@@ -1024,10 +1302,15 @@ void LoadSteps::json(std::string &j, bool names) const {
     j += ",\"ready\":1";
   if (this->base_saved_)
     j += ",\"base_saved\":1";
-  if (this->fridge_off() != 0xFF)
-    j += ",\"fridge_off\":1";
+  if (this->fridge_off() != 0xFF) {  // and for how long, before it is being put back
+    snprintf(buf, sizeof(buf), ",\"fridge_off\":%u", this->measuring() ? (unsigned) std::max<uint32_t>(1, (now - this->start_ms_) / 1000) : 1);
+    j += buf;
+  }
+  if (this->ending())
+    j += ",\"ending\":1";
   // What the item under test adds to the load so far.
-  const bool on = (this->step_ == ITEMS && this->stage_ == RUNNING) || this->step_ == HAND_RUN || this->step_ == HAND_BACK;
+  const bool on = (this->step_ == ITEMS && this->stage_ == RUNNING) || this->step_ == HAND_RUN || this->step_ == HAND_BACK ||
+                  this->step_ == PUMP_RUN || this->step_ == PUMP_BACK;
   if (on && !std::isnan(this->before_) && !std::isnan(this->split_->load_)) {
     const float a = std::isnan(this->running_) ? this->split_->load_ : this->running_;
     snprintf(buf, sizeof(buf), ",\"adds\":%.2f", std::max(0.0f, a - this->before_));
@@ -1038,7 +1321,7 @@ void LoadSteps::json(std::string &j, bool names) const {
     LoadSplit::put_text(j, this->name_.c_str());
   }
   if (this->step_ == ITEMS) {
-    const uint64_t all = this->only_ != 0xFF ? bit_(this->only_) : this->chosen_(CHOICE_MEASURE);
+    const uint64_t all = this->only_ != 0xFF ? bit_(this->only_) : this->one_by_one_();
     snprintf(buf, sizeof(buf), ",\"n\":%u,\"of\":%u", (unsigned) __builtin_popcountll(this->done_ & all),
              (unsigned) __builtin_popcountll(all));
     j += buf;
@@ -1063,6 +1346,10 @@ void LoadSteps::json(std::string &j, bool names) const {
     }
     snprintf(buf, sizeof(buf), ",\"r\":\"%c\"", r.code);
     j += buf;
+    if (r.tap)
+      j += ",\"p\":1";
+    if (r.with != 0)
+      key("w", lowest(r.with));
     if (r.amps != LoadSplit::NO_AMPS) {
       snprintf(buf, sizeof(buf), ",\"a\":%.2f", r.amps * 0.01f);
       j += buf;

@@ -69,6 +69,8 @@ static const uint32_t CHARGING_MS = 2 * 60 * 60 * 1000;  // the longest an own b
 static const uint32_t RING_MS = 60000;               // the readings kept
 // What an output did through a gap in the readings longer than this isn't known.
 static const uint32_t MISSED_MS = 2 * 60 * 1000;
+static const uint32_t PUMPING_MS = 30 * 60 * 1000;   // the longest a tap is taken to be open
+static const uint32_t DOUBT_MS = 5 * 60 * 1000;      // and when it could be a fridge instead
 // Readings that spread more than this, or than a tenth of the step they show, are too jumpy to learn
 // from. The display sends the load in steps of 0.1 A.
 static const float JUMPY_A = 0.2f;
@@ -202,6 +204,9 @@ void LoadSplit::load_left_() {
     if (this->left_.modules != 0) {
       for (uint8_t f : {FEEDS_POWER, FEEDS_WIFI})
         this->loads_->of[0].feeds &= ~(f << FEEDS_KNOWN);
+      this->loads_->of[0].feeds &= ~(PUMPS_ONE | PUMPS_EACH);
+      for (uint8_t i = 0; i < MAX_OUTPUTS; i++)
+        this->set_with_(i, 0);
       this->save_loads_();
     }
     this->left_.off = this->left_.on = 0;
@@ -314,6 +319,8 @@ void LoadSplit::changed_(uint8_t out, bool on) {
   o.seen_on = on;
   o.charging = on && this->loads_->of[o.idx].choice == CHOICE_BATTERY;
   this->look_up_(o);  // the names may have come in since the last tick
+  if (!this->steps_busy_ && this->drop_linked_(o, on, now))
+    return;
   Change c{out, on, false, aged, now, {}};
   this->hist_[this->hist_head_] = {out, on, now};
   this->hist_head_ = (this->hist_head_ + 1) % HIST;
@@ -328,6 +335,57 @@ void LoadSplit::changed_(uint8_t out, bool on) {
   c.has_before = this->before_(c, c.before);
   if (this->pending_.size() < HIST)
     this->pending_.push_back(c);
+}
+
+// Does this output's draw count as another's? One that turned on by itself with an output that is on.
+bool LoadSplit::carried_(const Output &o) const {
+  return std::any_of(this->outputs_.begin(), this->outputs_.end(),
+                     [&](const Output &x) { return x.on && (this->with_(x.idx) >> o.idx & 1) != 0; });
+}
+
+uint64_t LoadSplit::with_(uint8_t idx) const {
+  const Load &l = this->loads_->of[idx];
+  uint64_t m = 0;
+  if (l.choice == CHOICE_BATTERY)
+    return m;
+  for (uint8_t i = 0; i < LINKS; i++) {
+    const uint8_t to = l.drops[1 + i / 2] >> (i % 2 * 8) & 0xFF;
+    if (to < MAX_OUTPUTS)
+      m |= 1ULL << to;
+  }
+  return m;
+}
+
+void LoadSplit::set_with_(uint8_t idx, uint64_t with) {
+  Load &l = this->loads_->of[idx];
+  if (l.choice == CHOICE_BATTERY)
+    return;
+  l.drops[1] = l.drops[2] = NO_AMPS;
+  for (uint8_t i = 0; i < LINKS && with != 0; i++, with &= with - 1) {
+    const uint8_t shift = i % 2 * 8;
+    l.drops[1 + i / 2] = (l.drops[1 + i / 2] & ~(0xFF << shift)) | __builtin_ctzll(with) << shift;
+  }
+}
+
+// Two linked outputs change as one, in either order: only the change of the one that leads is kept. True
+// if this change is the other's.
+bool LoadSplit::drop_linked_(const Output &o, bool on, uint32_t now) {
+  if (this->hist_len_ == 0)
+    return false;
+  const uint8_t newest = (this->hist_head_ + HIST - 1) % HIST;
+  const Past &h = this->hist_[newest];
+  if (h.on != on || now - h.ms > FOLLOW_MS)
+    return false;
+  const uint8_t other = this->outputs_[h.out].idx;
+  if ((this->with_(other) >> o.idx & 1) != 0)
+    return true;
+  if ((this->with_(o.idx) >> other & 1) == 0)
+    return false;
+  if (!this->pending_.empty() && this->pending_.back().out == h.out && this->pending_.back().ms == h.ms)
+    this->pending_.pop_back();
+  this->hist_head_ = newest;
+  this->hist_len_--;
+  return false;
 }
 
 // The owner's choice decides whether it is a fridge. Without one, its RedVision name does.
@@ -604,6 +662,9 @@ void LoadSplit::learn_settled_(Load &l, Odd &odd, float step) {
 // True if the owner measured this figure: then it stays. Results that disagree with it, and agree with
 // each other, are counted, and after three the owner is asked which to keep.
 bool LoadSplit::check_measured_(Load &l, Odd &odd, float step, bool settled) {
+  // A water pump may have had a tap open, and it has no settled figure.
+  if (l.choice == CHOICE_PUMP && (settled || (l.measured & MEASURED_START) != 0))
+    return true;
   if ((l.measured & (settled ? MEASURED_SETTLED : MEASURED_START)) == 0)
     return false;
   if (!far(step, amps_of(settled ? l.settled : l.start))) {
@@ -687,6 +748,7 @@ void LoadSplit::loop() {
     }
   }
   this->check_left_(now);
+  this->watch_pumps_(now);
   while (!this->pending_.empty()) {
     const Change c = this->pending_.front();
     // A pulse: this output turned on and then off, with no other change between.
@@ -743,11 +805,11 @@ void LoadSplit::update_base_(uint32_t now) {
   for (const auto &o : this->outputs_) {
     if (!o.known && !o.sw->is_internal() && now < REPORT_MS)
       waiting = true;
-    if (!o.on)
+    if (!o.on || this->carried_(o))
       continue;
     const Load &l = this->loads_->of[o.idx];
     // Of several, the one that holds it longest is named.
-    const char why = o.cycles ? 'f' : l.choice == CHOICE_BATTERY ? 'b' : l.settled == NO_AMPS ? 's' : !o.aged ? 'n' : 0;
+    const char why = o.cycles || l.choice == CHOICE_PUMP ? 'f' : l.choice == CHOICE_BATTERY ? 'b' : l.settled == NO_AMPS ? 's' : !o.aged ? 'n' : 0;
     static const char *const ORDER = "nsbf";
     if (why != 0 && (this->hold_why_ == 0 || strchr(ORDER, why) > strchr(ORDER, this->hold_why_))) {
       this->hold_ = o.idx;
@@ -800,10 +862,26 @@ bool LoadSplit::steady_now_() const {
 // What an output that is on draws, or NAN if that isn't known.
 float LoadSplit::figure_(const Output &o) const {
   const Load &l = this->loads_->of[o.idx];
+  if (this->carried_(o))
+    return NAN;
   uint16_t h = l.start;
   if (!o.cycles && l.settled != NO_AMPS && (l.start == NO_AMPS || l.choice == CHOICE_BATTERY || !o.seen_on))
     h = l.settled;
-  return h == NO_AMPS ? NAN : amps_of(h);
+  if (h == NO_AMPS)
+    return NAN;
+  // Its figure has what comes on with it in it. With several that bring on the same output, that is
+  // drawn once, so each has a part of it.
+  float a = amps_of(h);
+  for (uint64_t m = this->with_(o.idx); m != 0; m &= m - 1) {
+    const uint8_t to = __builtin_ctzll(m);
+    const uint16_t own = this->loads_->of[to].start;
+    int n = 0;
+    for (const auto &x : this->outputs_)
+      n += x.on && (this->with_(x.idx) >> to & 1) != 0;
+    if (n > 1 && own != NO_AMPS)
+      a -= amps_of(own) * (n - 1) / n;
+  }
+  return std::max(0.0f, a);
 }
 
 // What a load whose own battery is filling may draw on top of that.
@@ -814,35 +892,106 @@ float LoadSplit::extra_(const Output &o) const {
   return amps_of(l.start - l.settled);
 }
 
+// What a water pump draws with a tap open, on top of its standby figure.
+float LoadSplit::pumping_(const Output &o) const {
+  const Load &l = this->loads_->of[o.idx];
+  if (!o.on || o.cycles || l.choice != CHOICE_PUMP || l.start == NO_AMPS || l.drops[0] == NO_AMPS || l.drops[0] <= l.start)
+    return 0;
+  return amps_of(l.drops[0] - l.start);
+}
+
+// Has a tap been opened or closed? Only the load can tell: it jumps by about what the pump adds, with
+// no output changing.
+void LoadSplit::watch_pumps_(uint32_t now) {
+  if (this->pump_recent_ && now - this->pump_ms_ >= AVERAGE_MS)
+    this->pump_recent_ = false;
+  float adds = 0;
+  for (const auto &o : this->outputs_)
+    adds = std::max(adds, this->pumping_(o));
+  if (adds <= 0 || now - this->load_ms_ > TICK_MS || this->steps_busy_) {
+    this->pump_runs_ = this->pump_recent_ = false;
+    return;
+  }
+  // Before and after, with a second between them. They reach far enough for a reading every 2 s.
+  Window was, is;
+  if (!this->window_(now - 4000, now, 2, is))
+    return;
+  const bool changed = this->changed_lately_() && now - this->last_change_() < 10500;
+  const bool have = !changed && this->window_(now - 9000, now - 5000, 2, was);
+  if (this->pump_runs_) {
+    // Something else may have come on or gone off since, so a drop is seen from just before it too.
+    const bool fell = have && was.mean - is.mean >= adds * 0.5f;
+    if (fell || is.mean <= this->pump_before_ + adds * 0.3f || now - this->pump_ms_ >= (this->pump_doubt_ ? DOUBT_MS : PUMPING_MS)) {
+      this->pump_runs_ = false;
+      this->pump_recent_ = true;
+      this->pump_ms_ = now;
+    }
+    return;
+  }
+  // Halfway through the jump, the readings are spread out.
+  if (!have || is.sd > std::max(0.3f, adds * 0.25f))
+    return;
+  const float rise = is.mean - was.mean;
+  if (rise < std::max(0.3f, adds * 0.6f) || rise > adds * 1.4f + 0.3f)
+    return;
+  // A fridge that rests can start too: what it may still draw says which of the two fits better.
+  float room = 0, fixed = 0;
+  for (const auto &o : this->outputs_) {
+    const float a = o.on ? this->figure_(o) : NAN;
+    if (!std::isnan(a))
+      (o.cycles ? room : fixed) += a;
+  }
+  const float base = this->baseline_();
+  room -= std::max(0.0f, was.mean - (std::isnan(base) ? 0.0f : base) - fixed);
+  if (room > 0 && std::fabs(rise - room) < std::fabs(rise - adds))
+    return;
+  this->pump_doubt_ = room >= rise * 0.6f;
+  this->pump_runs_ = true;
+  this->pump_recent_ = false;
+  this->pump_ms_ = now;
+  this->pump_before_ = was.mean;
+}
+
 // The outputs that are on share the load above the baseline. Those that draw the same whenever
 // they're on take what they draw first, scaled down together if they add up to more. A fridge takes
-// what is left, up to the most it draws running, so it follows its compressor. An own battery that
-// is filling comes next. The rest is mixed.
+// what is left, up to the most it draws running, so it follows its compressor. While a tap is open, it
+// keeps what it had before, and the water pump takes what came on top first. An own battery that is
+// filling comes next. The rest is mixed.
 LoadSplit::Split LoadSplit::split_() const {
   Split s{};
   s.total = this->averaged_();
-  float cyc = 0, extra = 0;
+  float cyc = 0, extra = 0, pump = 0, most = 0;
   for (const auto &o : this->outputs_) {
     const float a = o.on ? this->figure_(o) : NAN;
     if (std::isnan(a))
       continue;
     (o.cycles ? cyc : s.fixed) += a;
     extra += this->extra_(o);
+    pump += this->pumping_(o);
+    most = std::max(most, this->pumping_(o));
   }
   const float base = this->baseline_();
   const float above = std::max(0.0f, s.total - (std::isnan(base) ? 0.0f : base));
   s.scale = s.fixed > above && s.fixed > 0 ? above / s.fixed : 1.0f;
   const float rest = std::max(0.0f, above - s.fixed * s.scale);
-  s.cycling = cyc > 0 ? std::min(1.0f, rest / cyc) : 0.0f;
-  const float left = std::max(0.0f, rest - cyc * s.cycling);
+  float fridge = std::min(cyc, rest), pumps = 0;
+  if (pump > 0 && (this->pump_runs_ || this->pump_recent_)) {
+    const float had = std::max(0.0f, this->pump_before_ - (std::isnan(base) ? 0.0f : base) - s.fixed * s.scale);
+    fridge = std::min(fridge, had);
+    pumps = std::min(this->one_pump_() ? most : pump, rest - fridge);
+    fridge = std::min(cyc, rest - pumps);
+  }
+  s.cycling = cyc > 0 ? fridge / cyc : 0.0f;
+  s.pumping = pump > 0 ? pumps / pump : 0.0f;
+  const float left = std::max(0.0f, rest - fridge - pumps);
   s.extra = extra > 0 ? std::min(1.0f, left / extra) : 0.0f;
-  s.mixed = std::max(0.0f, s.total - s.fixed * s.scale - cyc * s.cycling - extra * s.extra);
+  s.mixed = std::max(0.0f, s.total - s.fixed * s.scale - fridge - pumps - extra * s.extra);
   return s;
 }
 
 float LoadSplit::share_(const Output &o, const Split &s) const {
   const float a = o.on ? this->figure_(o) : NAN;
-  return std::isnan(a) ? NAN : a * (o.cycles ? s.cycling : s.scale) + this->extra_(o) * s.extra;
+  return std::isnan(a) ? NAN : a * (o.cycles ? s.cycling : s.scale) + this->extra_(o) * s.extra + this->pumping_(o) * s.pumping;
 }
 
 // What has changed for each output with time.
@@ -920,9 +1069,9 @@ void LoadSplit::tick_(uint32_t now) {
 // the amps of the whole load it was worked out from, of the mixed load, and of each output that is on
 // and learned. They add up to the total. Then, when they apply: "hold=3.8s" (what keeps the baseline
 // from being worked out, see hold_why_), "steady=1" (steady enough to learn from now), "test=1" (Step
-// by step is switching things), "ask=1" (it asks whether to turn the rest back on) and "fridge=3.6" (a
-// fridge it turned off that hasn't come back on). After it, "left_off=3.4,3.5" and "left_on=3.7" have what
-// it couldn't put back.
+// by step is switching things), "ending=1" (its time is up within a minute), "ask=1" (it asks whether to
+// turn the rest back on) and "fridge=3.6" (a fridge it turned off that hasn't come back on). After it,
+// "left_off=3.4,3.5" and "left_on=3.7" have what it couldn't put back.
 std::string LoadSplit::split_text_() const {
   std::string s;
   size_t on = 0;
@@ -956,6 +1105,8 @@ std::string LoadSplit::split_text_() const {
   if (this->steps_ != nullptr && this->steps_->busy()) {
     if (this->steps_->measuring())
       s += "test=1;";
+    if (this->steps_->ending())
+      s += "ending=1;";
     if (this->steps_->asking())
       s += "ask=1;";
     const uint8_t f = this->steps_->fridge_stuck();
@@ -1088,6 +1239,9 @@ void LoadSplit::show_figures_() {
       if (l.start != NO_AMPS && l.settled != NO_AMPS && !o.cycles) {
         snprintf(buf, sizeof(buf), "/%.2f", amps_of(l.settled));
         s += buf;
+      } else if (l.choice == CHOICE_PUMP && l.start != NO_AMPS && l.drops[0] != NO_AMPS) {
+        snprintf(buf, sizeof(buf), "-%.2f", amps_of(l.drops[0]));
+        s += buf;
       }
       if (l.measured != 0)
         s += 'm';
@@ -1143,10 +1297,16 @@ void LoadSplit::forget(bool measured) {
     l.choice = was.choice;
     l.feeds = was.feeds;
     if (!measured) {
+      if (was.choice != CHOICE_BATTERY) {
+        l.drops[1] = was.drops[1];
+        l.drops[2] = was.drops[2];
+      }
       l.measured = was.measured;
       if (was.measured & MEASURED_START) {
         l.start = was.start;
         l.start_n = 2;
+        if (was.choice == CHOICE_PUMP)
+          l.drops[0] = was.drops[0];
       }
       if (was.measured & MEASURED_SETTLED) {
         l.settled = was.settled;
@@ -1235,6 +1395,8 @@ void LoadSplit::add_item_(const std::string &name, bool always, float amps) {
     if (strcmp(old.name, it.name) == 0) {
       if (it.amps == NO_AMPS)
         it.amps = old.amps;
+      else
+        it.always |= old.always;  // measuring it doesn't change that
       old = it;
       return;
     }
@@ -1277,6 +1439,16 @@ void LoadSplit::set_choice_(uint8_t idx, uint8_t choice) {
   }
   for (auto &d : l.drops)
     d = NO_AMPS;
+  if (choice == CHOICE_PUMP) {
+    l.settled = NO_AMPS;
+    l.settled_n = 0;
+    l.measured &= ~MEASURED_SETTLED;
+  }
+}
+
+void LoadSplit::set_pumps_(bool one) {
+  uint8_t &f = this->loads_->of[0].feeds;
+  f = (f & ~(PUMPS_ONE | PUMPS_EACH)) | (one ? PUMPS_ONE : PUMPS_EACH);
 }
 
 void LoadSplit::set_feeds_(uint8_t what, uint8_t idx) {
@@ -1319,17 +1491,16 @@ void LoadSplit::do_action(const std::string &act, const std::string &out, const 
     }
     odd.differs_n = 0;
   } else if (act == "choice") {
-    static const char *const KEYS = "nmfbkl";  // in the order of LoadChoice
-    const char *k = val.size() == 1 ? strchr(KEYS, val[0]) : nullptr;
+    const char *k = val.size() == 1 ? strchr(CHOICE_KEYS, val[0]) : nullptr;
     if (!has_out || k == nullptr || this->steps_busy_)
       return;
     // What powers the unit or its Wi-Fi is never switched.
     const uint8_t feeds = this->loads_->of[idx].feeds & (FEEDS_POWER | FEEDS_WIFI);
-    if (feeds != 0 && k - KEYS != CHOICE_KEEP) {
+    if (feeds != 0 && k - CHOICE_KEYS != CHOICE_KEEP) {
       this->refused_ = (feeds & FEEDS_POWER) != 0 ? "power" : "wifi";
       return;
     }
-    this->set_choice_(idx, k - KEYS);
+    this->set_choice_(idx, k - CHOICE_KEYS);
     this->save_loads_();
   } else if (act == "feeds") {  // out powers the unit or the Wi-Fi: "" for none of them
     const uint8_t what = val == "power" ? FEEDS_POWER : val == "wifi" ? FEEDS_WIFI : 0;
@@ -1338,6 +1509,11 @@ void LoadSplit::do_action(const std::string &act, const std::string &out, const 
     this->set_feeds_(what, has_out ? idx : 0xFF);
     if (has_out)
       this->set_choice_(idx, CHOICE_KEEP);
+    this->save_loads_();
+  } else if (act == "pumps") {  // the water pump switches run one pump, or each its own
+    if (this->steps_busy_ || (val != "one" && val != "each"))
+      return;
+    this->set_pumps_(val == "one");
     this->save_loads_();
   } else if (act == "seen") {  // the owner knows what wasn't put back
     this->left_.off = this->left_.on = 0;
@@ -1387,13 +1563,15 @@ std::string LoadSplit::json(bool names) {
   char buf[96];
   j += "{\"loads\":{";
   bool first = true;
+  uint64_t follow = 0;
+  for (const auto &o : this->outputs_)
+    follow |= this->with_(o.idx);
   for (const auto &o : this->outputs_) {
     const Load &l = this->loads_->of[o.idx];
     if (o.sw->is_internal())
       continue;
-    static const char *const KEYS = "nmfbkl";
     snprintf(buf, sizeof(buf), "%s\"%u.%u\":{\"c\":\"%c\"", first ? "" : ",", o.idx / SLOT_OUTPUTS + 1,
-             o.idx % SLOT_OUTPUTS + 1, KEYS[l.choice <= CHOICE_LEAVE ? l.choice : 0]);
+             o.idx % SLOT_OUTPUTS + 1, CHOICE_KEYS[l.choice <= CHOICE_PUMP ? l.choice : 0]);
     first = false;
     j += buf;
     if (l.start != NO_AMPS) {
@@ -1410,6 +1588,12 @@ std::string LoadSplit::json(bool names) {
     }
     if (o.cycles)
       j += ",\"f\":1";
+    if (l.choice == CHOICE_PUMP && l.drops[0] != NO_AMPS) {
+      snprintf(buf, sizeof(buf), ",\"p\":%.2f", amps_of(l.drops[0]));
+      j += buf;
+    }
+    if ((follow >> o.idx & 1) != 0)
+      j += ",\"w\":1";  // turns on by itself with another
     const Odd &odd = this->odd_[o.idx];
     if (odd.differs_n >= 3) {
       snprintf(buf, sizeof(buf), ",\"now\":%.2f,\"was\":%.2f", amps_of(odd.differs),
@@ -1438,6 +1622,9 @@ std::string LoadSplit::json(bool names) {
       }
       j += j.size() == len ? "none\"" : "\"";
     }
+    const uint8_t pumps = this->loads_->of[0].feeds;
+    if ((pumps & (PUMPS_ONE | PUMPS_EACH)) != 0)
+      j += (pumps & PUMPS_ONE) != 0 ? ",\"pump\":\"one\"" : ",\"pump\":\"each\"";
   }
   if (this->refused_ != nullptr) {
     j += ",\"refused\":";

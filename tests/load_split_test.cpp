@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 #include <sstream>
 
 #include "esphome/core/hal.h"
@@ -56,6 +57,12 @@ struct Van {
   float amps[48]{};
   bool stuck[48]{};  // its module ignores commands
   int lose[48]{};    // commands that never arrive
+  int follows{-1};   // this output goes on and off by itself with any of "leads", when one of them changes
+  uint32_t follow_ms{300}, every{500};  // how long after, and between readings
+  bool led{false};
+  uint32_t follow_at{0};
+  std::set<int> leads;
+  float open{0};     // what an open tap adds while a pump is on
   uint32_t lag[48]{};  // how long its module takes to act on one
   struct Late { uint32_t at; bool to, due; } late[48]{};
   uint32_t commanded[48]{};
@@ -112,6 +119,7 @@ struct Van {
       this->loads->set_module_sensor(m, &this->module[m]);
     this->loads->setup();
     this->report();
+    this->led = std::any_of(this->leads.begin(), this->leads.end(), [this](int i) { return this->on[i]; });
   }
   // Every module says what its outputs are.
   void report() {
@@ -124,6 +132,11 @@ struct Van {
     for (int i = 0; i < 48; i++)
       if (this->on[i])
         a += this->amps[i];
+    for (int i : this->leads)
+      if (this->on[i]) {
+        a += this->open;
+        break;
+      }
     std::normal_distribution<float> d(0, this->noise);
     return std::max(0.0f, a + d(this->rng));
   }
@@ -137,7 +150,24 @@ struct Van {
           this->late[i].due = false;
           this->on[i] = this->late[i].to;
         }
-      if (this->hub.link && ran % 500 == 0)
+      if (this->follows >= 0) {
+        bool any = false;
+        for (int i : this->leads)
+          any |= this->on[i];
+        if (any != this->led) {
+          this->led = any;
+          this->follow_at = ran + this->follow_ms;
+        }
+        if (this->follow_at != 0 && ran >= this->follow_at) {
+          this->follow_at = 0;
+          if (this->on[this->follows] != any) {
+            this->on[this->follows] = any;
+            if (this->hub.link)
+              this->sw[this->follows].publish_state(any);
+          }
+        }
+      }
+      if (this->hub.link && ran % this->every == 0)
         this->loads->on_raw(10000 + lround(this->load() * 10));
       if (this->hub.link && ran % 1000 == 0) {
         const int w = this->hub.watch_m * SLOT_OUTPUTS + this->hub.watch_o;
@@ -428,7 +458,7 @@ static void step_by_step() {
   CHECK(v.until("\"step\":\"hand_off\"", 60));
   CHECK(!v.on[at(1, 1)] && !v.on[at(1, 2)] && v.on[at(1, 4)] && v.on[at(1, 5)] && !v.on[at(1, 6)]);
   CHECK(v.split.state.find("test=1;") != std::string::npos);
-  CHECK(v.split.state.find("fridge=") == std::string::npos && v.has("\"fridge_off\":1"));
+  CHECK(v.split.state.find("fridge=") == std::string::npos && v.has("\"fridge_off\":"));
   // A heater with no switch goes off and cools down.
   v.hand = 1.35f;
   CHECK(v.until("\"ready\":1", 60));
@@ -1001,7 +1031,8 @@ static void others_switch() {
     v.run(5);
   };
   for (const bool again : {false, true}) {
-    Van v;  // off before its turn: off again when it stops there
+    Van v;  // off a moment after another that Openarc turned off: that could be a link, so it goes back
+            // on. Off later: off again when it stops there
     fit(v);
     v.act("start", "", CHOICES);
     v.run(again ? 20 : 0.5f);
@@ -1013,7 +1044,7 @@ static void others_switch() {
     items(v, "1.2");
     v.act("stop");
     v.run(120);
-    CHECK(!v.loads->steps_busy() && !v.on[at(1, 2)] && v.on[at(1, 4)] && !says(v, "left_"));
+    CHECK(!v.loads->steps_busy() && v.on[at(1, 2)] == !again && v.on[at(1, 4)] && !says(v, "left_"));
   }
   for (const bool storage : {false, true}) {
     Van v;  // left while the system holds it all off
@@ -1167,6 +1198,594 @@ static void others_switch() {
   }
 }
 
+// As in a real van: three pumps, and an output with nothing on it that comes on with any of them.
+static const char *const PUMPS = "1.1=f;2.1=k;2.2=l;2.3=p;2.4=p;2.5=m;pump=each;power=2.1;wifi=none";
+static void pump_van(Van &v) {
+  v.use(1, 1, 4.5f, true, true);
+  v.use(2, 1, 0.0f, true);
+  v.use(2, 2, 0.0f, false);
+  v.use(2, 3, 0.55f, false);
+  v.use(2, 4, 0.0f, false);  // draws nothing on standby
+  v.use(2, 5, 0.55f, false);  // a pump the owner set to Measure
+  v.follows = at(2, 2);
+  v.leads = {at(2, 3), at(2, 4), at(2, 5)};
+  remember(4.5f, 1, 1);
+  remember(0.0f, 2, 1);
+  v.boot();
+  v.run(60);
+}
+static void to_pumps(Van &v) {
+  pump_van(v);
+  v.act("start", "", PUMPS);
+  CHECK(v.until("\"step\":\"hand_off\"", 60));
+  v.act("next");
+  CHECK(v.until("\"step\":\"base\"", 120) && v.until("\"ready\":1", 60));
+  v.act("base");
+  CHECK(v.until("\"step\":\"pump_on\"", 400));
+}
+static void open_tap(Van &v, float amps) {
+  CHECK(v.until("\"ready\":1", 60));
+  v.open = amps;
+  v.act("next", "", "pump_on");
+  CHECK(v.has("\"step\":\"pump_run\""));
+  CHECK(v.until("\"step\":\"pump_back\"", 60));
+  v.open = 0;
+  v.act("next", "", "pump_back");
+}
+static void pumps() {
+  printf("Water pumps\n");
+  {
+    Van v;
+    to_pumps(v);
+    // Once each, as the output that follows is part of it.
+    CHECK(v.sent[at(2, 3)] == 3 && v.sent[at(2, 4)] == 2 && v.sent[at(2, 5)] == 2);
+    CHECK(v.sent.count(at(2, 2)) == 0);
+    NEAR(figure(v, "2.3", "a"), 0.55, 0.05);
+    NEAR(figure(v, "2.5", "a"), 0.55, 0.05);
+    CHECK(v.has("{\"o\":\"2.3\",\"r\":\"o\",\"w\":\"2.2\"") && v.has("{\"o\":\"2.4\",\"r\":\"s\""));
+    CHECK(v.has("\"2.2\":{\"c\":\"l\",\"w\":1}"));
+    open_tap(v, 5.0f);
+    CHECK(v.until("\"item\":\"2.4\"", 120) && v.until("\"step\":\"pump_on\"", 60));
+    CHECK(!v.on[at(2, 3)]);
+    NEAR(figure(v, "2.3", "p"), 5.55, 0.1);
+    CHECK(std::isnan(figure(v, "2.4", "p")));  // nothing is copied to another pump
+    v.act("skip");
+    CHECK(v.until("\"step\":\"hand\"", 60));
+    CHECK(v.has("{\"o\":\"2.3\",\"r\":\"o\",\"p\":1") && v.has("{\"o\":\"2.4\",\"r\":\"k\",\"p\":1}"));
+    v.act("next");
+    CHECK(v.until("\"step\":\"done\"", 90));
+    CHECK(v.on[at(1, 1)] && !v.on[at(2, 2)] && !v.on[at(2, 3)] && !v.on[at(2, 4)] && !v.on[at(2, 5)]);
+    v.act("close");
+    v.run(70);
+    CHECK(v.module[1].state.find("3=0.5") != std::string::npos && v.module[1].state.find("-5.5") != std::string::npos);
+    // The fridge runs on. A tap opens and closes.
+    auto part = [&](const char *k) { return value(v.split.state, k); };
+    v.tap(2, 3, true);
+    v.run(60);
+    NEAR(part("2.3"), 0.55, 0.1);
+    NEAR(part("1.1"), 4.5, 0.2);
+    CHECK(std::isnan(part("2.2")));
+    v.amps[at(1, 1)] = 0;  // its compressor rests
+    v.run(60);
+    NEAR(part("2.3"), 0.55, 0.1);
+    NEAR(part("1.1"), 0, 0.15);
+    v.open = 5.0f;
+    v.run(50);
+    NEAR(part("2.3"), 5.55, 0.3);
+    NEAR(part("1.1"), 0, 0.2);
+    v.open = 0;
+    v.run(8);
+    CHECK(part("1.1") < 0.5f);
+    v.run(50);
+    NEAR(part("2.3"), 0.55, 0.1);
+    v.amps[at(1, 1)] = 4.5f;
+    v.run(60);
+    v.open = 5.0f;
+    v.run(50);
+    NEAR(part("2.3"), 5.55, 0.3);
+    NEAR(part("1.1"), 4.5, 0.3);
+    v.open = 0;
+    v.run(60);
+    NEAR(part("2.3"), 0.55, 0.1);
+    NEAR(part("1.1"), 4.5, 0.2);
+    // Something else that comes on isn't the pump, fridge or no fridge.
+    v.tap(1, 1, false);
+    v.run(60);
+    v.hand = 1.0f;
+    v.run(50);
+    NEAR(part("2.3"), 0.55, 0.1);
+    v.hand = 0;
+    v.run(50);
+    // A measured pump isn't learned again, and one set to Measure is, with its linked output.
+    for (int k = 0; k < 4; k++) {
+      v.open = 5.0f;
+      v.tap(2, 3, false);
+      v.run(40);
+      v.tap(2, 3, true);
+      v.run(40);
+    }
+    CHECK(!v.has("\"now\":"));
+    NEAR(figure(v, "2.3", "a"), 0.55, 0.05);
+    v.open = 0;
+    v.tap(2, 3, false);
+    v.run(40);
+    v.act("forget");
+    NEAR(figure(v, "2.3", "p"), 5.55, 0.1);
+    v.boot();
+    NEAR(figure(v, "2.3", "p"), 5.55, 0.1);
+    // One pump again on its own.
+    v.run(30);
+    v.act("start", "2.4");
+    CHECK(v.loads->steps_busy());
+    CHECK(v.until("\"step\":\"pump_on\"", 120));
+    open_tap(v, 3.0f);
+    CHECK(v.until("\"step\":\"done\"", 120));
+    NEAR(figure(v, "2.4", "p"), 3.0, 0.1);
+    CHECK(!v.on[at(2, 4)]);
+    v.act("close");
+    v.act("forget", "", "all");
+    CHECK(std::isnan(figure(v, "2.3", "p")) && !v.has("\"w\":1"));
+  }
+  {
+    Van v;  // quick learn with linked outputs, in either order
+    pump_van(v);
+    v.act("start", "", PUMPS);
+    CHECK(v.until("\"step\":\"hand_off\"", 60));
+    v.act("next");
+    CHECK(v.until("\"step\":\"base\"", 120) && v.until("\"ready\":1", 60));
+    v.act("base");
+    CHECK(v.until("\"step\":\"pump_on\"", 400));
+    v.act("stop");
+    CHECK(v.until("\"step\":\"done\"", 120));
+    CHECK(!v.on[at(2, 3)] && !v.on[at(2, 2)] && v.on[at(1, 1)] && !says(v, "left_"));
+    v.act("close");
+    v.act("forget", "", "all");
+    CHECK(std::isnan(figure(v, "2.5", "a")));
+  }
+  {
+    Van v;  // someone turns something on during it, and it stays on: that isn't a link
+    fit(v);
+    v.act("start", "", CHOICES);
+    CHECK(v.until("\"step\":\"hand_off\"", 60));
+    v.act("next");
+    CHECK(v.until("\"step\":\"base\"", 120) && v.until("\"ready\":1", 60));
+    v.act("base");
+    CHECK(v.until("\"stage\":\"going_on\"", 60));
+    v.tap(1, 6, true);
+    CHECK(v.until("\"step\":\"hand\"", 600));
+    NEAR(figure(v, "1.2", "a"), 1.2, 0.05);
+    CHECK(!v.has("\"w\":") && v.on[at(1, 6)]);
+  }
+  {
+    Van v;  // three switches that run one pump, as tank valves do
+    pump_van(v);
+    v.amps[at(2, 4)] = 0.4f;
+    v.act("start", "", "1.1=f;2.1=k;2.2=l;2.3=p;2.4=p;2.5=p;power=2.1;wifi=none");
+    CHECK(v.has("\"refused\":\"pump\"") && !v.loads->steps_busy());
+    v.act("start", "", "1.1=f;2.1=k;2.2=l;2.3=p;2.4=p;2.5=p;pump=one;power=2.1;wifi=none");
+    CHECK(v.has("\"pump\":\"one\"") && v.until("\"step\":\"hand_off\"", 60));
+    v.act("next");
+    CHECK(v.until("\"step\":\"base\"", 120) && v.until("\"ready\":1", 60));
+    v.act("base");
+    CHECK(v.until("\"step\":\"pump_on\"", 400) && v.has("\"item\":\"2.3\""));
+    v.act("skip");  // that tank is empty
+    CHECK(v.until("\"item\":\"2.4\"", 60) && v.until("\"step\":\"pump_on\"", 60));
+    open_tap(v, 5.0f);
+    CHECK(v.until("\"step\":\"hand\"", 60));
+    NEAR(figure(v, "2.3", "p"), 5.55, 0.1);
+    NEAR(figure(v, "2.4", "p"), 5.4, 0.1);
+    NEAR(figure(v, "2.5", "p"), 5.55, 0.1);
+    v.act("next");
+    CHECK(v.until("\"step\":\"done\"", 90));
+    v.act("close");
+    v.tap(1, 1, false);
+    v.tap(2, 3, true);
+    v.run(20);
+    v.tap(2, 4, true);
+    v.run(60);
+    v.open = 5.0f;
+    v.run(50);
+    auto part = [&](const char *k) { return value(v.split.state, k); };
+    NEAR(part("2.3") + part("2.4"), 5.95, 0.3);
+    v.hand = 4.0f;  // not the pump's, as it runs already
+    v.run(50);
+    NEAR(part("2.3") + part("2.4"), 5.95, 0.3);
+    NEAR(value(v.split.state, "mixed"), 2.1 + 4.0, 0.6);
+    v.hand = 0;
+    v.open = 0;
+    v.run(50);
+    NEAR(part("2.3") + part("2.4"), 0.95, 0.15);
+    v.tap(2, 3, false);  // the output that follows stays on
+    v.run(50);
+    CHECK(v.on[at(2, 2)] && std::isnan(part("2.2")));
+    NEAR(part("2.4"), 0.4, 0.1);
+    v.tap(2, 4, false);
+    v.run(30);
+    v.act("start", "2.5");  // one of them again gives all of them the new figure
+    CHECK(v.until("\"step\":\"pump_on\"", 120));
+    open_tap(v, 6.0f);
+    CHECK(v.until("\"step\":\"done\"", 120));
+    NEAR(figure(v, "2.3", "p"), 6.55, 0.1);
+    NEAR(figure(v, "2.5", "p"), 6.55, 0.1);
+  }
+  {
+    Van v;  // a pump turned off by hand while it waits for the tap
+    to_pumps(v);
+    v.tap(2, 3, false);
+    CHECK(v.until("{\"o\":\"2.3\",\"r\":\"t\",\"p\":1}", 20));
+    CHECK(v.until("\"item\":\"2.4\"", 120));
+    // The unit restarts: the pump goes off, the fridge comes back.
+    CHECK(v.until("\"step\":\"pump_on\"", 120));
+    v.boot();
+    v.run(90);
+    CHECK(!v.on[at(2, 4)] && v.on[at(1, 1)] && !v.loads->steps_busy());
+  }
+  {
+    Van v;  // both outputs reported together, the follower first
+    to_pumps(v);
+    v.act("stop");
+    CHECK(v.until("\"step\":\"done\"", 120));
+    v.act("close");
+    v.run(60);
+    v.act("choice", "2.5", "m");
+    v.act("forget");
+    const float was = figure(v, "2.5", "a");
+    v.amps[at(2, 5)] = 1.55f;
+    for (int k = 0; k < 4; k++) {
+      v.tap(2, 2, k % 2 == 0);
+      v.tap(2, 5, k % 2 == 0);
+      v.run(40);
+    }
+    NEAR(was, 0.55, 0.05);
+    CHECK(v.has("\"now\":1.5") || figure(v, "2.5", "a") == was);
+  }
+}
+
+// Linked outputs, and the time the owner adds.
+static const char *const THREE = "1.1=f;1.2=m;1.3=m;1.4=%c;power=none;wifi=none";
+static void owner(Van &v, float seconds, const char *until = nullptr) {  // does what the page asks
+  for (float t = 0; t < seconds && v.loads->steps_busy() && (until == nullptr || !v.has(until)); t += 1) {
+    v.run(1);
+    if (v.has("\"step\":\"hand_off\"") || v.has("\"step\":\"hand\""))
+      v.act("next");
+    else if (v.has("\"step\":\"base\"") && v.has("\"ready\":1"))
+      v.act(v.has("\"base_block\"") ? "next" : "base");
+  }
+  if (until != nullptr)
+    CHECK(v.has(until));
+}
+static void linked() {
+  printf("Linked outputs\n");
+  auto van = [](Van &v, char choice, bool lead_on, bool other_on) {
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 0.5f, lead_on);
+    v.use(1, 3, 0.6f, other_on);
+    v.use(1, 4, 1.5f, lead_on || other_on);
+    v.follows = at(1, 4);
+    v.leads = {at(1, 2), at(1, 3)};
+    remember(4.0f, 1, 1);
+    char c[64];
+    snprintf(c, sizeof(c), THREE, choice);
+    return std::string(c);
+  };
+  // However slow it is and whatever it is set to, it ends as it began, also when stopped halfway.
+  for (const char c : {'m', 'l', 'k', 'b'})
+    for (const uint32_t ms : {100u, 2000u, 4500u})
+      for (const int how : {0, 1, 2, 3}) {
+        Van v;
+        const std::string what = van(v, c, how != 1, how == 2);
+        v.follow_ms = ms;
+        if (how == 1)
+          v.on[at(1, 4)] = true;  // on by itself
+        v.boot();
+        v.run(60);
+        v.act("start", "", what.c_str());
+        CHECK(v.loads->steps_busy());
+        if (how == 3) {
+          owner(v, 900, "\"item\":\"1.3\"");
+          v.run(20);
+          v.act("stop");
+        }
+        owner(v, 1500);
+        v.run(20);
+        CHECK(!v.loads->steps_busy() && v.on[at(1, 1)] && v.on[at(1, 4)] && !says(v, "left_"));
+        CHECK(v.on[at(1, 2)] == (how != 1) && v.on[at(1, 3)] == (how == 2));
+        if (c == 'b')
+          CHECK(how == 3 || v.has("{\"o\":\"1.4\",\"r\":\"u\"}") || how == 1);
+      }
+  for (const uint32_t ms : {100u, 2000u, 4500u}) {
+    Van v;  // on by itself before, and the unit restarts while the one it follows is being measured
+    const std::string what = van(v, 'k', false, false);
+    v.follow_ms = ms;
+    v.on[at(1, 4)] = true;
+    v.boot();
+    v.run(60);
+    v.act("start", "", what.c_str());
+    owner(v, 900, "\"item\":\"1.3\"");
+    v.run(10);
+    v.boot();
+    v.run(60);
+    CHECK(!v.loads->steps_busy() && v.on[at(1, 1)] && v.on[at(1, 4)] && !v.on[at(1, 2)] && !v.on[at(1, 3)]);
+  }
+  {
+    Van v;  // what it draws is counted once with both on, and a lead measured while another is on has it too
+    const std::string what = van(v, 'm', false, false);
+    v.boot();
+    v.run(60);
+    v.act("start", "", what.c_str());
+    owner(v, 1500);
+    v.act("close");
+    NEAR(figure(v, "1.2", "a"), 2.0, 0.05);
+    NEAR(figure(v, "1.3", "a"), 2.1, 0.05);
+    NEAR(figure(v, "1.4", "a"), 1.5, 0.05);
+    v.tap(1, 2, true);
+    v.run(20);
+    v.tap(1, 3, true);
+    v.run(60);
+    auto part = [&](const char *k) { return value(v.split.state, k); };
+    NEAR(part("1.2") + part("1.3"), 2.6, 0.1);
+    NEAR(part("1.1"), 4.0, 0.2);
+    CHECK(std::isnan(part("1.4")));
+    v.tap(1, 3, false);
+    v.run(20);
+    v.act("start", "1.3");
+    owner(v, 300);
+    v.act("close");
+    NEAR(figure(v, "1.3", "a"), 2.1, 0.1);
+    v.tap(1, 2, false);
+    v.run(20);
+    v.tap(1, 3, true);
+    v.run(60);
+    NEAR(part("1.3"), 2.1, 0.1);
+    CHECK(std::isnan(part("1.4")));
+    v.boot();
+    v.run(60);
+    CHECK(std::isnan(part("1.4")) && v.has("\"w\":1"));
+  }
+  for (const bool named : {false, true}) {
+    Van v;  // a fridge that goes off with the one switch being measured, and a link lost for 40 minutes
+    v.use(1, 1, 4.0f, true, named);
+    v.use(1, 2, 0.5f, true);
+    v.follows = at(1, 1);
+    v.leads = {at(1, 2)};
+    v.boot();
+    v.run(60);
+    if (!named)
+      v.act("choice", "1.1", "f");
+    v.act("choice", "1.2", "m");
+    v.act("feeds", "", "power");
+    v.act("feeds", "", "wifi");
+    v.act("start", "1.2");
+    CHECK(v.loads->steps_busy());
+    v.run(3);
+    CHECK(!v.on[at(1, 1)] && v.has("\"fridge_off\":"));
+    v.hub.link = false;
+    v.run(2400);
+    v.hub.link = true;
+    v.run(90);
+    CHECK(v.on[at(1, 1)]);
+  }
+  for (const bool restart : {false, true}) {
+    Van v;  // a fridge goes off with the one switch being measured while nobody is looking
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 0.5f, false);
+    v.follows = at(1, 1);
+    v.leads = {at(1, 2)};
+    v.boot();
+    v.run(60);
+    v.act("choice", "1.2", "m");
+    v.act("feeds", "", "power");
+    v.act("feeds", "", "wifi");
+    v.act("start", "1.2");
+    CHECK(v.until("\"stage\":\"running\"", 60));
+    v.run(5);
+    v.hub.link = false;
+    v.on[at(1, 2)] = v.on[at(1, 1)] = v.led = false;  // with nothing said about it
+    v.run(20);
+    if (restart)
+      v.boot();
+    v.hub.link = true;
+    v.run(120);
+    CHECK(v.on[at(1, 1)] && !v.on[at(1, 2)] && !v.loads->steps_busy());
+  }
+  for (const int how : {0, 1, 2, 3}) {
+    Van v;  // its own battery, and the owner switches it while turning other things off by hand
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 2.0f, how != 3);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.1=f;1.2=b;power=none;wifi=none");
+    CHECK(v.until("\"step\":\"hand_off\"", 60));
+    v.run(20);
+    if (how == 1 || how == 2)
+      v.tap(1, 2, false);
+    v.run(20);
+    if (how == 2 || how == 3)
+      v.tap(1, 2, true);
+    v.run(20);
+    owner(v, 900);
+    const std::string j = v.json();
+    CHECK(v.has(how == 1 ? "{\"o\":\"1.2\",\"r\":\"t\"}" : "{\"o\":\"1.2\",\"r\":\"o\""));
+    CHECK(!v.loads->steps_busy() && v.on[at(1, 1)] && v.on[at(1, 2)] == (how != 1));
+  }
+  for (const bool pump : {false, true}) {
+    Van v;  // a light someone turns on within seconds of an item stays on, whatever ends it
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 0.5f, false);
+    v.use(1, 3, 1.0f, false);
+    v.use(1, 4, 0.5f, false);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.1=f;1.2=m;1.3=m;1.4=p;power=none;wifi=none");
+    owner(v, 900, pump ? "\"step\":\"pump\"" : "\"item\":\"1.3\"");
+    CHECK(v.until("\"stage\":\"going_on\"", 60));
+    v.tap(1, 2, true);
+    v.run(6);
+    v.act(pump ? "skip" : "stop");
+    owner(v, 600);
+    CHECK(v.on[at(1, 2)] && v.on[at(1, 1)] && !v.on[at(1, 3)] && !v.on[at(1, 4)] && !v.loads->steps_busy());
+  }
+}
+static void taps() {
+  printf("Taps and fridges\n");
+  for (const uint32_t every : {500u, 1000u, 1500u, 2000u}) {
+    Van v;
+    v.use(1, 1, 4.5f, true, true);
+    v.use(1, 2, 0.5f, false);
+    v.use(1, 3, 0.5f, false);
+    v.leads = {at(1, 2)};
+    remember(4.5f, 1, 1);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.1=f;1.2=p;1.3=m;power=none;wifi=none");
+    owner(v, 900, "\"step\":\"pump_on\"");
+    open_tap(v, 5.5f);
+    owner(v, 300);
+    v.act("close");
+    v.every = every;
+    auto part = [&](const char *k) { return value(v.split.state, k); };
+    v.tap(1, 2, true);
+    v.amps[at(1, 1)] = 0;
+    v.run(90);
+    NEAR(part("1.2"), 0.5, 0.15);
+    v.amps[at(1, 1)] = 4.5f;  // the fridge starts: not a tap
+    v.run(60);
+    NEAR(part("1.1"), 4.5, 0.2);
+    NEAR(part("1.2"), 0.5, 0.15);
+    v.open = 5.5f;
+    v.run(60);
+    NEAR(part("1.2"), 6.0, 0.3);
+    NEAR(part("1.1"), 4.5, 0.3);
+    v.open = 0;
+    v.run(60);
+    NEAR(part("1.2"), 0.5, 0.15);
+    v.amps[at(1, 1)] = 0;
+    v.run(60);
+    v.open = 5.5f;
+    v.run(60);
+    NEAR(part("1.2"), 6.0, 0.3);
+    NEAR(part("1.1"), 0, 0.2);
+    v.run(300);  // a tap that could be the fridge isn't believed for long
+    CHECK(part("1.1") > 4.0f);
+  }
+}
+static void more_time() {
+  printf("More time\n");
+  const std::string what = "1.1=f;1.2=m;power=none;wifi=none";
+  auto van = [&](Van &v) {
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 0.5f, true);
+    v.boot();
+    v.run(60);
+    v.act("start", "", what.c_str());
+    CHECK(v.until("\"step\":\"hand_off\"", 60));
+  };
+  auto left = [](Van &v) {
+    const std::string j = v.json();
+    return atoi(j.c_str() + j.find("\"left\":") + 7);
+  };
+  for (const int how : {0, 1, 2, 3}) {
+    Van v;
+    van(v);
+    v.act("more", "", "10");
+    CHECK(left(v) <= 1800 && !v.has("\"ending\""));  // not before it is asked
+    v.run(left(v) - 62);
+    CHECK(!v.has("\"ending\"") && !says(v, "ending"));
+    v.run(5);
+    CHECK(v.has("\"ending\":1") && says(v, "ending=1;") && v.has("\"fridge_off\":17"));
+    if (how == 0) {  // no answer
+      v.run(60);
+      CHECK(v.has("\"why\":\"time\"") && v.on[at(1, 1)]);
+      v.run(60);
+      CHECK(!v.loads->steps_busy() && v.on[at(1, 2)]);
+      continue;
+    }
+    v.act("more", "", "7");
+    CHECK(left(v) <= 60);
+    v.act("more", "", "5");
+    v.act("more", "", "5");  // sent twice
+    CHECK(left(v) > 300 && left(v) <= 360 && !v.has("\"ending\"") && !v.on[at(1, 1)]);
+    v.run(left(v) - 30);
+    CHECK(v.has("\"ending\":1"));
+    v.act("more", "", "10");  // again
+    CHECK(left(v) > 600 && left(v) <= 660);
+    if (how == 1) {
+      v.run(left(v) + 2);
+      CHECK(v.has("\"why\":\"time\"") && v.on[at(1, 1)]);
+      v.run(60);
+      CHECK(!v.loads->steps_busy() && v.on[at(1, 2)]);  // it isn't late: that time was given
+    } else if (how == 2) {
+      v.run(500);
+      v.boot();
+      v.run(60);
+      CHECK(v.on[at(1, 1)] && v.on[at(1, 2)] && !v.loads->steps_busy());
+    } else {
+      v.act("stop");
+      v.run(60);
+      CHECK(v.on[at(1, 1)] && v.on[at(1, 2)] && !v.loads->steps_busy());
+      v.act("more", "", "5");
+      CHECK(!v.loads->steps_busy());
+    }
+  }
+  {
+    Van v;  // something without a switch, on its own: nothing is switched and nothing saved is lost
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 0.5f, true);
+    v.boot();
+    v.run(60);
+    v.act("start", "", what.c_str());
+    owner(v, 900);
+    v.act("close");
+    const float was = figure(v, "1.2", "a");
+    const int sent = v.sent[at(1, 1)] + v.sent[at(1, 2)];
+    v.run(60);
+    v.act("start", "", "hand");
+    CHECK(v.has("\"step\":\"hand\"") && v.has("\"only\":\"hand\""));
+    v.act("item", "", "", "Roof fan");
+    CHECK(v.until("\"ready\":1", 60));
+    v.hand = 1.2f;
+    v.act("next", "", "hand_on");
+    CHECK(v.until("\"step\":\"hand_back\"", 60));
+    v.hand = 0;
+    v.act("next", "", "hand_back");
+    CHECK(v.until("\"step\":\"hand\"", 60) && v.has("\"r\":\"o\""));
+    v.act("next");
+    CHECK(v.until("\"step\":\"done\"", 60));
+    v.act("close");
+    CHECK(v.has("{\"name\":\"Roof fan\",\"a\":1.2") && v.on[at(1, 1)] && v.on[at(1, 2)]);
+    CHECK(v.sent[at(1, 1)] + v.sent[at(1, 2)] == sent && figure(v, "1.2", "a") == was && v.has("\"saved_base\""));
+  }
+  for (const bool restart : {false, true}) {
+    Van v;  // with nothing switched there is nothing to wait for
+    v.use(1, 1, 4.0f, true, true);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "hand");
+    v.run(5);
+    v.hub.link = false;
+    if (restart)
+      v.boot();
+    v.run(60);
+    CHECK(!v.loads->steps_busy() && v.on[at(1, 1)]);
+  }
+  {
+    Van v;  // one pump switch on its own, before the owner has said whether they share a pump
+    v.use(1, 1, 0.5f, false);
+    v.use(1, 2, 0.5f, false);
+    v.boot();
+    v.run(60);
+    v.act("choice", "1.1", "p");
+    v.act("choice", "1.2", "p");
+    v.act("feeds", "", "power");
+    v.act("feeds", "", "wifi");
+    v.act("start", "1.1");
+    CHECK(v.has("\"refused\":\"pump\"") && !v.loads->steps_busy());
+    v.act("pumps", "", "one");
+    v.act("start", "1.1");
+    CHECK(v.loads->steps_busy());
+  }
+}
+
 static void idle() {
   printf("Idle for weeks\n");
   Van v;
@@ -1203,6 +1822,10 @@ int main(int argc, char **argv) {
   refusals();
   others_switch();
   figures();
+  pumps();
+  linked();
+  taps();
+  more_time();
   idle();
   // So nothing is left over when the times wrap after 49 days.
   stub_now = 0xFFFFFFFF - 900000;

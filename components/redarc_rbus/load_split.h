@@ -42,6 +42,17 @@ namespace redarc_rbus {
 // settled figure is the middle one of its last switch-offs. The extra is credited to it, up to its
 // starting figure, until the load first falls back to what it settles at, or for two hours.
 //
+// A water pump (chosen by the owner) has two figures, both measured in Step by step: what it draws on
+// standby, and what it draws with a tap open. It takes its standby figure like any other load. The rest
+// is credited to it, up to its pumping figure, when the load jumps by about that much with no output
+// changing, until it drops back. A fridge that is on keeps what it was drawing before the jump.
+// Several switches can run one pump, such as one for each tank. The owner says so. Its pumping figure
+// is then measured once, and it counts once when more than one of them is on.
+//
+// Some outputs turn on and off by themselves with another, as the system was set up: one can go with
+// any of several pumps. Step by step finds them. What such an output draws counts as the other's, and its changes aren't learned
+// from.
+//
 // Figures measured in Step by step (load_steps.h) are never changed here. Results that disagree
 // with one are kept, for the owner to choose.
 //
@@ -62,7 +73,8 @@ namespace redarc_rbus {
 class LoadSteps;
 
 // What the owner chose for an output. Saved, so the numbers must not change.
-enum LoadChoice : uint8_t { CHOICE_NONE, CHOICE_MEASURE, CHOICE_FRIDGE, CHOICE_BATTERY, CHOICE_KEEP, CHOICE_LEAVE };
+enum LoadChoice : uint8_t { CHOICE_NONE, CHOICE_MEASURE, CHOICE_FRIDGE, CHOICE_BATTERY, CHOICE_KEEP, CHOICE_LEAVE, CHOICE_PUMP };
+static constexpr char CHOICE_KEYS[] = "nmfbklp";  // for the page, in the same order
 
 class LoadSplit : public Component, public RawListener {
  public:
@@ -136,11 +148,14 @@ class LoadSplit : public Component, public RawListener {
   enum : uint8_t { MEASURED_START = 1, MEASURED_SETTLED = 2 };
   // What an output powers. On output 0 also, shifted by FEEDS_KNOWN, that the owner has said so.
   enum : uint8_t { FEEDS_POWER = 1, FEEDS_WIFI = 2, FEEDS_KNOWN = 2 };
+  // On output 0 only, what the owner said: the water pump switches run one pump, or one each.
+  enum : uint8_t { PUMPS_ONE = 0x40, PUMPS_EACH = 0x80 };
+  static constexpr uint32_t FOLLOW_MS = 5000;  // how long after the other one
   // Amps in hundredths, or NO_AMPS.
   struct Load {
     uint16_t start{NO_AMPS};    // when it turns on; for a fridge, the most it draws
     uint16_t settled{NO_AMPS};  // after 10 minutes
-    uint16_t drops[DROPS]{NO_AMPS, NO_AMPS, NO_AMPS};  // own battery: its last switch-offs, newest first
+    uint16_t drops[DROPS]{NO_AMPS, NO_AMPS, NO_AMPS};  // own battery: its last switch-offs, newest first. Else see below
     uint8_t start_n{0};         // 1 = the newest reading as it is, 2 = two or more agree
     uint8_t settled_n{0};
     uint8_t count{0};           // readings used so far, for the page
@@ -148,6 +163,9 @@ class LoadSplit : public Component, public RawListener {
     uint8_t measured{0};
     uint8_t feeds{0};           // powers this unit, or the Wi-Fi
   };
+  // Without an own battery, drops[0] is a water pump's draw with a tap open, and the other two hold the
+  // outputs that come on by themselves with this one, a byte each.
+  static constexpr uint8_t LINKS = 4;
   static_assert(sizeof(Load) == 16, "saved in flash: the size must not change");
   struct Loads {
     uint32_t magic;
@@ -234,6 +252,7 @@ class LoadSplit : public Component, public RawListener {
     float scale;     // of the ordinary loads
     float cycling;   // of the fridges
     float extra;     // of the room up to the starting figure, for own batteries that are filling
+    float pumping;   // of the room up to the pumping figure, for water pumps
   };
   // Named by the owner: gear with no switch of its own.
   static constexpr uint8_t ITEMS = 24;
@@ -265,6 +284,10 @@ class LoadSplit : public Component, public RawListener {
   bool median_(uint32_t from, uint32_t to, uint8_t min_n, float &median) const;
   float figure_(const Output &o) const;
   float extra_(const Output &o) const;
+  float pumping_(const Output &o) const;
+  bool carried_(const Output &o) const;
+  bool drop_linked_(const Output &o, bool on, uint32_t now);
+  void watch_pumps_(uint32_t now);
   float baseline_() const { return std::isnan(this->saved_base_) ? this->base_ : this->saved_base_; }
   Split split_() const;
   float share_(const Output &o, const Split &s) const;
@@ -282,7 +305,12 @@ class LoadSplit : public Component, public RawListener {
   bool system_off_() const;  // Storage mode or master power turns outputs off by itself
   bool system_lately_() const;  // or did a moment ago
   void show_figures_();
+  void set_pumps_(bool one);
   void set_feeds_(uint8_t what, uint8_t idx);  // idx 0xFF: none of the outputs
+  // The outputs that come on and go off by themselves with this one.
+  uint64_t with_(uint8_t idx) const;
+  void set_with_(uint8_t idx, uint64_t with);
+  bool one_pump_() const { return (this->loads_->of[0].feeds & PUMPS_ONE) != 0; }
   bool fed_known_(uint8_t what) const { return (this->loads_->of[0].feeds & (what << FEEDS_KNOWN)) != 0; }
   void add_item_(const std::string &name, bool always, float amps);
   void load_items_();
@@ -325,6 +353,11 @@ class LoadSplit : public Component, public RawListener {
   float load_{NAN};
   uint32_t ring_ms_{0};  // when the last one was put in the ring
   uint32_t load_ms_{0};  // when the last reading came
+  bool pump_runs_{false};    // a tap is open, as far as the load shows
+  uint32_t pump_ms_{0};      // since when, or when it stopped
+  float pump_before_{0};     // the load just before
+  bool pump_doubt_{false};   // it could be a fridge starting too
+  bool pump_recent_{false};  // it stopped so lately that the average still has it
 
   std::vector<Change> pending_;  // changes still to learn from, oldest first
   static constexpr uint8_t HIST = 32;
