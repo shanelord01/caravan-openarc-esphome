@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <utility>
 
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -130,6 +131,7 @@ const char *LoadSteps::start(const std::string &choices) {
     return "choices";
   if (this->adding_) {
     this->own_ = false;
+    this->heat_ = 0;
     this->picked_ = 0;
     for (size_t from = 0; from < add.size();) {
       const size_t end = std::min(add.find(',', from), add.size());
@@ -138,6 +140,10 @@ const char *LoadSteps::start(const std::string &choices) {
       uint8_t idx;
       if (key == "own") {
         this->own_ = true;
+      } else if (key == "h") {
+        this->heat_ |= LoadSplit::HAS_HEATER;
+      } else if (key == "w") {
+        this->heat_ |= LoadSplit::HAS_HOT_WATER;
       } else if (sp->out_of_(key, idx) &&
                  (choice[idx] == CHOICE_MEASURE || choice[idx] == CHOICE_BATTERY || choice[idx] == CHOICE_PUMP)) {
         this->picked_ |= bit_(idx);
@@ -145,7 +151,7 @@ const char *LoadSteps::start(const std::string &choices) {
         return "choices";
       }
     }
-    if (this->picked_ == 0 && !this->own_)
+    if (this->picked_ == 0 && !this->own_ && this->heat_ == 0)
       return "choices";
   }
   // Turning off what powers the unit would leave everything off, and the Wi-Fi carries Stop.
@@ -170,6 +176,7 @@ const char *LoadSteps::start(const std::string &choices) {
       sp->out_of_(*s, idx);
     sp->set_feeds_(s == &power ? LoadSplit::FEEDS_POWER : LoadSplit::FEEDS_WIFI, idx);
   }
+  sp->loads_->of[0].feeds |= this->heat_;  // picked, so the owner has one: a full run asks too
   sp->save_loads_();
   this->start_ms_ = millis();
   uint64_t on = 0;
@@ -409,6 +416,8 @@ bool LoadSteps::agree_(float rise, float fall) const {
 void LoadSteps::result_(uint8_t idx, char code, float amps, const std::string &name, bool tap) {
   if (this->results_.size() < 80)
     this->results_.push_back({idx, code, std::isnan(amps) ? LoadSplit::NO_AMPS : (uint16_t) lroundf(std::max(0.0f, std::min(amps, 600.0f)) * 100), name, tap, 0});
+  if (!std::isnan(amps))
+    global_preferences->sync();  // a power cut from here on doesn't lose the figure
 }
 
 void LoadSteps::loop(uint32_t now) {
@@ -531,7 +540,7 @@ void LoadSteps::battery_loop_(uint32_t now) {
     this->step_ms_ = now;
     return;
   }
-  uint64_t todo = this->record_.was_on & this->chosen_(CHOICE_BATTERY) & this->picked_ & ~this->done_ & ~this->touched_;
+  const uint64_t todo = this->battery_todo_();
   if (todo == 0) {
     if (this->adding_)  // picked, but it was off, so there was no drop to measure
       for (uint64_t m = this->chosen_(CHOICE_BATTERY) & this->picked_ & ~this->record_.was_on; m != 0; m &= m - 1)
@@ -704,12 +713,7 @@ void LoadSteps::pump_loop_(uint32_t now) {
         this->go_(PUMP);
         return;
       }
-      uint64_t todo = this->chosen_(CHOICE_PUMP) & this->picked_ & ~this->pumped_;
-      // Without a standby figure there is nothing to add to.
-      for (const auto &r : this->results_)
-        if (!r.tap && r.idx != 0xFF && r.code != 'o' && r.code != 's')
-          todo &= ~bit_(r.idx);
-      const uint8_t idx = lowest(todo);
+      const uint8_t idx = lowest(this->pump_todo_());
       if (idx == 0xFF) {
         this->own_ ? this->go_(HAND) : this->restore_();
         return;
@@ -968,6 +972,7 @@ void LoadSteps::save_baseline_(const std::string &names) {
     at = end + 1;
   }
   this->split_->save_items_();
+  global_preferences->sync();
   this->base_saved_ = true;
   ESP_LOGI(TAG, "Baseline saved: %.2f A", base);
   this->go_(ITEMS);
@@ -1058,8 +1063,10 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
           break;
         // Kept for the next time to compare with, unless there is something already: only Save replaces that.
         if (this->ready_ && !this->same_ && std::isnan(this->split_->saved_base_) &&
-            this->split_->rest_.magic == 0 && this->level_(RUN_MS, w))
+            this->split_->rest_.magic == 0 && this->level_(RUN_MS, w)) {
           this->split_->save_rest_(w.mean, true);
+          global_preferences->sync();
+        }
         this->base_block_ = 0xFF;
         if (this->level_(LOOK_MS, w))
           this->noise_ = std::min(w.sd, 1.0f);
@@ -1269,6 +1276,45 @@ void LoadSteps::finish_(bool told) {
   this->go_(DONE);
 }
 
+uint64_t LoadSteps::battery_todo_() const {
+  return this->record_.was_on & this->chosen_(CHOICE_BATTERY) & this->picked_ & ~this->done_ & ~this->touched_;
+}
+
+uint64_t LoadSteps::pump_todo_() const {
+  uint64_t todo = this->chosen_(CHOICE_PUMP) & this->picked_ & ~this->pumped_;
+  // Without a standby figure there is nothing to add to.
+  for (const auto &r : this->results_)
+    if (!r.tap && r.idx != 0xFF && r.code != 'o' && r.code != 's')
+      todo &= ~bit_(r.idx);
+  return todo;
+}
+
+// Before an output is switched, item_ is still the one before it: the next one is what the step is about.
+uint8_t LoadSteps::shown_() const {
+  switch (this->step_) {
+    case BATTERY:
+      return this->stage_ == REST ? lowest(this->battery_todo_()) : this->item_;
+    case ITEMS:
+      return this->stage_ == REST ? lowest(this->one_by_one_() & ~this->done_) : this->item_;
+    case PUMP:
+      return this->stage_ == REST ? lowest(this->pump_todo_()) : this->item_;
+    case HAND_OFF:
+    case HEATER:
+    case BASE:
+    case HAND:
+    case HAND_ON:
+    case HAND_RUN:
+    case HAND_BACK:
+    case HAND_END:
+    case DONE:
+      return 0xFF;
+    case RESTORE:  // the one being put back, if any
+      return this->record_.item != 0xFF ? this->record_.item : this->cmd_;
+    default:
+      return this->item_;
+  }
+}
+
 // Adds ,"test":{...} for the page.
 void LoadSteps::json(std::string &j, bool names, bool admin) const {
   static const char *const STAGES[] = {"rest", "going_on", "running", "going_off", "settling"};
@@ -1286,10 +1332,11 @@ void LoadSteps::json(std::string &j, bool names, bool admin) const {
     snprintf(buf, sizeof(buf), ",\"%s\":\"%s\"", name, v);
     j += buf;
   };
-  if (this->item_ != 0xFF && this->step_ != DONE)
-    key("item", this->item_);
+  if (const uint8_t shown = this->shown_(); shown != 0xFF)
+    key("item", shown);
   if (this->adding_) {
-    j += ",\"adding\":1,\"add\":\"";  // what was picked, "own" for things without a switch
+    // What was picked: "h" a heater, "w" hot water, "own" other things without a switch.
+    j += ",\"adding\":1,\"add\":\"";
     bool more = false;
     for (uint64_t m = this->picked_; m != 0; m &= m - 1) {
       const unsigned i = __builtin_ctzll(m);
@@ -1297,7 +1344,17 @@ void LoadSteps::json(std::string &j, bool names, bool admin) const {
       j += buf;
       more = true;
     }
-    j += this->own_ ? more ? ",own\"" : "own\"" : "\"";
+    for (const auto &[picked, name] : {std::pair<bool, const char *>{(this->heat_ & LoadSplit::HAS_HEATER) != 0, "h"},
+                                       {(this->heat_ & LoadSplit::HAS_HOT_WATER) != 0, "w"},
+                                       {this->own_, "own"}}) {
+      if (!picked)
+        continue;
+      if (more)
+        j += ',';
+      j += name;
+      more = true;
+    }
+    j += '"';
   }
   if (this->why_ != nullptr)
     word("why", this->why_);

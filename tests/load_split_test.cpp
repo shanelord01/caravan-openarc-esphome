@@ -73,6 +73,7 @@ struct Van {
 
   Van() {
     stub_flash.clear();
+    stub_synced.clear();
     this->volts.state = 13.0f;
     this->hub.reported = [this](uint8_t m, uint8_t o) { return (int8_t) this->on[m * SLOT_OUTPUTS + o]; };
     for (int i = 0; i < 48; i++) {
@@ -1739,6 +1740,190 @@ static void more_time() {
     CHECK(v.has("\"heating\":\"hw\"") && v.has("\"pump\":\"one\"") && v.has("\"power\":\"none\""));
     v.act("heating", "", "none");
     CHECK(!v.has("\"heating\"") && v.has("\"pump\":\"one\""));
+  }
+  {
+    Van v;  // the power goes the moment after each figure: none of them is lost
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 1.0f, false);
+    v.use(1, 3, 0.5f, false);
+    v.use(1, 4, 2.0f, true);
+    v.boot();
+    v.run(60);
+    v.leads = {at(1, 3)};  // the tap runs on this one
+    v.act("start", "", "1.1=f;1.2=m;1.3=p;1.4=b;pump=one;power=none;wifi=none");
+    std::string kinds;
+    auto results = [&] {
+      const std::string j = v.json();
+      size_t n = 0;
+      for (size_t i = j.find("\"results\":["); i != std::string::npos && (i = j.find("\"r\":\"o\"", i)) != std::string::npos; i++)
+        n++;
+      return n;
+    };
+    size_t seen = 0;
+    auto look = [&](const char *kind) {
+      if (results() == seen)
+        return;
+      seen = results();
+      kinds += kind;
+      for (const char *key : {"redarc_load_learned3", "redarc_load_items"})
+        CHECK(stub_synced[fnv1_hash(key)] == stub_flash[fnv1_hash(key)]);
+    };
+    bool heater = false, fan = false;
+    for (int i = 0; i < 4000 && !v.has("\"step\":\"done\""); i++) {
+      v.run(0.25f);
+      if (v.has("\"step\":\"hand_off\"") && !heater) {
+        v.hand = 1.5f;
+        v.run(20);
+        v.act("heater", "", "", "Heater");
+        v.hand = 0;
+        v.run(20);
+        v.act("next");
+        heater = true;
+        look("h");
+      } else if (v.has("\"step\":\"hand_off\"")) {
+        v.act("next");
+      } else if (v.has("\"step\":\"battery\"")) {
+        look("b");
+      } else if (v.has("\"step\":\"base\"") && v.has("\"ready\":1")) {
+        v.act("base", "", "", "Router");
+        for (const auto &kept : stub_flash)
+          CHECK(stub_synced[kept.first] == kept.second);
+        look("b");
+      } else if (v.has("\"step\":\"items\"")) {
+        look("i");
+      } else if (v.has("\"step\":\"pump_on\"") && v.has("\"ready\":1")) {
+        v.open = 3.5f;
+        v.act("next", "", "pump_on");
+      } else if (v.has("\"step\":\"pump_back\"") && v.has("\"ready\":1")) {
+        v.open = 0;
+        v.act("next", "", "pump_back");
+      } else if (v.has("\"step\":\"hand\"") && !fan) {
+        look("p");
+        v.act("item", "", "", "Roof fan");
+        fan = true;
+      } else if (v.has("\"step\":\"hand_on\"") && v.has("\"ready\":1")) {
+        v.hand = 0.8f;
+        v.act("next");
+      } else if (v.has("\"step\":\"hand_back\"")) {
+        v.hand = 0;
+        v.act("next");
+      } else if (v.has("\"step\":\"hand\"")) {
+        look("f");
+        v.act("next");
+      }
+    }
+    CHECK(kinds == "hbiipf");
+  }
+  {
+    Van v;  // the item shown is the one about to be measured, never the last one that was switched
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 1.0f, false);
+    v.use(1, 3, 1.0f, false);
+    v.use(1, 4, 2.0f, true);
+    v.use(1, 5, 1.5f, true);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.1=f;1.2=m;1.3=m;1.4=m;1.5=b;power=none;wifi=none");
+    std::string seen;
+    for (int i = 0; i < 900 && !v.has("\"step\":\"restore\""); i++) {
+      v.run(1);
+      const std::string j = v.json();
+      const size_t t = j.find("\"test\":{"), item = j.find("\"item\":\"", t);
+      for (const char *step : {"hand_off", "base", "hand"})
+        if (v.has((std::string("\"step\":\"") + step + "\"").c_str())) {
+          CHECK(item == std::string::npos);
+          v.act("next");
+        }
+      const bool battery = v.has("\"step\":\"battery\""), items = v.has("\"step\":\"items\"");
+      if (item == std::string::npos || (!battery && !items))
+        continue;
+      const std::string now = j.substr(item + 8, 3);
+      CHECK(!battery || now == "1.5");
+      if (items && (seen.empty() || seen.substr(seen.size() - 3) != now))
+        seen += now;
+      if (items && v.has("\"stage\":\"rest\""))  // never one that is done
+        CHECK(!v.has((std::string("{\"o\":\"") + now + "\",").c_str()));
+    }
+    CHECK(seen == "1.21.31.4");
+  }
+  {
+    Van v;  // on without saving the baseline: what the next run compares with is kept at once
+    v.use(1, 2, 1.0f, false);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.2=m;power=none;wifi=none");
+    CHECK(v.until("\"step\":\"hand_off\"", 60));
+    v.act("next");
+    CHECK(v.until("\"step\":\"base\"", 60) && v.until("\"ready\":1", 60));
+    v.act("next");
+    const auto key = fnv1_hash("redarc_load_rest");
+    CHECK(stub_flash.count(key) == 1 && stub_synced[key] == stub_flash[key]);
+  }
+  {
+    Van v;  // the same for two pumps with a tap each, then for what goes back on
+    v.use(1, 1, 4.0f, true, true);
+    v.use(1, 2, 0.5f, false);
+    v.use(1, 3, 0.5f, false);
+    v.use(1, 4, 2.0f, true);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.1=f;1.2=p;1.3=p;1.4=m;pump=each;power=none;wifi=none");
+    std::string pumps, back;
+    for (int i = 0; i < 4000 && !v.has("\"step\":\"done\""); i++) {
+      v.run(0.25f);
+      const std::string j = v.json();
+      const size_t t = j.find("\"test\":{"), item = j.find("\"item\":\"", t);
+      const std::string now = item == std::string::npos ? "" : j.substr(item + 8, 3);
+      auto add_to = [&](std::string &to) {
+        if (!now.empty() && (to.empty() || to.substr(to.size() - 3) != now))
+          to += now;
+      };
+      if (v.has("\"step\":\"pump\"")) {
+        add_to(pumps);
+      } else if (v.has("\"step\":\"restore\"")) {
+        add_to(back);
+      } else if (v.has("\"step\":\"pump_on\"")) {
+        CHECK(now == pumps.substr(pumps.size() - 3));
+        v.act("skip");
+      } else if (v.has("\"step\":\"hand_off\"") || v.has("\"step\":\"hand\"") || v.has("\"step\":\"base\"")) {
+        v.act("next");
+        if (v.has("\"step\":\"restore\""))  // nothing is sent yet, so nothing is named
+          CHECK(v.json().find("\"item\":", v.json().find("\"test\":{")) == std::string::npos);
+      }
+    }
+    CHECK(pumps == "1.21.3" && back == "1.11.4");
+  }
+  for (const char *what : {"h", "w", "h,w", "1.2,w,own"}) {
+    Van v;  // a heater or hot water picked to add, on its own or with others: no step for other things unless asked
+    v.use(1, 2, 1.0f, true);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.2=m;power=none;wifi=none");
+    owner(v, 900);
+    v.act("close");
+    CHECK(!v.has("\"heating\""));
+    const bool own = strstr(what, "own") != nullptr;
+    v.hand = 1.3f;
+    v.run(60);
+    add(v, what);
+    CHECK(v.until("\"step\":\"hand_off\"", 90) && v.has((std::string("\"add\":\"") + what + "\"").c_str()));
+    CHECK(v.has(strcmp(what, "h") == 0 ? "\"heating\":\"h\"" : what[0] == 'h' ? "\"heating\":\"hw\"" : "\"heating\":\"w\""));
+    v.run(20);
+    v.act("heater", "", "", "Hot water");
+    v.hand = 0;
+    v.run(20);
+    v.act("next");
+    CHECK(v.has("{\"name\":\"Hot water\",\"r\":\"o\",\"a\":1.3"));
+    v.act("next");
+    CHECK(v.until("\"step\":\"base\"", 120) && v.until("\"same\":1", 90));
+    v.act("next");
+    CHECK(v.until(own ? "\"step\":\"hand\"" : "\"step\":\"done\"", 200));
+    CHECK(v.has("{\"name\":\"Hot water\",\"a\":1.3") && v.has("{\"o\":\"1.2\",\"r\":\"o\"") == own);
+    if (own) {
+      v.act("next");
+      CHECK(v.until("\"step\":\"done\"", 60));
+    }
+    CHECK(v.on[at(1, 2)]);
   }
   {
     Van v;  // one pump switch on its own, before the owner has said whether they share a pump

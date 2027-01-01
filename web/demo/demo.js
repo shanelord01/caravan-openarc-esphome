@@ -336,11 +336,13 @@
       todo = pick('b').filter(on);
       if (test.stage === 'settling') { if (t > 3) { loads[test.item].s = drawOf(keyAt(test.item)); loads[test.item].m = 2; measured(keyAt(test.item), loads[test.item].s); test.results.push({ o: test.item, r: 'o', a: loads[test.item].s }); goTo('battery'); } }
       else if (!todo.length) goTo('base');
-      else if (t > 2) { k = todo[0]; setSwitch(slotName(k), false); goTo('battery', 'settling'); test.item = slot(k); }
+      else if (t <= 2) test.item = slot(todo[0]);
+      else { k = todo[0]; setSwitch(slotName(k), false); goTo('battery', 'settling'); test.item = slot(k); }
     } else if (test.step === 'items') {
       todo = pick('mp').filter(function (x) { return !test.did[x]; });
       k = test.item && keyAt(test.item);
       if (test.stage === 'rest') {
+        if (todo.length) test.item = slot(todo[0]);
         if (!todo.length) goTo('pump');
         else if (t > 2) { k = todo[0]; setSwitch(slotName(k), true); goTo('items', 'running'); test.item = slot(k); }
       } else if (test.stage === 'running') {
@@ -354,7 +356,8 @@
     } else if (test.step === 'pump') {
       todo = pick('p').filter(function (x) { return !test.tapped[x]; });
       if (!todo.length) goTo(!test.add || inAdd('own') ? 'hand' : 'restore');
-      else if (t > 2) { k = todo[0]; setSwitch(slotName(k), true); goTo('pump_on'); test.item = slot(k); }
+      else if (t <= 2) test.item = slot(todo[0]);
+      else { k = todo[0]; setSwitch(slotName(k), true); goTo('pump_on'); test.item = slot(k); }
     } else if (test.step === 'pump_run') { test.adds = 4; if (t > 6) { k = test.item; goTo('pump_back'); test.item = k; test.adds = 4; test.ready = 1; } }
     else if (test.step === 'pump_end') {
       if (t > 2) {
@@ -370,7 +373,7 @@
     }
   }
   function stopTest(why) {
-    if (test.item && on(keyAt(test.item)) && test.back.indexOf(keyAt(test.item)) < 0) setSwitch(slotName(keyAt(test.item)), false);
+    if (test.item && (test.stage !== 'rest' || /^pump_/.test(test.step)) && on(keyAt(test.item)) && test.back.indexOf(keyAt(test.item)) < 0) setSwitch(slotName(keyAt(test.item)), false);
     test.why = why; goTo('restore');
   }
   // Measured figures replace what was learned.
@@ -416,7 +419,7 @@
       else if (/^pump_/.test(s)) { var pk = keyAt(test.item); tap = 0; test.tapped[pk] = 1; test.results.push({ o: test.item, r: 'k', p: 1 }); setSwitch(slotName(pk), false); goTo('pump'); }
       else goTo(s === 'heater' ? 'hand_off' : 'hand'); }
     else if (a === 'next' && /^pump_/.test(s) && q.val === s) { var it = test.item; tap = s === 'pump_on' ? 1 : 0; goTo(s === 'pump_on' ? 'pump_run' : 'pump_end'); test.item = it; }
-    else if (a === 'next' && s === 'heater' && q.val === s) { test.results = test.results.filter(function (r) { return r.name !== test.name; }); test.results.push({ name: test.name, r: 'o', a: 1.3 }); goTo('hand_off'); }
+    else if (a === 'next' && s === 'heater' && q.val === s) { test.results = test.results.filter(function (r) { return r.name !== test.name; }); test.results.push({ name: test.name, r: 'o', a: 1.3 }); items = items.filter(function (i) { return i.name !== test.name; }); items.push({ name: test.name, a: 1.3 }); goTo('hand_off'); }
     else if (a === 'next' && (!q.val || q.val === s)) goTo({ hand_off: 'battery', heater: 'hand_off', base: 'items', hand: 'restore', hand_on: 'hand_run', hand_back: 'hand_end' }[s] || s);
     return reply({ ok: true });
   }

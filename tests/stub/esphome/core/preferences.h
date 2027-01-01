@@ -6,6 +6,7 @@
 namespace esphome {
 // What a unit keeps in flash. Survives a "restart" (a new LoadSplit) within a test.
 inline std::map<uint32_t, std::vector<uint8_t>> stub_flash;
+inline std::map<uint32_t, std::vector<uint8_t>> stub_synced;  // what is left after a power cut
 inline uint32_t stub_flash_writes = 0;
 class ESPPreferenceObject {
  public:
@@ -31,7 +32,11 @@ class ESPPreferences {
     return o;
   }
   bool full{false};
-  bool sync() { return !this->full; }
+  bool sync() {
+    if (!this->full)
+      stub_synced = stub_flash;
+    return !this->full;
+  }
 };
 inline ESPPreferences stub_preferences;
 inline ESPPreferences *global_preferences = &stub_preferences;

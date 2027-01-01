@@ -97,7 +97,8 @@ Some systems turn on a second output with the one you switch. Openarc notices wh
 Once you've done a run, **Loads** in Settings shows how many are measured and how many are to go. Tap **Add or measure more** and pick what you want:
 
 - switches that aren't measured yet, or one you want to measure again
-- something without a switch, like a roof fan. Type its name.
+- a heater or hot water with its own control. Have it running before you start.
+- something else without a switch, like a roof fan. Type its name.
 
 It starts the same way as the first run: everything off, then the baseline. It compares the baseline with last time. If they match it says **Baseline confirmed** and measures only what you picked. If it's higher, something is still on, or there's something new that's always on. If it's lower, something that's always on is turned off, or gone. Fix it and it checks again, or save the new figure. It won't measure until the baseline matches or you save a new one. What you've measured is kept.
 

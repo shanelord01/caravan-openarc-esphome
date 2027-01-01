@@ -1472,7 +1472,8 @@
   var ldPower = '', ldWifi = '';  // the switch that powers the unit, and the Wi-Fi: a slot, "none" or not chosen yet
   var ldPump = '';              // the water pump switches run "one" pump, or "each" its own
   var ldReady = false;          // on to the page before it starts
-  var ldAdd = {}, ldOwn = [];    // Add or measure: the switches picked, and the names of things without one
+  var ldAdd = {}, ldOwn = [];    // Add or measure: the switches picked, 'h' and 'w' too, and the names of other things without one
+  var LDHEAT = { h: 'Heater', w: 'Hot water' };
   var ldItem = '';              // the one whose page is open: a switch, "~name" for an item, "*" for always on
   var ldHeat = null;            // what has a control of its own: 'h' a heater, 'w' hot water, 'hw' both
   var ldAsk = { done: {} };     // turning off by hand: has the owner finished, and which heaters were asked about
@@ -1633,16 +1634,23 @@
       else if (/[mbp]/.test(d.c) && (!d.m || on)) pick += row('ldpick', k, x.icon, x.name, '', '', d.m ? 'Measured' : 'Not measured', on);
       else done += row('lditem', k, x.icon, x.name, d.w ? 'Comes on with another switch' : ldPumpOf(k) ? amps(ldPumpOf(k)) + ' with a tap open' : '', a !== undefined ? amps(a) : '', d.now !== undefined ? 'Changed?' : d.c === 'k' ? 'Keep on' : d.c === 'l' ? 'Left alone' : a !== undefined ? ldFrom(k) : 'Not measured');
     });
-    var names = ldItems().map(function (i) { return i.name; });
+    var items = ldItems(), names = items.map(function (i) { return i.name; }).filter(function (o) { return !ldHeatKey(o); });
+    ['h', 'w'].forEach(function (k) {
+      var o = LDHEAT[k], it = items.filter(function (i) { return i.name === o; })[0], on = !!ldAdd[k];
+      if (on) n++;
+      if (on || !it || it.a === undefined) pick += row('ldpick', k, 'fire', o, '', '', 'Own control', on);
+      else done += row('lditem', '~' + o, 'fire', o, '', amps(it.a), 'Measured');
+    });
     ldOwn.filter(function (o) { return names.indexOf(o) < 0; }).concat(names).forEach(function (o) {
-      var it = ldItems().filter(function (i) { return i.name === o; })[0], on = ldOwn.indexOf(o) >= 0;
+      var it = items.filter(function (i) { return i.name === o; })[0], on = ldOwn.indexOf(o) >= 0;
       if (on || !it || it.a === undefined) pick += row('ldpick', '~' + o, 'fan', o, '', '', 'No switch', on);
       else done += row('lditem', '~' + o, 'fan', o, '', amps(it.a), 'Measured');
     });
     if (ld.saved_base !== undefined) done += row('lditem', '*', 'bolt', 'Always on', '', amps(ld.saved_base), 'Saved');
     return ldWhy() + ldCard('<h3>' + ic('list', 20) + 'Pick what to measure</h3>' + pick + '<p class="lab">Something without a switch</p><div class="row ladd"><input id="ldown" maxlength="24" autocomplete="off" placeholder="Such as Roof fan" value="' + esc(edit.ldown || '') + '">' + ldBtn('addown', 'Add') + '</div>') +
       (pumps > 1 && !ld.pump ? pumpAsk() : '') +
-      ldCard('<h3>' + ic('alert', 20) + 'Before you start</h3>' + LDFRIDGE + LDSAFE + ldBtn('startadd', n ? 'Start with ' + n + ' picked' : 'Start', 'wide acc', !n || ask || pumps > 1 && !ldPump)) +
+      ldCard('<h3>' + ic('alert', 20) + 'Before you start</h3>' + LDFRIDGE + LDSAFE +
+        (ldAdd.h || ldAdd.w ? '<p class="lab">' + (ldAdd.h && ldAdd.w ? 'Have your heater and hot water running.' : ldAdd.h ? 'Have your heater running.' : 'Have your hot water running.') + '</p>' : '') + ldBtn('startadd', n ? 'Start with ' + n + ' picked' : 'Start', 'wide acc', !n || ask || pumps > 1 && !ldPump)) +
       (done ? ldCard('<h3>' + ic('check', 20) + 'Done</h3>' + done) : '');
   }
   // One that is done: its figure, what it is, and measuring it again.
@@ -1659,7 +1667,7 @@
     if (k.charAt(0) === '~') {
       var it = ldItems().filter(function (i) { return i.name === k.slice(1); })[0];
       if (!it) return addCard();
-      return fig('fan', it.a !== undefined ? amps(it.a) : '--', 'Measured') + ldCard(ldBtn('pickit', 'Pick it to measure again', 'wide acc') + ldBtn('unname', 'Remove', 'wide'));
+      return fig(ldHeatKey(it.name) ? 'fire' : 'fan', it.a !== undefined ? amps(it.a) : '--', 'Measured') + ldCard(ldBtn('pickit', 'Pick it to measure again', 'wide acc') + ldBtn('unname', 'Remove', 'wide'));
     }
     var d = ld.loads[k], a = d && ldFig(k), x = ldSw(k), feeds = ld.power === k ? 'Powers this unit' : ld.wifi === k ? 'Powers your Wi-Fi' : '';
     if (!d) return addCard();
@@ -1726,16 +1734,20 @@
   var LDRES = { s: 'Too small', u: 'Not clear', x: 'Didn\'t switch', t: 'Someone used it', r: 'Not back on', k: 'Skipped' };
   function ldResults(T) {
     return (T.results || []).map(function (r) {
-      var x = r.o ? ldSw(r.o) : { name: r.name, icon: 'fan' };
+      var x = r.o ? ldSw(r.o) : { name: r.name, icon: ldHeatKey(r.name) ? 'fire' : 'fan' };
       return ldRow(x.icon, x.name, r.p ? 'With a tap open' : r.w ? 'Another switch comes on with it' : '', r.a !== undefined && r.r === 'o' ? amps(r.a) : '', r.r === 'o' ? 'Measured' : LDRES[r.r] || '');
     }).join('');
   }
   function ldTag(ok, yes, no) { return '<span class="ltag' + (ok ? '' : ' w') + '">' + (ok ? yes : no) + '</span>'; }
   // The heaters to ask about. In a run for a few things, only the ones picked.
   function ldHeating() {
-    var v = ld.heating || '', T = ld.test || {};
-    return [/h/.test(v) ? 'Heater' : '', /w/.test(v) ? 'Hot water' : ''].filter(function (n) { return n && (!T.adding || ldOwn.indexOf(n) >= 0); });
+    var T = ld.test || {}, v = T.adding ? (T.add || '').split(',') : ld.heating || '';
+    return ['h', 'w'].filter(function (k) { return v.indexOf(k) >= 0; }).map(function (k) { return LDHEAT[k]; });
   }
+  // 'h' or 'w' for the name of a heater or hot water.
+  function ldHeatKey(name) { return ['h', 'w'].filter(function (k) { return LDHEAT[k] === name; })[0] || ''; }
+  // A typed name, with those two written one way so each stays one thing.
+  function ldTyped(name) { return ['h', 'w'].map(function (k) { return LDHEAT[k]; }).filter(function (n) { return n.toLowerCase() === name.toLowerCase(); })[0] || name; }
   // The next heater to ask about: one not asked about yet, or one that didn't measure and may still be on.
   function ldHeater() {
     var rs = (ld.test || {}).results || [], res = function (n) { return rs.filter(function (r) { return !r.o && r.name === n; })[0]; };
@@ -1744,7 +1756,12 @@
   }
   // Is this switch part of the run?
   function ldIn(T, k) { return !T.adding || (T.add || '').split(',').indexOf(k) >= 0; }
-  function ldPicks(T) { var a = (T.add || '').split(',').filter(function (k) { return k && k !== 'own'; }).length, m = (T.results || []).filter(function (r) { return !r.o; }).length; return a + (/own/.test(T.add) ? Math.max(0, ldOwn.length - m) : 0); }
+  // How many of the picked ones are still to measure at the baseline. Heaters and things with their own battery are done by then.
+  function ldPicks(T) {
+    var a = (T.add || '').split(',').filter(function (k) { return /^\d/.test(k) && (ld.loads[k] || {}).c !== 'b'; }).length;
+    var m = (T.results || []).filter(function (r) { return !r.o && !ldHeatKey(r.name); }).length;
+    return a + (/own/.test(T.add) ? Math.max(0, ldOwn.length - m) : 0);
+  }
   // The baseline. When adding, it is checked against the last one first.
   function stepBase(T, now, row, stop) {
     var wait = '<p class="mut wait">Waiting for 30 steady seconds.</p>';
@@ -1783,7 +1800,8 @@
     var stop = no < 4 ? ldBtn('stop', 'Stop') : '', go = function (act, label, off) { return ldBtn(act, label, 'acc', off); };
     var row = function (a, b) { return a || b ? '<div class="row">' + a + b + '</div>' : ''; };
     var meter = '<div class="lmeter"><i style="width:' + Math.min(100, T['for'] / 0.3).toFixed(0) + '%"></i></div>', secs = Math.max(0, 30 - T['for']) + ' seconds to go';
-    var adds = '<p class="huge">' + (T.adds !== undefined ? '+' + amps(T.adds) : now) + '</p>', settle = '<p class="mut wait">Waiting for the load to settle.</p>';
+    // One item's own figure, only while it's on. Everything else is the total, and says so.
+    var total = '<p class="mut"><span>Total load</span> <b>' + now + '</b></p>', adds = T.adds !== undefined ? '<p class="huge">+' + amps(T.adds) + '</p>' : total, settle = '<p class="mut wait">Waiting for the load to settle.</p>';
     var doneList = T.results.length ? ldCard('<p class="lab">Done</p>' + ldResults(T)) : '';
     if (T.ending && no < 4) h += ldMore(T);
     if (s === 'off' || s === 'hand_off') {
@@ -1798,7 +1816,7 @@
         // A double tap must not answer the next question too.
         if (ldAsk.hand && ldAsk.q !== (q ? q.n + q.r : '')) { ldAsk.q = q ? q.n + q.r : ''; ldAsk.at = Date.now(); }
         if (!ldAsk.hand) h += ldCard('<h3><span>Turn off the rest by hand</span>' + tip('Anything without a switch, such as a fan, a charger or a fridge. Leave any router, alarm or medical gear on.') + '</h3>' +
-          (q ? '<p class="mut">Leave your heater and hot water for now.</p>' : '') + row(stop, go(q ? 'handdone' : 'next', 'They\'re off')));
+          (q ? '<p class="mut">' + (ldHeating().length > 1 ? 'Leave your heater and hot water for now.' : q.n === LDHEAT.h ? 'Leave your heater for now.' : 'Leave your hot water for now.') + '</p>' : '') + row(stop, go(q ? 'handdone' : 'next', 'They\'re off')));
         else if (q && q.r) h += ldCard('<h3>' + ic('fire', 20) + esc(q.n) + ldTag(0, '', LDRES[q.r]) + '</h3><p class="lab">Is it still on?</p>' +
           (T.ready ? '' : settle) + row(hgo('heatoff', 'No').replace(' acc', ''), hgo('heater', 'Measure it again', !T.ready))) + row(stop, '');
         else if (q) h += ldCard('<h3>' + ic('fire', 20) + '<span>' + esc(q.n) + '</span>' + tip('If it heats on and off by itself, wait until it\'s heating before you tap Yes.') + '</h3><p class="lab">Is it running now?</p>' +
@@ -1806,18 +1824,20 @@
         else if (Date.now() - ldAsk.sent < 3000) h += ldCard('<p class="mut wait">Carrying on.</p>');   // no button under a double tap
         else h += ldCard('<p class="lab">Is everything off?</p>' + row(stop, go('next', 'Carry on')));
       }
-      h += ldCard('<h3>' + ic('bolt', 20) + now + (s === 'off' ? '<span class="ltag">Turning off</span>' : '') + '</h3>' + list + (s === 'off' ? row(stop, '') : '')) + doneList;
+      h += ldCard('<h3>' + ic('bolt', 20) + '<span><span>Total load</span> ' + now + '</span>' + (s === 'off' ? '<span class="ltag">Turning off</span>' : '') + '</h3>' + list + (s === 'off' ? row(stop, '') : '')) + doneList;
     } else if (s === 'heater') {
       ldAsk.hand = true;
       ldAsk.q = '';
-      h += ldCard('<h3>' + ic('fire', 20) + esc(T.name || '') + ldTag(T.ready, 'Steady', 'Settling') + '</h3><p class="huge">' + now + '</p><p class="mut">Turn it off at its own control. Wait for any fan to stop.</p>' +
+      h += ldCard('<h3>' + ic('fire', 20) + esc(T.name || '') + ldTag(T.ready, 'Steady', 'Settling') + '</h3>' + total + '<p class="mut">Turn it off at its own control. Wait for any fan to stop.</p>' +
         row(ldBtn('skip', 'Skip'), go('next', 'It has stopped', !T.ready)) + row(stop, ''));
+    } else if (/^(battery|items|pump)$/.test(s) && !x) {  // nothing left in this step
+      h += ldCard('<p class="mut wait">Carrying on.</p>' + row(stop, '')) + doneList;
     } else if (s === 'battery') {
-      h += ldCard('<h3>' + ic(x ? x.icon : 'battery', 20) + (x ? esc(x.name) : 'Things with their own battery') + '</h3><p class="huge">' + now + '</p>' + settle + row(stop, ''));
+      h += ldCard('<h3>' + ic(x.icon, 20) + esc(x.name) + '</h3>' + total + settle + row(stop, ''));
     } else if (s === 'base') h += stepBase(T, now, row, stop);
     else if (s === 'items') {
       var run = T.stage === 'running';
-      h += ldCard('<h3>' + ic(x ? x.icon : 'bolt', 20) + (x ? esc(x.name) : '') + '<span class="ltag">' + (run ? 'Measuring' : T.stage === 'rest' ? 'Next' : 'Checking') + '</span></h3>' + adds +
+      h += ldCard('<h3>' + ic(x ? x.icon : 'bolt', 20) + (x ? esc(x.name) : '') + '<span class="ltag">' + (run ? 'Measuring' : T.stage === 'rest' ? 'Waiting' : 'Checking') + '</span></h3>' + adds +
         (run ? meter + '<p class="mut">' + secs + '</p>' : settle) + row(ldBtn('skip', 'Skip', '', !/^(going_on|running)$/.test(T.stage)), stop));
       var did = {}, next = '';
       T.results.forEach(function (r) { if (r.o && !r.p) did[r.o] = 1; });
@@ -1857,18 +1877,20 @@
       ldAct('start', ldForm('val', ldKeys().map(function (k) { return k + '=' + ldChoice(k).c; }).concat('power=' + ldPower, 'wifi=' + ldWifi, ldPump ? 'pump=' + ldPump : []).join(';')));
     }
     else if (n === 'startadd') {
-      var add = ldKeys().filter(function (k) { return ldAdd[k] && /[mbp]/.test(ld.loads[k].c); }).concat(ldOwn.length ? 'own' : []), mine = ldOwn;
+      var add = ldKeys().filter(function (k) { return ldAdd[k] && /[mbp]/.test(ld.loads[k].c); }).concat(ldAdd.h ? 'h' : [], ldAdd.w ? 'w' : [], ldOwn.length ? 'own' : []), mine = ldOwn;
       var picked = ldAdd; ldStarts(); ldOwn = mine; ldAdd = picked; ld.refused = '';
       ldAct('start', ldForm('val', ldKeys().map(function (k) { return k + '=' + ld.loads[k].c; }).concat('power=' + ld.power, 'wifi=' + ld.wifi, ldPump ? 'pump=' + ldPump : [], 'add=' + add.join(',')).join(';')), '', function () { if (ldRunning() && view === 'settings') { location.hash = 'steps'; window.scrollTo(0, 0); } });
     }
     else if (n === 'addown') {
-      var ow = (edit.ldown || '').trim();
+      var ow = ldTyped((edit.ldown || '').trim());
       if (!ow) { say('Give it a name first.'); return; }
-      if (ldOwn.indexOf(ow) < 0) ldOwn.push(ow);
+      if (ldHeatKey(ow)) ldAdd[ldHeatKey(ow)] = true;
+      else if (ldOwn.indexOf(ow) < 0) ldOwn.push(ow);
       edit.ldown = '';
     }
     else if (n === 'pickit') {
-      if (ldItem.charAt(0) === '~') { if (ldOwn.indexOf(ldItem.slice(1)) < 0) ldOwn.push(ldItem.slice(1)); } else ldAdd[ldItem] = true;
+      if (ldItem.charAt(0) === '~' && ldHeatKey(ldItem.slice(1))) ldAdd[ldHeatKey(ldItem.slice(1))] = true;
+      else if (ldItem.charAt(0) === '~') { if (ldOwn.indexOf(ldItem.slice(1)) < 0) ldOwn.push(ldItem.slice(1)); } else ldAdd[ldItem] = true;
       location.hash = 'settings/measure'; window.scrollTo(0, 0);
     }
     else if (n === 'forgetit') { if (confirm('Forget this figure? Openarc learns it again as you use it.')) ldAct('forget', ldForm('out', ldItem), 'Forgotten.'); }
@@ -1893,7 +1915,7 @@
       if (nw) { ldNames[nw] = true; edit.ldadd = ''; }
       ldAct('base', ldForm('text', Object.keys(ldNames || {}).filter(function (k) { return ldNames[k]; }).join('\n')));
     }
-    else if (n === 'item') { var it = (edit.lditem || '').trim(); if (it) { edit.lditem = ''; ldAct('item', ldForm('text', it)); } else say('Give it a name first.'); }
+    else if (n === 'item') { var it = ldTyped((edit.lditem || '').trim()); if (it) { edit.lditem = ''; ldAct('item', ldForm('text', it)); } else say('Give it a name first.'); }
     else if (n === 'leave') { if (confirm('Leave things as they are now? Anything still off stays off, including a fridge.')) ldAct('leave'); }
     else if (n === 'close') { ldStarts(); ldPower = ldWifi = ldPump = ''; ldPick = {}; ldAct('close'); location.hash = 'settings/loads'; }
     else if (n === 'auto') { if (confirm('Forget the figure you saved for always on? Openarc works it out by itself.')) ldAct('auto', '', 'Working it out again.'); }

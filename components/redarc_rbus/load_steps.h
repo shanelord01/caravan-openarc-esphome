@@ -34,7 +34,7 @@ class LoadSteps {
   // "choices" is "module.output=letter;" for every output in use, with m (measure), f (fridge), b (own
   // battery), p (water pump), k (keep on) and l (leave alone), and "power=" and "wifi=" with the output each one gets
   // its power from, or "none". With "add=3.4,3.7" only those outputs are measured, once the baseline is
-  // confirmed, and "own" among them is for things that have no switch.
+  // confirmed. "h" among them is a heater, "w" hot water, and "own" other things that have no switch.
   // Returns why it can't start, or nullptr.
   const char *start(const std::string &choices);
   void action(const std::string &act, const std::string &val, const std::string &text);
@@ -137,6 +137,9 @@ class LoadSteps {
   void begin_item_(uint8_t idx);
   bool linked_(uint8_t idx, bool on);
   bool stayed_();
+  uint64_t battery_todo_() const;  // with their own battery, still to go off
+  uint64_t pump_todo_() const;     // water pumps still to measure with a tap open
+  uint8_t shown_() const;          // the output this step is about, or 0xFF
   uint64_t one_by_one_() const { return (this->chosen_(CHOICE_MEASURE) | this->chosen_(CHOICE_PUMP)) & this->picked_; }
   void restore_loop_(uint32_t now);
   float baseline_(const LoadSplit::Window &w);
@@ -159,6 +162,7 @@ class LoadSteps {
   bool lost_{false};      // the display or the unit was away, so a change may have been missed
   bool adding_{false};    // only what the owner picked is measured
   bool own_{true};        // and things without a switch
+  uint8_t heat_{0};       // and, when adding, LoadSplit::HAS_HEATER and HAS_HOT_WATER
   bool same_{false};      // the baseline is as it was saved
   bool restless_{false};  // the load didn't hold still for the last item
   uint8_t item_{0xFF};
