@@ -2061,11 +2061,11 @@
   }
   // The saved rain position: how the van sat when the roof drained well. Saving needs a reading, clearing doesn't.
   function lvRain(live) {
-    var r = lv && lv.rain, off = level() < 2 ? ' disabled' : '';
-    if (!r) return live ? '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain</b></p><button class="b" data-act="lv" data-n="rain-save" aria-label="Save rain position"' + off + '>Save</button></div></section>' : '';
+    var r = lv && lv.rain, off = level() < 2 ? ' disabled' : '', about = tip('Save how the van sits when rain runs off the roof well, so you can match it next time.');
+    if (!r) return live ? '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain</b>' + about + '</p><button class="b" data-act="lv" data-n="rain-save" aria-label="Save rain position"' + off + '>Save</button></div></section>' : '';
     var s = r.side, f = r.front, a = s.by || s.deg, b = f.by || f.deg, side = s.lean === 'left' ? 'Left ' + a : 'Right ' + a, nose = f.nose === 'down' ? 'down ' + b : 'up ' + b;
     var t = s.lean ? f.nose ? side + ', nose ' + nose : side : f.nose ? 'Nose ' + nose : 'Level';
-    return '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain</b><span>' + esc(t) + '</span></p>' + (live && r.here ? '<em role="img" aria-label="Sitting at this position">' + ic('check', 24) + '</em>' : '') +
+    return '<section class="lvp"><div>' + ic('rain', 26) + '<p><b>Rain</b>' + about + '<span class="at">' + esc(t) + '</span></p>' + (live && r.here ? '<em role="img" aria-label="Sitting at this position">' + ic('check', 24) + '</em>' : '') +
       '<button class="b" data-act="lv" data-n="rain-more" aria-label="Change rain position" aria-expanded="' + lvMore + '">' + ic('more', 22) + '</button></div>' +
       (lvMore ? '<div class="row"><button class="b" data-act="lv" data-n="rain-clear"' + off + '>Clear</button><button class="b" data-act="lv" data-n="rain-save"' + (live ? off : ' disabled') + '>Save new</button></div>' : '') + '</section>';
   }
@@ -3715,7 +3715,7 @@
     '.lv>.seg{margin-bottom:8px}.lvz{padding:22px 4px 18px}.lvz+.lvz{border-top:1px solid var(--edge)}.lvr{display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px}.lvr p{margin:0;font-size:19px;font-weight:600}' +
     '.lvn{display:block;font-size:60px;line-height:1.05;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums}.lvn small{font-size:28px;font-weight:500;letter-spacing:0;margin-left:5px}.lvs{text-align:right;color:var(--mut);font-size:17px;line-height:1.4;padding-bottom:8px}.lvs i{display:block;font-style:normal}' +
     '.lvz.big{padding-top:40px}.lvz.big .lvd{max-width:400px}.lvz.big .lvr{margin-top:28px}.lvz.big .lvr p{font-size:22px}.lvz.big .lvn{font-size:92px}.lvz.big .lvn small{font-size:36px}.lvf{margin-top:20px}.lvf p{margin:0;color:var(--mut);font-size:16px}.lvf .row .b{min-height:48px}' +
-    '.lvp{padding:14px 4px;border-top:1px solid var(--edge)}.lvp>div{display:flex;align-items:center;gap:12px;min-height:48px}.lvp>div>svg{flex:none;color:var(--mut)}.lvp p{flex:1;min-width:0;margin:0;font-size:17px}.lvp p b{font-weight:600}.lvp p span{display:block;color:var(--mut);font-size:15px;margin-top:2px}.lvp em{display:grid;color:var(--lva)}.lvp .b{min-width:48px;min-height:44px;margin:0}.lvp .row{margin-top:10px}.lvp .row .b{flex:1}' +
+    '.lvp{position:relative;padding:14px 4px;border-top:1px solid var(--edge)}.lvp>div{display:flex;align-items:center;gap:12px;min-height:48px}.lvp>div>svg{flex:none;color:var(--mut)}.lvp p{flex:1;min-width:0;margin:0;font-size:17px}.lvp p b{font-weight:600}.lvp p .at{display:block;color:var(--mut);font-size:15px;margin-top:2px}.lvp .tip{padding:13px;margin:-13px -13px -13px -8px}.lvp .tipb{bottom:calc(100% - 8px);left:0;right:0;margin:0}.lvp em{display:grid;color:var(--lva)}.lvp .b{min-width:48px;min-height:44px;margin:0}.lvp .row{margin-top:10px}.lvp .row .b{flex:1}' +
     '.lvm{padding:36px 4px 8px}.lvm h2{margin:0;font-size:26px;color:var(--tx);letter-spacing:-.01em}.lvm p{margin:6px 0 20px;color:var(--mut);font-size:16px}' +
     'label.lvi{display:flex;align-items:center;gap:8px;font-size:16px;margin:0;padding:12px 0 0}.lvi span{flex:1}.lvi input{width:110px;margin:0;text-align:right}.lvi em{font-style:normal;color:var(--mut);width:28px}' +
     'a.b{display:block;box-sizing:border-box;text-align:center;text-decoration:none}' +
