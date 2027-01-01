@@ -207,6 +207,7 @@ Each reading's unit is in its `state` text, and in `uom` with `?detail=all`. `Ba
 | Entity | Format |
 |---|---|
 | `Charging Stage` | One of: Not Charging, Desulphation, Soft Start, Boost, Absorption, Battery Test, Equalise, Float, Maintenance, Recovery, Charge Back, Limp Mode (Battery Not Configured) |
+| `Battery Time Status` | What to say about the battery's time: `Time left` (minutes in `Battery Time Left`), `Over 2 days left`, `Time to full` (minutes in `Battery Time to Full`), `Charging slowly`, `Holding steady`, `Working it out`, `Timing a charge` (a lead-acid battery's first full charge), `Nearly full`, `Full`, `Over 2 days to full`, `At or under cutoff`. Empty when it can't be known. These words won't change. Use a time only with its own status. `Battery Cutoff` (number) is the charge the time left counts down to ([how it works](battery-time.md)) |
 | `Active Faults` | `None`, or faults joined with `; `, each as `Title (0x0210)` |
 | `Battery Hourly Log` | Comma separated, newest first. %, one an hour, about 24 hours. 250 means the battery was calibrating |
 | `Battery Daily Lowest Log`, `Battery Daily Highest Log` | As above, one a day, about 30 days |

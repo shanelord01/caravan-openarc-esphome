@@ -26,6 +26,7 @@ Switches and tanks are read from RedVision, so it isn't tied to one brand. [Temp
 
 - **Battery and charging:** charge level, voltage, current and charging stage, with mains, vehicle and solar input.
 - **History:** hourly charge for the last 24 hours, daily highs and lows for a month, and solar by day and hour.
+- **Battery time:** how long the battery lasts at current use, and when it will be full. [How it works](docs/battery-time.md)
 - **Loads:** what's drawing power now, and estimated energy use per switch for the Home Assistant Energy dashboard. [How it works](docs/loads.md).
 - **Water:** tank levels, with a warning when water is low or grey water is nearly full.
 - **Switches and dimming:** lights, pumps, fridge, inverter and other outputs. Rename, hide or change the icon of any switch, and set brightness on lights that dim.

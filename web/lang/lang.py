@@ -26,7 +26,7 @@ PH = re.compile(r'\{(\w+)\}')
 SAMPLE = re.compile(r'^(Module \d|Rogue \d|Water Tank \d|Grey Water$|Bed Light|Kitchen Light|Lounge Light|'
                     r'Toilet Light|External Lights|Ceiling Lights Master|Fresh Water Pump|Fridge$|Inverter$|'
                     r'Starlink$|GPS$|Apple TV$|Demo caravan|Zone RV|Lounge tablet|\w+ chart$|http|tskey|D4:|'
-                    r'\d\d/\d\d/\d{4}|\d{1,2}:\d\d)')
+                    r'\d\d/\d\d/\d{4}|\d{1,2}:\d\d|[\d.]+ (min|h)( \d+ min)?$)')
 NUMBER = re.compile(r'^[+\-]?[\d.,/:% ]+\s*(A|Ah|V|W|Wh|kWh|times|days ago|hours ago|on)?$')
 
 # Text with a number or name in it, as a pattern: (what the demo shows, the key to use).
@@ -64,6 +64,9 @@ PATTERNS = [
     (r'^[\d.]+ A when it starts$', '{amps} when it starts'),
     (r'^AC limit .* A$', 'AC limit {n} A'),
     (r'^Off after .*$', 'Off after {time}'),
+    (r'^[\d.]+ (min|h)( \d+ min)? left$', '{time} left'),
+    (r'^To \d+% at current use$', 'To {n}% at current use'),
+    (r'^At or under \d+%$', 'At or under {n}%'),
 ]
 # Messages built from parts in caravan_ui.js, which the demo does not show.
 EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. Try again.', '{name} on', '{name} nearly full',
@@ -107,7 +110,8 @@ EXTRA = ['{name} is on again.', '{name} is off again.', '{name} did not switch. 
          "The download wasn't version {version} for this unit, so it wasn't installed.",
          "The file wasn't for this unit, so it wasn't installed.",
          'Refused {date}.',
-         'Timezone: {zone}.']
+         'Timezone: {zone}.',
+         '{time} left', 'To {n}% at current use', 'To empty at current use', 'To cutoff at current use', 'At or under {n}%', 'Full', 'Using']
 
 
 def load(p):

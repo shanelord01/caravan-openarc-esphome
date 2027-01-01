@@ -13,6 +13,8 @@ Home Assistant finds the unit by itself when both are on the same network.
 |---|---|
 | Battery State of Charge, Voltage, Current, Power, Temperature | The house battery |
 | Load Current | What the loads are drawing |
+| Battery Time Status, Battery Time Left, Battery Time to Full | How long the battery lasts at current use, or until it is full, in minutes ([how it works](battery-time.md)) |
+| Battery Cutoff | The charge the time left counts down to, 0 to 90%. Starts at 20% for lithium and 50% for other types |
 | Mains, Car (shown as Vehicle on the page) and Solar Charging; Mains Input Voltage and Current; Solar Voltage, Current and Power | Charging sources |
 | Charging Stage, Charger Output Current | The charger |
 | Solar Energy Today, Solar Energy Yesterday | Solar energy in Wh. Solar Energy Today works in the Energy dashboard |

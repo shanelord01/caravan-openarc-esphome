@@ -218,7 +218,7 @@ page_events:
 
 external_components:
   - source: ${components_source}
-    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update, update_guard, page_events]
+    components: [redarc_rbus, tailscale, caravan_auth, caravan_wifi, crash_report, webasto_ac, lean_update, update_guard, page_events, battery_time]
     refresh: 0s
 
 esp32_ble:
@@ -692,6 +692,28 @@ sensor:
       name: "Charger Output Current"
       id: charger_out_a
 
+# How long the battery lasts at current use, down to the cutoff, and when it is full. The cutoff
+# starts from the battery type (lithium 20%, others 50%) and the owner can change it.
+battery_time:
+  state_of_charge: bat_soc
+  current: bat_current
+  charger_output_current: charger_out_a
+  capacity: battery_capacity_n
+  battery_type: battery_type_s
+  mains_active: ac_active
+  car_active: dc_active
+  solar_active: solar_active
+  solar_hourly_log: solar_hourly
+  status:
+    name: "Battery Time Status"
+  time_left:
+    name: "Battery Time Left"
+  time_to_full:
+    name: "Battery Time to Full"
+  cutoff:
+    name: "Battery Cutoff"
+    mode: box
+
 binary_sensor:
   # Hold the button on the unit for 10 seconds, then let go: clears the page password and backup codes.
   - platform: gpio
@@ -787,4 +809,5 @@ text_sensor:
       entity_category: diagnostic
     solar_hourly_log:
       name: "Solar Hourly Log"
+      id: solar_hourly
       entity_category: diagnostic

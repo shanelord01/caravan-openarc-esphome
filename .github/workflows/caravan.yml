@@ -79,6 +79,11 @@ jobs:
           # A unit never frees the load split, so neither does the test.
           ASAN_OPTIONS=detect_leaks=0 "$RUNNER_TEMP/load_split_test" tests/data/load_replay.txt
 
+      - name: Test the battery time
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -o "$RUNNER_TEMP/battery_time_test" tests/battery_time_test.cpp
+          "$RUNNER_TEMP/battery_time_test"
+
       - name: Build
         run: python3 tools/build_release.py "dev-${GITHUB_SHA::7}" --out "$RUNNER_TEMP/release"
 

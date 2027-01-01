@@ -12,6 +12,7 @@ select:
       entity_category: config
     battery_type:
       name: "Battery Type"
+      id: battery_type_s
       entity_category: config
     night_mode:
       name: "Night Mode"
@@ -19,7 +20,7 @@ select:
 number:
   - platform: redarc_rbus
     redarc_rbus_id: redarc_hub
-    battery_capacity: {name: "Battery Capacity", mode: box}
+    battery_capacity: {name: "Battery Capacity", id: battery_capacity_n, mode: box}
     battery_current_limit: {name: "Battery Current Limit", mode: box}
     low_soc_alarm: {name: "Low SOC Alarm", mode: box}
     low_voltage_alarm: {name: "Low Voltage Alarm", mode: box}

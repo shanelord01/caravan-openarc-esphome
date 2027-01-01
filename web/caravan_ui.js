@@ -840,24 +840,51 @@
   }
   // The battery monitor is working out the charge again (after a new battery or a capacity change).
   function calibrating() { return isOn(find(/^battery calibrating$/i, 'binary_sensor')); }
+  // How long the battery lasts at current use, or until it is full, in the unit's own words: [title, detail].
+  // Null on firmware that doesn't work it out, and when there is nothing to add, such as a full battery.
+  // The apps word it the same way (testdata/battery-time.json in their repository).
+  function batteryTime(cur) {
+    var c = find(/^battery cutoff$/i, 'number'), cut = c ? typeof c.value === 'number' ? c.value : parseFloat(c.state) : NaN;
+    var left = num(/^battery time left$/i), full = num(/^battery time to full$/i);
+    var use = (!isFinite(cut) ? 'To cutoff' : cut > 0 ? 'To ' + cut + '%' : 'To empty') + ' at current use';
+    function time(m) {   // the unit has rounded it: "55 min", "1 h 10 min", "9.5 h", "18 h"
+      if (m === null || m <= 0) return '';
+      if (m < 120) return m < 60 ? m + ' min' : '1 h' + (m > 60 ? ' ' + (m - 60) + ' min' : '');
+      return (m < 600 ? Math.round(m / 30) / 2 : Math.round(m / 60)) + ' h';
+    }
+    switch (txt(/^battery time status$/i)) {
+      case 'Time left': return time(left) ? [time(left) + ' left', use] : null;
+      case 'Over 2 days left': return ['Over 2 days left', use];
+      case 'Time to full': return time(full) ? [time(full), 'Until full'] : null;
+      case 'Charging slowly': return ['Charging slowly', 'On solar alone'];
+      case 'Holding steady': return ['Holding steady', 'Charging matches use'];
+      case 'Working it out': return ['Working it out', cur > 0 ? 'Waiting for a steady charge' : 'Waiting for steady use'];
+      case 'Timing a charge': return ['Timing this charge', 'Shows a time after one full charge'];
+      case 'Nearly full': return ['Nearly full', 'Finishing charge'];
+      case 'Over 2 days to full': return ['Over 2 days to full', 'At this rate'];
+      case 'At or under cutoff': return [!isFinite(cut) ? 'Battery low' : cut > 0 ? 'At or under ' + cut + '%' : 'Battery empty', 'Needs charging'];
+    }
+    return null;
+  }
   function battery() {
     var soc = num(/state of charge|battery so[ch]/i), cur = num(/^battery current$/i), load = num(/^load current$/i);
     var v = soc === null ? 0 : Math.max(0, Math.min(100, soc)), R = 52, L = 2 * Math.PI * R;
     var ring = '<svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="' + R + '" class="rt"/>' +
       '<circle cx="60" cy="60" r="' + R + '" class="rv' + (soc !== null && soc <= 25 ? ' low' : '') + '" stroke-dasharray="' + (L * v / 100).toFixed(1) + ' ' + L.toFixed(1) + '"/></svg>';
-    var hist = hasHistory(), ls = loadSplit();
+    var hist = hasHistory(), ls = loadSplit(), time = batteryTime(cur);
     var histBtn = '<button class="hl" data-act="view" data-n="history">' + ic('chart', 16) + 'History' + ic('next', 16) + '</button>';
-    return '<section class="glass bat' + (ls ? ' ls' : '') + (hist && !(ls && loadsOpen) ? ' tap" data-act="view" data-n="history' : '') + '">' +
+    // History on the left and Loads on the right, under everything else, as in the apps.
+    var foot = hist || ls ? '<div class="bfoot">' + (hist ? histBtn : '<i></i>') +
+      (ls ? '<button class="hl" data-act="view" data-n="loads">' + ic('list', 16) + 'Loads' + ic('next', 16) + '</button>' : '') + '</div>' : '';
+    return '<section class="glass bat' + (foot ? ' ls' : '') + (hist && !(ls && loadsOpen) ? ' tap" data-act="view" data-n="history' : '') + '">' +
       '<div class="rw">' + ring + '<div class="rl"><b>' + (soc === null ? '--' : Math.round(soc)) + '<small>%</small></b><span>' + (calibrating() ? 'Calibrating' : 'Battery') + '</span></div></div>' +
-      '<div class="kv">' +
+      '<div class="kv">' + (time ? '<div class="btime"><b>' + time[0] + '</b><span>' + time[1] + '</span></div>' : '') +
       kv(fmt(num(/^battery voltage$/i), 1, ' V'), 'Voltage') +
-      kv(cur === null ? '--' : (cur > 0 ? '+' : '') + cur.toFixed(1) + ' A', cur !== null && cur > 0 ? 'Charging' : 'Using') +
+      kv(cur === null ? '--' : (cur > 0 ? '+' : '') + cur.toFixed(1) + ' A', txt(/^battery time status$/i) === 'Full' ? 'Full' : cur !== null && cur > 0 ? 'Charging' : 'Using') +
       (ls ? '<button class="kvb" data-act="loadsopen" aria-expanded="' + loadsOpen + '"><b>' + ls.total.toFixed(1) + ' A</b><span>Loads' +
         ic(loadsOpen ? 'up' : 'down', 14) + '</span></button>' : kv(fmt(load, 1, ' A'), 'Loads')) +
-      kv(esc(txt(/charging stage/i) || '--'), 'Stage') +
-      (hist && !(ls && loadsOpen) ? histBtn : '') + '</div>' +
-      (ls && loadsOpen ? splitRow(ls) + '<div class="bfoot"><button class="hl" data-act="view" data-n="loads">More detail' + ic('next', 16) + '</button>' +
-        (hist ? histBtn : '') + '</div>' : '') + '</section>';
+      kv(esc(txt(/charging stage/i) || '--'), 'Stage') + '</div>' +
+      (ls && loadsOpen ? splitRow(ls) : '') + foot + '</section>';
   }
   // The load split, opened under the battery figures by tapping Loads: a bar, then each switch
   // that is on with what it draws, biggest first, and the mixed rest.
@@ -2085,8 +2112,22 @@
       (rows.length ? '<p class="lab">Always-on circuits, current state</p><ul>' + rows.join('') + '</ul>' : '') + '</details>';
   }
   function advVal(r) { var k = r[0] + '/' + r[1]; return adv[k] !== undefined ? adv[k] : advNow(r); }
+  // The charge the time left counts down to. The unit keeps it: nothing on the display changes.
+  function cutoffCard() {
+    var e = find(/^battery cutoff$/i, 'number');
+    if (!e) return '';
+    var cur = typeof e.value === 'number' ? e.value : parseFloat(e.state), l = [];
+    for (var v = 0; v <= 90; v += 5) l.push(v);
+    if (isFinite(cur) && l.indexOf(cur) < 0) l.push(cur);   // set to something between from Home Assistant
+    l.sort(function (a, b) { return a - b; });
+    return '<h2>Time left</h2><section class="glass card"><label>Count down to<select data-act="numsel" data-n="' + esc(e.name) + '">' +
+      (isFinite(cur) ? '' : '<option value="">Not read yet</option>') +
+      l.map(function (v) { return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + v + '%</option>'; }).join('') + '</select></label>' +
+      '<p class="mut">Starts at 20% for lithium and 50% for other types. It only changes the time shown. If your system turns things off at a higher charge, set the same here.</p>' +
+      '</section><h2>RedVision</h2>';
+  }
   function advCard(k) {
-    var h = '';
+    var h = k === 'battery' ? cutoffCard() : '';
     ADV.filter(function (c) { return c[0] === k; }).forEach(function (c) {
       var rows = c[2].filter(function (r) { return advNow(r) !== null; });
       if (!rows.length) return;
@@ -3315,7 +3356,8 @@
     '.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 0 auto}.seg{display:flex;background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:3px}.seg button{flex:1;border:0;background:none;padding:9px;border-radius:11px;font-size:14px}.seg button.sel{background:var(--acc);color:#fff}.keepl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.keepl button{border:1px solid var(--edge);background:var(--field);padding:8px 12px;border-radius:12px;font-size:14px}.keepl button.sel{background:var(--acc);border-color:var(--acc);color:#fff}' +
     '.wf{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.wn{width:28px;height:28px;border-radius:50%;background:var(--field);display:grid;place-items:center;font-size:13px;margin-top:12px;flex:none}.wf>div{flex:1}' +
     '.b.wide{display:flex;width:100%;margin-top:14px}.b.sm{padding:7px 12px;font-size:13px;margin:0;flex:none}' +
-    '.bat.ls{flex-wrap:wrap;align-items:flex-start}.bfoot{flex:0 0 100%;display:flex;justify-content:space-between;gap:8px}' +
+    '.btime{grid-column:1/-1}.kv .btime b{font-size:24px;font-weight:700;line-height:1.15;letter-spacing:-.01em}.kv .btime span{font-size:13px}' +
+    '.bat.ls{flex-wrap:wrap}.bfoot{flex:0 0 100%;display:flex;justify-content:space-between;gap:8px}' +
     '.kvb{display:block;margin:0;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}' +
     '.kvb span{display:inline-flex;align-items:center;gap:2px;color:var(--acc);font-weight:600}' +
     '.lsplit{flex:0 0 100%;margin-top:14px;padding-top:12px;border-top:1px solid var(--edge)}' +
@@ -3326,7 +3368,7 @@
     '.lchips{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}.lchips button{padding:8px 14px;border-radius:20px;border:1px solid var(--edge);background:var(--field);font-size:14px}.lchips .on{background:var(--acc);color:#fff}' +
     '.linset{background:var(--field);border-radius:14px;padding:6px 12px;margin-top:8px}.lx{border:0;background:none;color:var(--mut);padding:4px;vertical-align:middle}.b:disabled{opacity:.45}' +
     '.lbar{display:flex;gap:3px;height:12px;border-radius:6px;overflow:hidden;margin:0 0 6px}.lbar i{background:var(--acc);min-width:3px}' +
-    '.lrow .dot{width:10px;height:10px;border-radius:3px;background:var(--acc);flex:0 0 auto}.bfoot .hl{margin-top:8px}' +
+    '.lrow .dot{width:10px;height:10px;border-radius:3px;background:var(--acc);flex:0 0 auto}' +
     '.lrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--edge)}.lrow:last-child{border:0}.lrow>svg{color:var(--lc,var(--acc));flex:0 0 auto}' +
     '.lrow span{flex:1;min-width:0}.lrow small{color:var(--mut)}.lrow em{font-style:normal;color:var(--mut);font-size:13px;min-width:52px;text-align:right}.lrow em.w{min-width:0}.lrow.mut span{color:var(--mut)}' +
     'main.pg{max-width:680px;margin-left:auto;margin-right:auto}header:has(+main.pg){max-width:680px;margin-left:auto;margin-right:auto}main.pg>.card:first-child{margin-top:0}main.pg>.card>.mut:first-child,main.pg>.card>.lab:first-child,main.pg>.card>label:first-child,main.pg>.card>.acr:first-child{margin-top:0}main.pg>.card>.acr:first-child{border-top:0;padding-top:0}' +

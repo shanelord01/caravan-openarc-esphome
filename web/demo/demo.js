@@ -68,6 +68,9 @@
   add('text_sensor', 'Bluetooth Last Disconnect', 'never');
   add('text_sensor', 'Active Faults', 'None');
   add('text_sensor', 'Charging Stage', 'Bulk');
+  add('text_sensor', 'Battery Time Status', '');
+  add('sensor', 'Battery Time Left', null, { uom: 'min' });
+  add('sensor', 'Battery Time to Full', null, { uom: 'min' });
   add('text_sensor', 'Switch Names', NAMES.map(function (n) { return n[0] + '=' + n[1]; }).join('; '));
   add('text_sensor', 'Fixed Channels', '');
   // "?master=off" in the demo's address shows the page with RedVision's Master Switch holding
@@ -129,7 +132,7 @@
   add('number', 'Pairing Code', 0, { uom: '' });
   add('number', 'Check Every', saved.num['Check Every'] !== undefined ? saved.num['Check Every'] : 5, { uom: 'min' });
   // RedVision settings, at the values of a typical van.
-  [['Battery Capacity', 400, 'Ah'], ['Battery Current Limit', 100, 'A'], ['Low SOC Alarm', 15, '%'], ['Low Voltage Alarm', 10.5, 'V', 1],
+  [['Battery Capacity', 400, 'Ah'], ['Battery Current Limit', 100, 'A'], ['Low SOC Alarm', 15, '%'], ['Battery Cutoff', 20, '%'], ['Low Voltage Alarm', 10.5, 'V', 1],
     ['Vehicle Current Limit', 50, 'A'], ['AC Current Limit', 10, 'A', 1], ['Storage AC Limit', 5, 'A', 1]].forEach(function (n) {
     add('number', n[0], saved.num[n[0]] !== undefined ? saved.num[n[0]] : n[1], { uom: n[2], dp: n[3] || 0 });
   });
@@ -225,6 +228,19 @@
   function log(level, tag, text) { emit('log', '[' + stamp() + '][' + level + '][' + tag + ']: ' + text); }
 
   /* ----------------------------------------------------------- simulation */
+  // The unit goes by the last hour. Here the fridge's cycles are evened out instead.
+  function batteryTime(load, solar) {
+    var amps = (sim.soc >= 99.5 ? 0 : solar / 13.6) - load + (on('50.17') ? sim.fridge - 1.8 : 0);
+    var cut = parseFloat(E['number/Battery Cutoff'].v), h = 0, st;
+    if (amps < -0.5) { h = 400 * (sim.soc - cut) / 100 / -amps; st = h <= 0 ? 'At or under cutoff' : h > 48 ? 'Over 2 days left' : 'Time left'; }
+    else if (sim.soc >= 99.5) st = 'Full';
+    else if (amps < 0.5) st = 'Holding steady';
+    else { h = 400 * (100 - sim.soc) / 100 / amps; st = sim.soc >= 98 ? 'Nearly full' : h > 4 ? 'Charging slowly' : 'Time to full'; }
+    var step = h < 2 ? 5 : h < 10 ? 30 : 60, m = Math.max(5, Math.round(h * 60 / step) * step);
+    if (st === 'Time left') set('sensor/Battery Time Left', m);
+    if (st === 'Time to full') set('sensor/Battery Time to Full', m);
+    set('text_sensor/Battery Time Status', st);
+  }
   function tick() {
     sim.t += 1;
     var solar = Math.max(0, 260 + 60 * Math.sin(sim.t / 40) + (Math.random() * 30 - 15));
@@ -262,6 +278,7 @@
     set('sensor/Wi-Fi Signal', -54 - Math.round(Math.random() * 4));
     set('sensor/Bluetooth Signal', -60 - Math.round(Math.random() * 5));
     set('text_sensor/Charging Stage', sim.soc >= 99.5 ? 'Float' : batt > 0 ? 'Bulk' : 'Not Charging');
+    batteryTime(load, solar);
     tankKeys.forEach(function (k) { set('sensor/' + slotName(k), Math.round(sim.tank[k])); });
     if (sim.t % 5 === 0) log('D', 'redarc_rbus', 'Battery ' + sim.soc.toFixed(1) + '% ' + volts.toFixed(2) + ' V, ' + batt.toFixed(1) + ' A');
     if (sim.t % 5 === 0) emit('ping', '');
