@@ -96,7 +96,7 @@ switch:
             return;
           }
           id(storage_restored) = true;
-          if (id(loads).steps_switching()) {
+          if (id(loads).steps_busy()) {
             ESP_LOGW("storage", "Step by step is running: storage profile not changed");
             id(redarc_hub).resend_state(id(storage_profile));
             return;
@@ -120,7 +120,6 @@ switch:
             id(storage_profile).publish_state(false);
             return;
           }
-          id(loads).end_asking();  // everything is about to go off
           id(ac_limit).set_held(true);
           if (!std::isnan(id(storage_ac).state))
             id(ac_limit).apply(id(storage_ac).state);

@@ -149,7 +149,7 @@ update_guard:
   automatic:
     time_id: unit_clock
     # Not during Step by step: the restart would leave things off for longer.
-    enabled: "return id(automatic_updates).state && !id(loads).steps_switching();"
+    enabled: "return id(automatic_updates).state && !id(loads).steps_busy();"
     timezone_known: "return id(unit_timezone).state.find('|') != std::string::npos;"
 
 switch:

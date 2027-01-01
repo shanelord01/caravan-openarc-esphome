@@ -21,7 +21,7 @@ namespace redarc_rbus {
 // is saved in flash before anything is switched. However it ends, the item being measured goes off
 // and what was on goes back on, fridge first, as soon as the display link and master power allow, also
 // after a restart. It ends once the modules still report that 12 s after the last command. The link to
-// the display is held until then, but not while the owner is asked about the rest.
+// the display is held until then.
 //
 // It exists only while it runs, and until its results are closed.
 class LoadSteps {
@@ -33,10 +33,10 @@ class LoadSteps {
   void resume();
   // "choices" is "module.output=letter;" for every output in use, with m (measure), f (fridge), b (own
   // battery), p (water pump), k (keep on) and l (leave alone), and "power=" and "wifi=" with the output each one gets
-  // its power from, or "none". With "only", just that output is measured, and choices are as saved.
-  // With "hand" as the choices, nothing is switched: the owner measures things that have no switch.
+  // its power from, or "none". With "add=3.4,3.7" only those outputs are measured, once the baseline is
+  // confirmed, and "own" among them is for things that have no switch.
   // Returns why it can't start, or nullptr.
-  const char *start(const std::string &choices, uint8_t only);
+  const char *start(const std::string &choices);
   void action(const std::string &act, const std::string &val, const std::string &text);
   void loop(uint32_t now);
   void changed(uint8_t idx, bool on);  // an output changed, by this or anything else
@@ -46,14 +46,7 @@ class LoadSteps {
   bool measuring() const { return this->step_ < RESTORE; }
   // Is its time nearly up? The owner can add more.
   bool ending() const { return this->measuring() && this->left_(millis()) <= MORE_MS; }
-  // Is the owner asked whether to turn the rest back on?
-  bool asking() const { return this->step_ == ASK; }
-  void end_asking() { this->finish_(); }  // without an answer: what is still off is shown to people
-  // The first fridge this turned off that its module doesn't report as on, or 0xFF.
-  uint8_t fridge_off() const { return this->fridge_off_; }
-  // The same, once it should have been back on: people are told.
-  uint8_t fridge_stuck() const;
-  void json(std::string &j, bool names) const;
+  void json(std::string &j, bool names, bool admin) const;
   size_t results() const { return this->results_.size(); }
 
  protected:
@@ -75,7 +68,6 @@ class LoadSteps {
     HAND_BACK, // the owner turns it off
     HAND_END,  // and the load settles
     RESTORE,
-    ASK,       // the fridge is back, and it has been long: ask about the rest
     DONE,
   };
   enum Stage : uint8_t { REST, GOING_ON, RUNNING, GOING_OFF, SETTLING };
@@ -91,7 +83,7 @@ class LoadSteps {
   };
   struct Record {
     uint32_t magic;
-    uint32_t started;  // Unix time, 0 if the clock wasn't set
+    uint32_t spare3;
     uint64_t was_on;
     uint64_t fridges;
     uint64_t measured; // turned on by this to measure them, and off before
@@ -133,7 +125,6 @@ class LoadSteps {
   void measured_(float after);
   bool save_record_(bool now);
   void finish_(bool told = false);
-  void look_();
   void tell_(uint8_t idx, char code);  // adds a result, once
   void note_left_on_();
   void drop_put_back_();
@@ -146,8 +137,12 @@ class LoadSteps {
   void begin_item_(uint8_t idx);
   bool linked_(uint8_t idx, bool on);
   bool stayed_();
-  uint64_t one_by_one_() const { return this->chosen_(CHOICE_MEASURE) | this->chosen_(CHOICE_PUMP); }
+  uint64_t one_by_one_() const { return (this->chosen_(CHOICE_MEASURE) | this->chosen_(CHOICE_PUMP)) & this->picked_; }
   void restore_loop_(uint32_t now);
+  float baseline_(const LoadSplit::Window &w);
+  void compare_(const LoadSplit::Window &w);
+  bool fridge_on_() const;
+  bool can_go_() const;
   void save_baseline_(const std::string &names);
   uint64_t chosen_(uint8_t choice) const;
   float too_small_() const { return std::max(0.1f, 2 * this->noise_); }
@@ -157,16 +152,15 @@ class LoadSteps {
   Step step_{OFF};
   Stage stage_{REST};
   bool closed_{false};
-  bool late_{false};      // restoring more than 30 minutes after the start
-  bool timed_{false};     // late_ has been worked out since it last had to wait
   bool resumed_{false};
-  bool go_on_{false};     // the owner said to put the rest back too
   bool disturbed_{false}; // another output changed during this measurement
   bool base_saved_{false};
   bool skip_{false};      // the owner skipped this item
   bool lost_{false};      // the display or the unit was away, so a change may have been missed
-  bool hand_{false};      // only things without a switch: nothing is turned on or off
-  uint8_t only_{0xFF};
+  bool adding_{false};    // only what the owner picked is measured
+  bool own_{true};        // and things without a switch
+  bool same_{false};      // the baseline is as it was saved
+  bool restless_{false};  // the load didn't hold still for the last item
   uint8_t item_{0xFF};
   uint8_t tries_{0};
   uint8_t base_block_{0xFF};  // an output that is on and not learned, so the baseline can't be saved
@@ -179,7 +173,7 @@ class LoadSteps {
   uint64_t recent_{0};    // those just now, going off
   uint32_t recent_ms_{0};
   uint32_t change_ms_{0};  // when any output this deals with last changed
-  uint8_t fridge_off_{0xFF};
+  uint64_t picked_{~0ULL};  // what is measured
   uint64_t done_{0};      // dealt with in this step
   uint64_t follow_{0};    // turned on by themselves with the item being measured
   uint64_t unfollow_{0};  // those that went off with it too
@@ -196,6 +190,8 @@ class LoadSteps {
   uint32_t end_ms_{0};    // of the item's time on
   float before_{NAN};
   float running_{NAN};
+  float base_{NAN};       // the baseline as it is now, while it is being confirmed
+  float was_{NAN};        // and as it was saved
   float noise_{0};        // how much the load moves by itself, with everything off
   std::string name_;
   bool always_{false};

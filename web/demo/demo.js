@@ -296,35 +296,46 @@
     loads[slot(k)] = { c: k === '50.17' ? 'f' : 'n' };
     if (DRAW[label[k]]) loads[slot(k)].a = DRAW[label[k]];
   });
-  loads[slot('48.17')].m = 1; loads[slot('48.17')].c = 'm'; loads[slot('48.17')].now = 1.2; loads[slot('48.17')].was = 1.9;
+  // ?loads=done: as it is after a run, with a few left.
+  if (/[?&]loads=done\b/.test(location.search)) {
+    switchKeys.forEach(function (k, i) { var l = loads[slot(k)]; if (l.c === 'f') return; l.c = PUMPS[k] ? 'p' : 'm'; l.a = PUMPS[k] ? 0.5 : drawOf(k); if (i % 7 !== 3) l.m = 1; if (PUMPS[k]) l.p = 4.5; });
+    feeds = { power: 'none', wifi: 'none', pump: 'one' }; savedBase = 0.5;
+  }
+  loads[slot('48.17')].m = 1; loads[slot('48.17')].c = 'm'; loads[slot('48.17')].now = 1.2; loads[slot('48.17')].was = loads[slot('48.17')].a || 1.9;
   function keyAt(s) { return switchKeys.filter(function (k) { return slot(k) === s; })[0]; }
   function loadNow() { return 0.5 + byHand + switchKeys.reduce(function (a, k) { return a + (on(k) ? drawOf(k) : 0); }, 0); }
   function showSplit(load) {
     var s = 'total=' + load.toFixed(2) + ';', rest = load, p = '';
     switchKeys.forEach(function (k) { if (on(k) && loads[slot(k)].a !== undefined) { rest -= drawOf(k); p += slot(k) + '=' + drawOf(k).toFixed(2) + ';'; } });
-    set('text_sensor/Load Split', s + 'mixed=' + Math.max(0, rest).toFixed(2) + ';base=0.50;' + p + (savedBase || test ? '' : on('50.17') ? 'hold=' + slot('50.17') + 'f;' : '') + 'steady=1;' + (test && !/^(restore|ask|done)$/.test(test.step) ? 'test=1;' + (test.ending ? 'ending=1;' : '') : ''));
+    set('text_sensor/Load Split', s + 'mixed=' + Math.max(0, rest).toFixed(2) + ';base=0.50;' + p + (savedBase || test ? '' : on('50.17') ? 'hold=' + slot('50.17') + 'f;' : '') + 'steady=1;' + (test && !/^(restore|done)$/.test(test.step) ? 'test=1;' : ''));
   }
+  function inAdd(k) { return test.add.split(',').indexOf(k) >= 0; }
+  var BASE = /[?&]base=more\b/.test(location.search) ? 1.3 : /[?&]base=less\b/.test(location.search) ? 0.2 : 0.5;   // what the next run finds
   function goTo(step, stage) { test.step = step; test.stage = stage || 'rest'; test.at = Date.now(); test.ready = 0; delete test.item; delete test.adds; }
   function testTick() {
     if (!test || test.step === 'done') return;
     var t = (Date.now() - test.at) / 1000, k, todo;
     test['for'] = Math.floor(t * 5); test.left = Math.max(0, 1800 + (test.extra || 0) - Math.floor((Date.now() - test.t0) / 200));
-    if (!/^(restore|ask|done)$/.test(test.step)) {
+    if (!/^(restore|done)$/.test(test.step)) {
       if (test.left <= 60) test.ending = 1; else delete test.ending;
-      if (test.was.some(function (x) { return loads[slot(x)].c === 'f' && !on(x); })) test.fridge_off = Math.floor((Date.now() - test.t0) / 200) + 1;
       if (!test.left) { stopTest('time'); return; }
-    } else { delete test.ending; delete test.fridge_off; }
+    } else delete test.ending;
     test.load = Math.round(loadNow() * 100) / 100;
-    var pick = function (c) { return switchKeys.filter(function (x) { return c.indexOf(loads[slot(x)].c) >= 0 && (!test.only || slot(x) === test.only); }); };
+    var pick = function (c) { return switchKeys.filter(function (x) { return c.indexOf(loads[slot(x)].c) >= 0 && (!test.add || c.indexOf('f') >= 0 || inAdd(slot(x))); }); };
     if (test.step === 'off') {
-      todo = pick('fmp').filter(on);
-      if (!todo.length) goTo(test.only ? (loads[test.only].c === 'b' ? 'battery' : 'items') : 'hand_off');
+      todo = switchKeys.filter(function (x) { return on(x) && (/[fmp]/.test(loads[slot(x)].c) || loads[slot(x)].c === 'b' && test.add && !inAdd(slot(x))); });
+      if (!todo.length) goTo('hand_off');
       else if (t > 1) { setSwitch(slotName(todo[0]), false); test.item = slot(todo[0]); test.at = Date.now(); }
-    } else if (/^(hand_off|heater|base|hand_on|pump_on)$/.test(test.step)) test.ready = t > 3 ? 1 : 0;
+    } else if (/^(hand_off|heater|base|hand_on|pump_on)$/.test(test.step)) {
+      test.ready = t > 3 ? 1 : 0;
+      delete test.base; delete test.was; delete test.same; delete test.go;
+      if (test.step === 'base' && test.add && savedBase && test.ready) { test.base = BASE; test.was = savedBase; if (Math.abs(BASE - savedBase) < 0.15) test.same = 1; }
+      if (test.step === 'base' && (!test.add || test.ready && (!savedBase || test.same))) test.go = 1;
+    }
     else if (test.step === 'battery') {
       todo = pick('b').filter(on);
       if (test.stage === 'settling') { if (t > 3) { loads[test.item].s = drawOf(keyAt(test.item)); loads[test.item].m = 2; measured(keyAt(test.item), loads[test.item].s); test.results.push({ o: test.item, r: 'o', a: loads[test.item].s }); goTo('battery'); } }
-      else if (!todo.length) goTo(test.only ? 'restore' : 'base');
+      else if (!todo.length) goTo('base');
       else if (t > 2) { k = todo[0]; setSwitch(slotName(k), false); goTo('battery', 'settling'); test.item = slot(k); }
     } else if (test.step === 'items') {
       todo = pick('mp').filter(function (x) { return !test.did[x]; });
@@ -342,7 +353,7 @@
       }
     } else if (test.step === 'pump') {
       todo = pick('p').filter(function (x) { return !test.tapped[x]; });
-      if (!todo.length) goTo(test.only ? 'restore' : 'hand');
+      if (!todo.length) goTo(!test.add || inAdd('own') ? 'hand' : 'restore');
       else if (t > 2) { k = todo[0]; setSwitch(slotName(k), true); goTo('pump_on'); test.item = slot(k); }
     } else if (test.step === 'pump_run') { test.adds = 4; if (t > 6) { k = test.item; goTo('pump_back'); test.item = k; test.adds = 4; test.ready = 1; } }
     else if (test.step === 'pump_end') {
@@ -352,14 +363,14 @@
         test.results.push({ o: test.item, r: 'o', a: 4.5, p: 1 }); setSwitch(slotName(k), false); goTo('pump');
       }
     } else if (test.step === 'hand_run') { test.adds = 0.3; if (t > 6) { goTo('hand_back'); test.adds = 0.3; } }
-    else if (test.step === 'hand_end') { if (t > 2) { items.push({ name: test.name, a: 0.3 }); test.results.push({ name: test.name, r: 'o', a: 0.3 }); goTo('hand'); } }
+    else if (test.step === 'hand_end') { if (t > 2) { items = items.filter(function (i) { return i.name !== test.name; }); items.push({ name: test.name, a: 0.3 }); test.results.push({ name: test.name, r: 'o', a: 0.3 }); goTo('hand'); } }
     else if (test.step === 'restore') {
-      todo = test.was.filter(function (x) { return !on(x); });
+      todo = test.back.filter(function (x) { return !on(x); });
       if (!todo.length) goTo('done'); else if (t > 1) { setSwitch(slotName(todo[0]), true); test.at = Date.now(); }
     }
   }
   function stopTest(why) {
-    if (test.item && on(keyAt(test.item)) && test.was.indexOf(keyAt(test.item)) < 0) setSwitch(slotName(keyAt(test.item)), false);
+    if (test.item && on(keyAt(test.item)) && test.back.indexOf(keyAt(test.item)) < 0) setSwitch(slotName(keyAt(test.item)), false);
     test.why = why; goTo('restore');
   }
   // Measured figures replace what was learned.
@@ -373,17 +384,16 @@
       if (feeds.wifi) j.wifi = feeds.wifi;
       if (feeds.pump) j.pump = feeds.pump;
       if (feeds.heating) j.heating = feeds.heating;
-      if (test) { j.test = {}; Object.keys(test).forEach(function (k) { if (!/^(at|t0|was|did|tapped|skip|extra)$/.test(k)) j.test[k] = test[k]; }); if (!test.ready) delete j.test.ready; }
+      if (test) { j.test = {}; Object.keys(test).forEach(function (k) { if (!/^(at|t0|back|did|tapped|skip|extra)$/.test(k)) j.test[k] = test[k]; }); if (!test.ready) delete j.test.ready; }
       return reply(j);
     }
     var a = q['do'], s = test && test.step;
     if (a === 'start') {
-      String(q.val || '').split(';').forEach(function (p) { p = p.split('='); if (loads[p[0]]) loads[p[0]].c = p[1]; else if (p[1]) feeds[p[0]] = p[1]; });
+      String(q.val || '').split(';').forEach(function (p) { p = p.split('='); if (loads[p[0]]) loads[p[0]].c = p[1]; else if (p[1] && p[0] !== 'add') feeds[p[0]] = p[1]; });
       test = { t0: Date.now(), results: [], did: {}, tapped: {} };
       tap = 0;
-      if (q.out) test.only = q.out;
-      if (q.val === 'hand') { test.only = 'hand'; test.was = []; goTo('hand'); testTick(); return reply({ ok: true }); }
-      test.was = switchKeys.filter(function (k) { return on(k) && /[fmbp]/.test(loads[slot(k)].c) && (!q.out || slot(k) === q.out); })
+      if (/(^|;)add=/.test(q.val || '')) { test.adding = 1; test.add = /(?:^|;)add=([^;]*)/.exec(q.val)[1]; }
+      test.back = switchKeys.filter(function (k) { return on(k) && /[fmbp]/.test(loads[slot(k)].c); })
         .sort(function (x, y) { return (loads[slot(y)].c === 'f') - (loads[slot(x)].c === 'f'); });
       goTo('off'); testTick(); showSplit(loadNow());
     } else if (a === 'stop' && test && !/^(restore|done)$/.test(s)) stopTest('stop');
@@ -396,8 +406,8 @@
     else if (a === 'use' && loads[q.out]) { loads[q.out].a = loads[q.out].now; delete loads[q.out].now; }
     else if (a === 'keep' && loads[q.out]) delete loads[q.out].now;
     else if (a === 'unname') items = items.filter(function (i) { return i.name !== q.text; });
-    else if (a === 'forget') Object.keys(loads).forEach(function (k) { delete loads[k].m; delete loads[k].now; });
-    else if (a === 'base') { items = items.filter(function (i) { return !i.always; }); String(q.text || '').split('\n').forEach(function (n) { if (n) items.push({ name: n, always: 1 }); }); test.base_saved = 1; savedBase = 0.5; goTo('items'); }
+    else if (a === 'forget') (q.out ? [q.out] : Object.keys(loads)).forEach(function (k) { delete loads[k].m; delete loads[k].now; if (q.val === 'all') savedBase = 0; if (q.out) { delete loads[k].a; delete loads[k].s; } });
+    else if (a === 'base') { items = items.filter(function (i) { return !i.always; }); String(q.text || '').split('\n').forEach(function (n) { if (n) items.push({ name: n, always: 1 }); }); test.base_saved = 1; savedBase = test.base || 0.5; goTo('items'); }
     else if (a === 'auto') savedBase = 0;
     else if (a === 'heater') { goTo('heater'); test.name = q.text; }
     else if (a === 'item') { goTo('hand_on'); test.name = q.text; }
@@ -562,7 +572,7 @@
     var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var seen = {};
     var grab = function () { window.__openarcText(document.getElementById('app')).forEach(function (t) { seen[t] = 1; }); };
-    var hashes = ['', '#settings', '#help', '#history', '#loads', '#quick', '#steps', '#customise', '#templates', '#logs', '#setup'];
+    var hashes = ['', '#settings', '#help', '#history', '#loads', '#quick', '#steps', '#settings/measure', '#settings/startover', '#customise', '#templates', '#logs', '#setup'];
     ['van', 'display', 'net', 'access', 'unit', 'loads', 'aircon', 'battery', 'charger', 'master', 'night', 'storage', 'look', 'bright', 'pages', 'chip',
       'bluetooth', 'pairing', 'wifi', 'phones', 'tailscale', 'diag'].forEach(function (p) { hashes.push('#settings/' + p); });
     for (var i = 0; i < hashes.length; i++) {

@@ -29,7 +29,7 @@ esphome:
                                             []() { return id(redarc_hub).master_state(); },
                                             []() { return id(redarc_hub).master_confirmed(); });
             id(page_auth).set_master_switch(id(master_switch));
-            id(page_auth).set_loads([](bool names) { return id(loads).json(names); },
+            id(page_auth).set_loads([](bool names, bool admin) { return id(loads).json(names, admin); },
                                     [](const std::string &act, const std::string &out, const std::string &val,
                                        const std::string &text) { id(loads).do_action(act, out, val, text); });
 

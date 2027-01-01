@@ -4,31 +4,31 @@ The battery card on the home page shows the whole load, like **8.7 A**. Tap that
 
 <p align="center"><img src="images/loads-home.png" width="300" alt="The battery card with Loads open: Fridge 4.5 A, Starlink 3.6 A, GPS 0.1 A and Mixed 0.5 A, each in its own colour"></p>
 
-**Loads**, at the bottom right of the card, opens the Loads page, which also lists every switch and what the unit has learned it draws.
+**Loads**, at the bottom right of the card, opens the Loads page, with the same split and the watts for each.
 
-<p align="center"><img src="images/loads-page.png" width="300" alt="The Loads page: using now, and what each switch draws"></p>
+<p align="center"><img src="images/loads-page.png" width="300" alt="The Loads page: what is using power now"></p>
 
 ## Two ways to learn
 
 REDARC measures the total load, but not what each switch uses. So the unit works it out by watching the load as things turn on and off.
 
-- **Quick learn** needs no setup. It learns each switch as you use it, while the unit is connected to the display.
+- **As you use it** needs no setup. It learns each switch as you use it, while the unit is connected to the display.
 - **Step by step** (Beta) is more accurate. Openarc turns its switches off, then measures them one at a time. You help with things it can't switch, so they get a name and a figure too.
 
-The Loads page shows **Measured** beside a Step by step figure, and how many times it has learned the others. Quick learn never changes a figure you measured. If the last few results keep coming out different, the Loads page shows both and you choose which to keep.
+Everyday learning never changes a figure you measured. If the last few results keep coming out different, **Add or measure more** marks that switch **Changed?**. Tap it and choose which figure to keep.
 
-## Quick learn
+## Learning as you use it
 
 When you turn a switch on, the load goes up. When you turn it off, the load comes back down. The unit compares the load before the change with the load from 3 to 10 seconds after it. The difference is what that switch draws. If you turn something on for a few seconds and straight off again, it compares the load while it was on with the load before and after.
 
 For example, if the load is 5.0 A and you turn the kitchen light on, and it settles at 6.9 A, the kitchen light draws about 1.9 A.
 
-If the load is jumping about at the time, the unit skips that change rather than learn something wrong. Settings, **Loads**, **See what's left** lists the switches still to learn and says whether the load is steady enough to learn one now.
+If the load is jumping about at the time, the unit skips that change rather than learn something wrong. Settings, **Your van**, **Loads**, **Learned so far** lists the switches still to learn and says whether the load is steady enough to learn one now. You only see it until you've used Step by step.
 
 To teach it quickly:
 
 1. In Settings, **Display**, **Bluetooth**, set the connection to **Always on**. On **Connect when in use** it only learns while the page or app is open. While it's on Always on, the RedVision app can't connect.
-2. Wait until **See what's left** says **Steady**.
+2. Wait until **Learned so far** says **Steady**.
 3. Turn one thing on for about **20 seconds**, then off. Wait 20 seconds before the next.
 
 You can also just use everything normally. It learns as you go.
@@ -49,16 +49,22 @@ Something with its own battery, like a Starlink battery, draws more while that b
 
 ## Step by step (Beta)
 
-Allow about a minute for each switch, plus the time to turn things off. You need to be at the van, on the same Wi-Fi as the unit, and signed in as admin.
+Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Loads** has it, for the admin only. Allow 30 minutes or more. You need to be at the van, on the same Wi-Fi as the unit.
 
-Start it from Settings, **Loads**, **Step by step**.
+To ensure a good baseline, if you have a fridge it will be turned off while it runs. If Openarc can't switch your fridge, turn it off and back on yourself.
+
+<p align="center"><img src="images/loads-settings.png" width="300" alt="Loads in Settings, after a first run: Add or measure more, and Do it all again"></p>
+
+### The first run
+
+Tap **Start**.
 
 **1. Choose what happens to each switch.** Openarc remembers your choices.
 
 | Choice | What Openarc does |
 |---|---|
 | **Measure** | Turns it off, on for 30 seconds, then off again |
-| **Fridge or freezer** | Turns it off first and back on first. It's off for 30 minutes at most, unless you add more time, the display disconnects or master power goes off |
+| **Fridge or freezer** | Turns it off first and back on first |
 | **Has its own battery** | Turns it off last and measures the drop. Leave it on when you're asked to turn things off by hand |
 | **Water pump** | For a pump that runs when you open a tap. Measures it with the taps closed like the rest, then asks you to open one |
 | **Keep on** | Never switches it. Use this for your router, alarms, medical gear and whatever powers the Openarc unit |
@@ -82,22 +88,36 @@ Say whether you have a heater, hot water or both that you turn on and off at the
 
 Some systems turn on a second output with the one you switch. Openarc notices when that output goes on and off with the one it's measuring, and counts the two as one. If several switches turn on the same output and it draws something itself, set it to **Measure** too, or its draw is counted once for each of them.
 
-**6. Finish.** Openarc turns back on what was on before, fridge first.
+**6. Finish.** Openarc turns back on what was on before, fridge first. Turn back on anything you turned off by hand.
 
-**Need more than 30 minutes?** In the last minute, the page counts down and asks an admin whether to add 5 or 10 more minutes. You can add more each time it asks. It says how long the fridge has been off, so you can decide. If nobody answers, it stops and turns back on what was on before, fridge first. If it's partway through measuring something, that one isn't saved. The home page on the unit asks too. The phone app doesn't.
+**Need more than 30 minutes?** In the last minute it counts down and you can add 5 or 10 more minutes, each time it asks. If nobody answers, it stops and puts everything back. If it's partway through measuring something, that one isn't saved.
 
-You can press **Stop** at any time, and so can anyone who can use the switches. It also stops by itself when its time runs out, or if master power goes off, RedVision goes into Storage mode, or the display disconnects. What you've measured is kept, and Openarc turns back on what was on before, once the display is connected and master power is on. It keeps trying a fridge until its switch reports that it's on. Anything else that doesn't come back on, or won't turn off, is shown on the home page until it does or you dismiss it. If its time ran out more than about 5 minutes before then, it turns the fridge back on and asks before anything else. The home page shows the question for 24 hours. After that, things stay as they are and it lists what's still off. Turning on the storage profile also ends the question.
+### Add or measure more
+
+Once you've done a run, **Loads** in Settings shows how many are measured and how many are to go. Tap **Add or measure more** and pick what you want:
+
+- switches that aren't measured yet, or one you want to measure again
+- something without a switch, like a roof fan. Type its name.
+
+It starts the same way as the first run: everything off, then the baseline. It compares the baseline with last time. If they match it says **Baseline confirmed** and measures only what you picked. If it's higher, something is still on, or there's something new that's always on. If it's lower, something that's always on is turned off, or gone. Fix it and it checks again, or save the new figure. It won't measure until the baseline matches or you save a new one. What you've measured is kept.
+
+Anything under **Done** opens to show its figure, change what it is, measure it again or forget it.
+
+**Do it all again** goes back to the first step and measures everything.
+
+### Stopping
+
+Press **Stop** at any time. It also stops when its time runs out, if master power goes off, RedVision goes into Storage mode or the display disconnects, or if the unit restarts. What you've measured is kept.
+
+However it ends, Openarc puts everything back as it was by itself, fridge first. If the display is disconnected or master power is off, it waits and does it as soon as it can. It keeps trying a fridge until its switch reports that it's on. If another switch doesn't respond, Settings, **Loads** lists it for the admin.
+
+Nothing about a run shows on the home page.
 
 If you switch something yourself while it runs, it stays how you left it, except the fridge, which goes back on. Openarc can't always tell it was you within about 15 seconds of master power or Storage mode changing, the unit restarting, or Openarc switching that same item. The same goes for something you turn off within 5 seconds of Openarc turning something else off, as it may have gone off by itself with it. If that happens, switch it again. If a switch turns on a second output by itself and you had turned that second one off, it comes on again when Openarc turns the switch back on.
 
-> **Stay nearby.** Openarc switches through its Bluetooth link to the display. If that drops, the fridge may stay off, or the item being measured may stay on, until it reconnects. You may need to use the display. If the fridge doesn't come back on, the home page says so.
+> **Stay nearby.** Openarc switches through its Bluetooth link to the display. If that drops, the fridge may stay off, or the item being measured may stay on, until it reconnects. You may need to use the display.
 
-### Measure something else
-
-You don't have to start over to measure one more thing. At the bottom of the Loads page, tap **Measure something else**. Everything you've measured is kept.
-
-- **Something without a switch**, like a roof fan. You turn it on and off when asked. Openarc doesn't switch anything, so the fridge stays on. If its compressor starts or stops at the same moment, the result may be Not clear. Measure it again.
-- **A switch.** Only that one is turned on and off. You can change what it is there too, such as to Water pump. You can also tap a switch in the list on the Loads page if you've set it to Measure, Has its own battery or Water pump. First use Step by step once, as it asks which switches power the unit and your Wi-Fi. Fridges and switches set to **Keep on** aren't offered.
+### When it won't start
 
 It won't start while the Storage Profile or Storage mode is on, master power is off, a switch hasn't reported its state yet, or the unit is reading names from the display. While it runs, the unit doesn't read names again.
 
@@ -107,15 +127,15 @@ It's built to avoid it:
 
 - **Two things at once:** if another switch changes too close to it, the unit can't tell which one made the difference, so it skips that measurement. Turning on **All Lights** teaches it nothing for that reason.
 - **Something starting by itself:** if the fridge compressor or a pump kicks in at the same moment you flick a light, that one measurement will be off. Once two results agree, one that doesn't is set aside until a second backs it up.
-- **A real change:** if you swap a globe or plug in something bigger, the unit takes the new figure once two results agree on it. You can also start over yourself with **Learn again**.
+- **A real change:** if you swap a globe or plug in something bigger, the unit takes the new figure once two results agree on it. Measure it again with **Add or measure more**, or use **Start over**.
 
 ## What "Mixed" means
 
 Mixed is everything not on a switch, like fans and always-on gear.
 
-Under Mixed, the Loads page lists the names you gave in Step by step: what's **always on**, and what **may also be on**. It can't tell which of those is running, as it only sees one total. Guests don't see the names.
+On the Loads page, tap Mixed to see the names you gave in Step by step: what's **always on**, and what **may also be on**. It can't tell which of those is running, as it only sees one total. Guests don't see the names.
 
-The unit keeps a baseline: what is drawn apart from the switches. If you saved one in Step by step, it uses that. If not, it works one out whenever every switch that's on has been on for 10 minutes and has a settled figure, and none is a fridge or has its own battery. Until then it keeps the last one, and the Loads page tells the admin which switch it's waiting for.
+The unit keeps a baseline: what is drawn apart from the switches. If you saved one in Step by step, it uses that. If not, it works one out whenever every switch that's on has been on for 10 minutes and has a settled figure, and none is a fridge or has its own battery. Until then it keeps the last one. **Always on**, in **Add or measure more**, says which switch it's waiting for.
 
 Learned switches that are on share the load above the baseline. Switches that draw the same whenever they're on, like lights, take what they draw first. The fridge takes what's left, up to the most it draws, so it follows its compressor. The rest is Mixed. Turning a switch on doesn't take from the baseline.
 
@@ -133,7 +153,7 @@ The split appears on the home page once the unit has learned at least one switch
 
 The figures are good for things that draw a steady amount, like lights, a GPS or a router. They're rougher for things that change by themselves:
 
-- **A fridge** draws a lot while its compressor runs and very little between cycles. Its figure is the most it draws running, and it's shown drawing what's left above the baseline, up to that. The Loads page marks it **varies**. If you change the fridge, use **Learn again**.
+- **A fridge** draws a lot while its compressor runs and very little between cycles. Its figure is the most it draws running, and it's shown drawing what's left above the baseline, up to that. The Loads page marks it **varies**. If you change the fridge, measure it again, or open it in **Add or measure more** and tap **Forget this figure**.
 - **Water pumps** draw far more while a tap is open. One you measured in Step by step shows its figure with the taps closed, and goes up when the load jumps by about what the pump adds, until it drops back. Openarc can only go by the size of the jump. Anything else that draws about as much as the pump, such as a fridge starting, can be taken for a tap while a pump switch is on. If a resting fridge could explain the jump, Openarc picks whichever is closer, and stops counting it as a tap after 5 minutes. Otherwise it can last up to 30 minutes. A tap that's only open a little may not be noticed. A pump you haven't measured this way counts as one steady figure.
 - **An inverter** draws more as you plug more into it.
 
@@ -141,19 +161,15 @@ If switches like lights add up to more than the load above the baseline on their
 
 Watts are worked out from the amps and the battery voltage.
 
-## Show, hide or start again
+## Show, hide or start over
 
-Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Loads** has **Quick learn** and **Step by step** (Beta). It also has:
+Settings, **Your van**, **Loads** also has:
 
-- **Show** or **Hide**, to keep the split off the home page. Loads then goes back to a plain figure.
-- **More detail**, which opens the Loads page.
-- **Learn again**, which forgets what each switch draws and starts learning from scratch. Use it after you change lights or appliances. Figures you measured are kept, and so are the energy totals in Home Assistant.
-- **Let Openarc work it out**, if you saved what's always on. The unit goes back to working out its own baseline.
-- **Clear measured figures too**, which forgets everything, including what you measured and saved in Step by step. Your item names and the energy totals are kept.
-
-Only the admin sees this page.
-
-<p align="center"><img src="images/loads-settings.png" width="300" alt="Loads in Settings"></p>
+- **On the home page**, **Show** or **Hide**. Hidden, Loads goes back to a plain figure on the home page.
+- **Start over**, with three choices. Your item names and the energy totals in Home Assistant are kept.
+  - **Forget learned figures** forgets what it learned from everyday use. Figures you measured are kept.
+  - **Work out always on again** drops the baseline you saved. The unit works out its own.
+  - **Forget everything** forgets the measured figures and the baseline too.
 
 ## In the apps
 

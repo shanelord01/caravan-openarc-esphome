@@ -1073,14 +1073,15 @@ void CaravanAuth::loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, con
   const bool post = req->method() == HTTP_POST;
   std::string act, error;
   int code = 200;
-  bool names = false, sign_in = false;  // sign_in: an admin could do it
+  bool names = false, admin = false, sign_in = false;  // sign_in: an admin could do it
   {
     // Let go before asking the load split, which has a lock of its own.
     std::lock_guard<std::mutex> lock(this->mu_);
     const int s = tunnel ? -1 : this->session_of_(req);
     const Level lv = tunnel ? LEVEL_CONTROL : this->level_of_(s, this->tailnet_peer_(req));
     if (tunnel) this->tunnel_seen_(key);
-    names = tunnel || s >= 0 || lv == LEVEL_ADMIN;
+    admin = lv == LEVEL_ADMIN;
+    names = tunnel || s >= 0 || admin;
     act = post ? req->arg("do") : "";
     if (!this->host_ok_(req) && (post || tunnel || s < 0)) {
       code = 403;
@@ -1100,14 +1101,14 @@ void CaravanAuth::loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, con
       if (lv < LEVEL_CONTROL) {
         code = 403;
         error = "View only. Sign in to switch things.";
-      } else if (act != "stop" && act != "rest" && act != "seen") {
+      } else if (act != "stop") {
         code = 400;
         error = "Unknown request.";
       }
     } else {
       static const char *const ACTS[] = {"start", "next", "heater", "base", "item",   "skip", "leave", "close",
                                          "use",   "keep", "choice", "forget", "auto", "name", "unname", "feeds",
-                                         "pumps", "more", "heating"};
+                                         "pumps", "more", "heating", "seen"};
       if (lv != LEVEL_ADMIN) {
         code = 403;
         sign_in = !tunnel;
@@ -1129,7 +1130,7 @@ void CaravanAuth::loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, con
     return;
   }
   if (!post) {
-    this->send_json_(req, 200, this->loads_json_(names));
+    this->send_json_(req, 200, this->loads_json_(names, admin));
     return;
   }
   ESP_LOGI(TAG, "Loads: %s", act.c_str());

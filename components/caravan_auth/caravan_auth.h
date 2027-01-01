@@ -144,8 +144,8 @@ class CaravanAuth : public AsyncWebHandler, public Component {
     this->master_confirmed_ = std::move(confirmed);
   }
   /// The load split: its state for the page, asked from the web server's task, with the owner's item
-  /// names or without, and its actions, called from the main loop.
-  void set_loads(std::function<std::string(bool)> &&json,
+  /// names or without and what only an admin sees, and its actions, called from the main loop.
+  void set_loads(std::function<std::string(bool, bool)> &&json,
                  std::function<void(const std::string &, const std::string &, const std::string &, const std::string &)> &&act) {
     this->loads_json_ = std::move(json);
     this->loads_act_ = std::move(act);
@@ -197,7 +197,7 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   };
   MasterChange change_{};
   void start_master_(bool on, const char *id);
-  std::function<std::string(bool)> loads_json_{};
+  std::function<std::string(bool, bool)> loads_json_{};
   std::function<void(const std::string &, const std::string &, const std::string &, const std::string &)> loads_act_{};
   void loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, const uint8_t *key);
   // Goes out with the state and comes back with a change of master power, so a request held up on a

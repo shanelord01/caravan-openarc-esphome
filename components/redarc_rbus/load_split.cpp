@@ -35,6 +35,8 @@ struct EnergyV1 {
 };
 static const uint32_t LOADS_MAGIC = 0x4C534C33;       // "LSL3"
 static const uint32_t SAVED_BASE_MAGIC = 0x4C534253;  // "LSBS"
+static const uint32_t REST_MAGIC = 0x4C535233;  // "LSR3"
+static const uint32_t REST_ALONE = 0x4C535232;  // "LSR2": not the saved baseline's, so only comparable with itself
 static const uint32_t ITEMS_MAGIC = 0x4C534931;       // "LSI1"
 static const uint32_t FLOWS_MAGIC = 0x4C534631;    // "LSF1"
 static const uint32_t BASE_MAGIC = 0x4C534231;     // "LSB1"
@@ -144,6 +146,10 @@ void LoadSplit::setup() {
   this->saved_base_pref_ = global_preferences->make_preference<Base>(fnv1_hash("redarc_load_saved_base"), true);
   if (this->saved_base_pref_.load(&b) && b.magic == SAVED_BASE_MAGIC && std::isfinite(b.amps) && b.amps >= 0)
     this->saved_base_ = b.amps;
+  this->rest_pref_ = global_preferences->make_preference<Rest>(fnv1_hash("redarc_load_rest"), true);
+  if (!this->rest_pref_.load(&this->rest_) || (this->rest_.magic != REST_MAGIC && this->rest_.magic != REST_ALONE) ||
+      !std::isfinite(this->rest_.amps))
+    this->rest_ = Rest{};
   this->items_pref_ = global_preferences->make_preference<Items>(fnv1_hash("redarc_load_items"), true);
   this->load_items_();
   // Kept apart from the load energy, so adding them didn't reset those totals.
@@ -228,7 +234,7 @@ bool LoadSplit::system_lately_() const {
 
 // Someone may have put it right since.
 void LoadSplit::check_left_(uint32_t now) {
-  if ((this->left_.off | this->left_.on) == 0 || (this->steps_busy_ && !this->steps_->asking()) || now - this->left_ms_ < 1000)
+  if ((this->left_.off | this->left_.on) == 0 || this->steps_busy_ || now - this->left_ms_ < 1000)
     return;
   this->left_ms_ = now;
   const Left was = this->left_;
@@ -251,19 +257,6 @@ void LoadSplit::check_left_(uint32_t now) {
     this->left_.on &= ~gone;
   if (this->left_.off != was.off || this->left_.on != was.on)
     this->left_pref_.save(&this->left_);
-}
-
-bool LoadSplit::steps_switching() {
-  std::lock_guard<std::recursive_mutex> lock(this->mu_);
-  return this->steps_ != nullptr && this->steps_->busy() && !this->steps_->asking();
-}
-
-void LoadSplit::end_asking() {
-  std::lock_guard<std::recursive_mutex> lock(this->mu_);
-  if (this->steps_ == nullptr || !this->steps_->asking())
-    return;
-  this->steps_->end_asking();
-  this->steps_busy_ = this->steps_->busy();
 }
 
 void LoadSplit::on_raw(uint32_t raw) {
@@ -578,7 +571,7 @@ void LoadSplit::learn_(uint8_t out, float step, bool settled, const char *how, f
 // A fridge is learned at the most it draws with its compressor running, as its draw climbs for
 // minutes after the compressor starts: it keeps the highest result. A result far below that is the
 // compressor resting when it was switched, and set aside. One far above is most likely something else
-// starting at the same moment: it only counts once a second agrees. Learn again starts it over.
+// starting at the same moment: it only counts once a second agrees. Forgetting it starts it over.
 void LoadSplit::learn_fridge_(Load &l, Odd &odd, float step) {
   if (l.start != NO_AMPS) {
     const float a = amps_of(l.start);
@@ -1069,9 +1062,7 @@ void LoadSplit::tick_(uint32_t now) {
 // the amps of the whole load it was worked out from, of the mixed load, and of each output that is on
 // and learned. They add up to the total. Then, when they apply: "hold=3.8s" (what keeps the baseline
 // from being worked out, see hold_why_), "steady=1" (steady enough to learn from now), "test=1" (Step
-// by step is switching things), "ending=1" (its time is up within a minute), "ask=1" (it asks whether to
-// turn the rest back on) and "fridge=3.6" (a fridge it turned off that hasn't come back on). After it,
-// "left_off=3.4,3.5" and "left_on=3.7" have what it couldn't put back.
+// by step is switching things).
 std::string LoadSplit::split_text_() const {
   std::string s;
   size_t on = 0;
@@ -1102,32 +1093,8 @@ std::string LoadSplit::split_text_() const {
     if (this->steady_now_())
       s += "steady=1;";
   }
-  if (this->steps_ != nullptr && this->steps_->busy()) {
-    if (this->steps_->measuring())
-      s += "test=1;";
-    if (this->steps_->ending())
-      s += "ending=1;";
-    if (this->steps_->asking())
-      s += "ask=1;";
-    const uint8_t f = this->steps_->fridge_stuck();
-    if (f != 0xFF) {
-      snprintf(buf, sizeof(buf), "fridge=%u.%u;", f / SLOT_OUTPUTS + 1, f % SLOT_OUTPUTS + 1);
-      s += buf;
-    }
-  }
-  if (this->steps_ == nullptr || !this->steps_->busy() || this->steps_->asking()) {
-    for (const bool to : {false, true}) {
-      const char *before = to ? "left_on=" : "left_off=";
-      for (uint64_t m = to ? this->left_.on : this->left_.off; m != 0; m &= m - 1) {
-        const unsigned i = __builtin_ctzll(m);
-        snprintf(buf, sizeof(buf), "%s%u.%u", before, i / SLOT_OUTPUTS + 1, i % SLOT_OUTPUTS + 1);
-        s += buf;
-        before = ",";
-      }
-      if (*before == ',')
-        s += ';';
-    }
-  }
+  if (this->steps_ != nullptr && this->steps_->measuring())
+    s += "test=1;";
   return s;
 }
 
@@ -1327,6 +1294,33 @@ void LoadSplit::forget(bool measured) {
   ESP_LOGI(TAG, "Learned loads cleared%s", measured ? ", with the measured ones and the saved baseline" : "");
 }
 
+bool LoadSplit::rest_alone_() const { return this->rest_.magic == REST_ALONE || std::isnan(this->saved_base_); }
+
+void LoadSplit::save_rest_(float amps, bool alone) {
+  this->rest_ = std::isnan(amps) ? Rest{} : Rest{alone ? REST_ALONE : REST_MAGIC, amps, this->on_()};
+  this->rest_pref_.save(&this->rest_);
+}
+
+uint64_t LoadSplit::on_() const {
+  uint64_t m = 0;
+  for (const auto &o : this->outputs_)
+    if (o.on)
+      m |= 1ULL << o.idx;
+  return m;
+}
+
+// One output's figures, learned and measured. It is learned again as it is used.
+void LoadSplit::forget_one_(uint8_t idx) {
+  Load &l = this->loads_->of[idx];
+  const Load was = l;
+  l = Load{};
+  l.choice = was.choice;
+  l.feeds = was.feeds;
+  this->odd_[idx] = Odd{};
+  std::erase_if(this->pending_, [&](const Change &c) { return this->outputs_[c.out].idx == idx; });
+  this->save_loads_();
+}
+
 void LoadSplit::save_loads_() { this->loads_pref_.save(this->loads_); }
 
 // The owner's baseline, or NAN to go back to the one worked out here.
@@ -1334,6 +1328,8 @@ void LoadSplit::save_base_(float amps) {
   this->saved_base_ = amps;
   const Base b{std::isnan(amps) ? 0 : SAVED_BASE_MAGIC, std::isnan(amps) ? 0 : amps};
   this->saved_base_pref_.save(&b);
+  if (std::isnan(amps))
+    this->save_rest_(NAN);
 }
 
 void LoadSplit::load_items_() {
@@ -1471,7 +1467,7 @@ void LoadSplit::do_action(const std::string &act, const std::string &out, const 
       return;
     }
     auto next = std::make_unique<LoadSteps>(this);
-    this->refused_ = next->start(val, has_out ? idx : 0xFF);
+    this->refused_ = next->start(val);
     if (this->refused_ != nullptr)
       return;  // the last run's results stay
     delete this->steps_;  // NOLINT
@@ -1530,8 +1526,9 @@ void LoadSplit::do_action(const std::string &act, const std::string &out, const 
     this->left_pref_.save(&this->left_);
     this->show_split_();
   } else if (act == "forget") {
-    if (!this->steps_busy_)
-      this->forget(val == "all");
+    if (this->steps_busy_)
+      return;
+    has_out ? this->forget_one_(idx) : this->forget(val == "all");
   } else if (act == "auto") {  // back to the baseline worked out here
     if (!this->steps_busy_)
       this->save_base_(NAN);
@@ -1566,7 +1563,7 @@ void LoadSplit::put_text(std::string &j, const char *s) {
   j += '"';
 }
 
-std::string LoadSplit::json(bool names) {
+std::string LoadSplit::json(bool names, bool admin) {
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
   std::string j;
   j.reserve(512 + this->outputs_.size() * 56 + this->items_.size() * 56 + (this->steps_ != nullptr ? 512 + this->steps_->results() * 40 : 0));
@@ -1644,6 +1641,19 @@ std::string LoadSplit::json(bool names) {
       j += '"';
     }
   }
+  // What Step by step couldn't put back.
+  for (const bool to : {false, true}) {
+    const uint64_t of = to ? this->left_.on : this->left_.off;
+    if (!admin || of == 0 || this->steps_busy_)
+      continue;
+    j += to ? ",\"left_on\":[" : ",\"left_off\":[";
+    for (uint64_t m = of; m != 0; m &= m - 1) {
+      const unsigned i = __builtin_ctzll(m);
+      snprintf(buf, sizeof(buf), "%s\"%u.%u\"", m == of ? "" : ",", i / SLOT_OUTPUTS + 1, i % SLOT_OUTPUTS + 1);
+      j += buf;
+    }
+    j += ']';
+  }
   if (this->refused_ != nullptr) {
     j += ",\"refused\":";
     put_text(j, this->refused_);
@@ -1664,7 +1674,7 @@ std::string LoadSplit::json(bool names) {
     j += ']';
   }
   if (this->steps_ != nullptr)
-    this->steps_->json(j, names);
+    this->steps_->json(j, names, admin);
   j += '}';
   return j;
 }

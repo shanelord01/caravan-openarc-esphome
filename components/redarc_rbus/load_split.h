@@ -120,7 +120,7 @@ class LoadSplit : public Component, public RawListener {
 
   // Step by step, and the owner's own entries. json() may be called from the web server's task;
   // do_action() and the rest only from the main loop. Item names are only in the answer when asked for.
-  std::string json(bool names);
+  std::string json(bool names, bool admin);
   static void put_text(std::string &j, const char *s);
   // As an item's name is kept: no control characters, 24 bytes at most.
   static std::string clean_name(const std::string &name);
@@ -133,10 +133,6 @@ class LoadSplit : public Component, public RawListener {
   void set_module_sensor(uint8_t module, text_sensor::TextSensor *s) { this->module_sensors_[module] = s; }
 #endif
   bool steps_busy() const { return this->steps_busy_; }
-  // The same, but not while it only asks about the rest.
-  bool steps_switching();
-  // Ends the question about the rest, if it is being asked: things stay as they are.
-  void end_asking();
   // Why Step by step may not start, or nullptr: the Storage Profile, which the hub doesn't know of.
   void set_start_block(std::function<const char *()> &&f) { this->start_block_ = std::move(f); }
 
@@ -298,6 +294,10 @@ class LoadSplit : public Component, public RawListener {
   void ages_(uint32_t now);
   std::string split_text_() const;
   void show_split_();
+  void forget_one_(uint8_t idx);
+  void save_rest_(float amps, bool alone = false);
+  bool rest_alone_() const;
+  uint64_t on_() const;
   void save_loads_();
   void save_base_(float amps);
   bool out_of_(const std::string &key, uint8_t &idx) const;
@@ -372,11 +372,19 @@ class LoadSplit : public Component, public RawListener {
   Odd *odd_{nullptr};
   Energy energy_{};
   float base_{NAN};        // the baseline load worked out here, NAN until measured
+  // The load with everything off, as it was the last time Step by step went on from there, and the
+  // outputs that were still on then.
+  struct Rest {
+    uint32_t magic;
+    float amps;
+    uint64_t on;
+  } rest_{};
   float saved_base_{NAN};  // and the one the owner saved, used instead
   uint8_t hold_{0xFF};     // the output that keeps the baseline from being worked out, by its idx
   char hold_why_{0};       // f: a fridge, b: own battery, n: on for under 10 minutes, s: no settled figure
   ESPPreferenceObject base_pref_;
   ESPPreferenceObject saved_base_pref_;
+  ESPPreferenceObject rest_pref_;
   sensor::Sensor *base_sensor_{nullptr};
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *always_sensor_{nullptr};

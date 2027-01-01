@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
 #include <iterator>
 
 #include "esphome/core/hal.h"
@@ -17,9 +16,6 @@ namespace redarc_rbus {
 static const char *const TAG = "load_steps";
 static const uint32_t RECORD_MAGIC = 0x4C535331;  // "LSS1"
 
-// Put back this long after its time was up or more, only the fridge goes on without asking.
-static const uint32_t LATE_S = 5 * 60;
-static const uint32_t ASK_MS = 24 * 60 * 60 * 1000;  // how long it asks about the rest
 static const uint32_t KEEP_MS = 60 * 60 * 1000;   // how long the results stay
 static const uint32_t REPORT_MIN_MS = 1000;       // a report sooner than this may be from before the change
 static const uint32_t REPORT_MS = 4000;           // for a module to report a change, before it is sent again
@@ -30,23 +26,16 @@ static const uint32_t CHANGING_MS = 300000;  // after the last command
 static const uint32_t RETRY_MS = 5000;            // between rounds of trying to turn the fridge on
 static const uint32_t LOOK_MS = 10000;            // the load before and after an item
 static const uint32_t RUN_MS = 30000;             // an item on, and the baseline
-static constexpr uint32_t STUCK_MS = 20000;  // the fridge should be back on by then
 static const uint32_t REACH_MS = 10000;           // for a load to reach what it draws
 static const uint32_t SETTLE_MS = 3000;
 static const uint32_t PATIENCE_MS = 30000;        // longest wait for the load to hold still around an item
 static const uint32_t BATTERY_WAIT_MS = 60000;    // and before an own battery goes off
 static const uint32_t SILENT_MS = 10000;          // no readings for this long: the link has gone
 static const uint8_t TRIES = 3;                   // measurements of one item
-static const time_t CLOCK_SET = 1735689600;       // 2025: any earlier and the clock isn't set
 
 static const char *const STEPS[] = {"off",      "hand_off", "heater",  "battery", "base", "items",
                                     "pump",    "pump_on",  "pump_run", "pump_back", "pump_end", "hand",
-                                    "hand_on", "hand_run", "hand_back", "hand_end", "restore", "ask", "done"};
-
-static uint32_t unix_now() {
-  const time_t t = ::time(nullptr);
-  return t > CLOCK_SET ? (uint32_t) t : 0;
-}
+                                    "hand_on", "hand_run", "hand_back", "hand_end", "restore", "done"};
 
 static uint8_t lowest(uint64_t of) { return of == 0 ? 0xFF : (uint8_t) __builtin_ctzll(of); }
 
@@ -86,7 +75,7 @@ void LoadSteps::resume() {
   this->restore_();
 }
 
-const char *LoadSteps::start(const std::string &choices, uint8_t only) {
+const char *LoadSteps::start(const std::string &choices) {
   LoadSplit *sp = this->split_;
   RedarcRbus *hub = sp->hub_;
   if (sp->start_block_)
@@ -98,10 +87,9 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
     return "not_reported";
   if (const char *why = this->trouble_(millis()))
     return why;
-  this->hand_ = only == 0xFF && choices == "hand";
   uint8_t choice[LoadSplit::MAX_OUTPUTS]{};
   uint8_t found = 0;
-  std::string power, wifi, pump;
+  std::string power, wifi, pump, add;
   size_t at = 0;
   while (at < choices.size()) {
     size_t end = choices.find(';', at);
@@ -120,6 +108,9 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
       wifi = val;
     } else if (key == "pump" && (val == "one" || val == "each")) {
       pump = val;
+    } else if (key == "add") {
+      this->adding_ = true;
+      add = val;
     } else if (sp->out_of_(key, idx) && val.size() == 1 && strchr(CHOICE_KEYS + 1, val[0]) != nullptr) {
       choice[idx] = strchr(CHOICE_KEYS, val[0]) - CHOICE_KEYS;
       found++;
@@ -132,63 +123,64 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
       continue;
     if (!hub->output_reported(o.idx / SLOT_OUTPUTS, o.idx % SLOT_OUTPUTS))
       return "not_reported";
-    if (only == 0xFF && !this->hand_ && choice[o.idx] == CHOICE_NONE)
+    if (choice[o.idx] == CHOICE_NONE)
       return "choices";
   }
-  if (only != 0xFF) {
-    const uint8_t c = this->load_(only).choice;
-    if (c != CHOICE_MEASURE && c != CHOICE_BATTERY && c != CHOICE_PUMP)
-      return "choices";
-    // Several water pump switches: do they run one pump?
-    if (c == CHOICE_PUMP && pump.empty() && __builtin_popcountll(this->chosen_(CHOICE_PUMP)) > 1 &&
-        (this->load_(0).feeds & (LoadSplit::PUMPS_ONE | LoadSplit::PUMPS_EACH)) == 0)
-      return "pump";
-    // The owner has said what powers the unit and the Wi-Fi, and it is neither.
-    for (uint8_t f : {LoadSplit::FEEDS_POWER, LoadSplit::FEEDS_WIFI})
-      if (!sp->fed_known_(f) || (this->load_(only).feeds & f) != 0)
-        return f == LoadSplit::FEEDS_POWER ? "power" : "wifi";
-  } else if (!this->hand_) {
-    if (found == 0)
-      return "choices";
-    // Turning off what powers the unit would leave everything off, and the Wi-Fi carries Stop.
-    for (const std::string *s : {&power, &wifi}) {
+  if (found == 0)
+    return "choices";
+  if (this->adding_) {
+    this->own_ = false;
+    this->picked_ = 0;
+    for (size_t from = 0; from < add.size();) {
+      const size_t end = std::min(add.find(',', from), add.size());
+      const std::string key = add.substr(from, end - from);
+      from = end + 1;
       uint8_t idx;
-      if (s->empty())
-        return s == &power ? "power" : "wifi";
-      if (*s != "none" && (!sp->out_of_(*s, idx) || choice[idx] != CHOICE_KEEP))
-        return s == &power ? "power" : "wifi";
+      if (key == "own") {
+        this->own_ = true;
+      } else if (sp->out_of_(key, idx) &&
+                 (choice[idx] == CHOICE_MEASURE || choice[idx] == CHOICE_BATTERY || choice[idx] == CHOICE_PUMP)) {
+        this->picked_ |= bit_(idx);
+      } else {
+        return "choices";
+      }
     }
-    // Several water pump switches: do they run one pump?
-    if (pump.empty() && std::count(std::begin(choice), std::end(choice), CHOICE_PUMP) > 1)
-      return "pump";
-    if (!pump.empty())
-      sp->set_pumps_(pump == "one");
-    for (const auto &o : sp->outputs_)
-      if (!o.sw->is_internal())
-        sp->set_choice_(o.idx, choice[o.idx]);
-    for (const std::string *s : {&power, &wifi}) {
-      uint8_t idx = 0xFF;
-      if (*s != "none")
-        sp->out_of_(*s, idx);
-      sp->set_feeds_(s == &power ? LoadSplit::FEEDS_POWER : LoadSplit::FEEDS_WIFI, idx);
-    }
-    sp->save_loads_();
+    if (this->picked_ == 0 && !this->own_)
+      return "choices";
   }
-  this->only_ = only;
+  // Turning off what powers the unit would leave everything off, and the Wi-Fi carries Stop.
+  for (const std::string *s : {&power, &wifi}) {
+    uint8_t idx;
+    if (s->empty())
+      return s == &power ? "power" : "wifi";
+    if (*s != "none" && (!sp->out_of_(*s, idx) || choice[idx] != CHOICE_KEEP))
+      return s == &power ? "power" : "wifi";
+  }
+  // Several water pump switches: do they run one pump?
+  if (pump.empty() && std::count(std::begin(choice), std::end(choice), CHOICE_PUMP) > 1)
+    return "pump";
+  if (!pump.empty())
+    sp->set_pumps_(pump == "one");
+  for (const auto &o : sp->outputs_)
+    if (!o.sw->is_internal())
+      sp->set_choice_(o.idx, choice[o.idx]);
+  for (const std::string *s : {&power, &wifi}) {
+    uint8_t idx = 0xFF;
+    if (*s != "none")
+      sp->out_of_(*s, idx);
+    sp->set_feeds_(s == &power ? LoadSplit::FEEDS_POWER : LoadSplit::FEEDS_WIFI, idx);
+  }
+  sp->save_loads_();
   this->start_ms_ = millis();
   uint64_t on = 0;
   for (const auto &o : sp->outputs_)
     if (!o.sw->is_internal() && o.sw->state)
       on |= bit_(o.idx);
   this->expected_ = on;
-  uint64_t ours = this->chosen_(CHOICE_FRIDGE) | this->one_by_one_() | this->chosen_(CHOICE_BATTERY);
-  if (only != 0xFF)
-    ours = bit_(only);
-  if (this->hand_)
-    ours = 0;
+  const uint64_t ours = this->chosen_(CHOICE_FRIDGE) | this->chosen_(CHOICE_MEASURE) |
+                        this->chosen_(CHOICE_PUMP) | this->chosen_(CHOICE_BATTERY);
   this->record_ = Record{};
   this->record_.magic = RECORD_MAGIC;
-  this->record_.started = unix_now();
   this->record_.was_on = on & ours;
   this->record_.fridges = this->chosen_(CHOICE_FRIDGE) & ours;
   this->record_.began = on;
@@ -202,7 +194,7 @@ const char *LoadSteps::start(const std::string &choices, uint8_t only) {
   hub->hold_link(true);
   hub->keep_layout(true);
   ESP_LOGI(TAG, "Step by step started");
-  this->go_(this->hand_ ? HAND : OFF);
+  this->go_(OFF);
   return nullptr;
 }
 
@@ -224,7 +216,7 @@ int8_t LoadSteps::reported_(uint8_t idx) const {
 }
 
 void LoadSteps::restore_() {
-  if (this->hand_ || (this->resumed_ && (this->record_.was_on | this->record_.measured) == 0 && this->record_.item == 0xFF)) {
+  if (this->resumed_ && (this->record_.was_on | this->record_.measured) == 0 && this->record_.item == 0xFF) {
     this->finish_();  // it switched nothing, so there is nothing to wait for
     return;
   }
@@ -450,18 +442,14 @@ void LoadSteps::loop(uint32_t now) {
     case BATTERY: this->battery_loop_(now); break;
     case ITEMS: this->items_loop_(now); break;
     case RESTORE: this->restore_loop_(now); break;
-    case ASK: {
-      bool all = true;
-      for (uint64_t m = this->record_.was_on; m != 0; m &= m - 1)
-        all &= this->reported_(lowest(m)) == 1;
-      // Not before the display is back: it may have been put right there.
-      if (all || (now - this->step_ms_ >= ASK_MS && this->split_->hub_->ready() && !this->split_->hub_->outputs_held()))
-        this->finish_();
-      break;
-    }
     case BASE: {
       LoadSplit::Window w;
       this->ready_ = this->level_(RUN_MS, w) && this->holds_still_(w);
+      this->base_ = this->was_ = NAN;
+      this->same_ = false;
+      this->baseline_(w);  // for what stands in the way, if anything does
+      if (this->adding_ && this->ready_)
+        this->compare_(w);
       break;
     }
     case PUMP:
@@ -477,7 +465,6 @@ void LoadSteps::loop(uint32_t now) {
     case HAND_END: this->hand_loop_(now); break;
     default: break;
   }
-  this->look_();
 }
 
 // One at a time, each confirmed: the fridges first.
@@ -490,12 +477,12 @@ void LoadSteps::off_loop_() {
       this->result_(this->item_, 'x', NAN);
     this->done_ |= bit_(this->item_);
   }
-  uint64_t todo = this->record_.was_on & ~this->chosen_(CHOICE_BATTERY) & ~this->done_ & ~this->touched_;
+  uint64_t todo = this->record_.was_on & ~(this->chosen_(CHOICE_BATTERY) & this->picked_) & ~this->done_ & ~this->touched_;
   for (uint64_t m = todo; m != 0; m &= m - 1)
     if (!this->is_on_(lowest(m)))
       todo &= ~bit_(lowest(m));
   if (todo == 0) {
-    this->go_(this->only_ == 0xFF ? HAND_OFF : this->load_(this->only_).choice == CHOICE_BATTERY ? BATTERY : ITEMS);
+    this->go_(HAND_OFF);
     return;
   }
   const uint64_t fridges = todo & this->record_.fridges;
@@ -544,11 +531,12 @@ void LoadSteps::battery_loop_(uint32_t now) {
     this->step_ms_ = now;
     return;
   }
-  uint64_t todo = this->record_.was_on & this->chosen_(CHOICE_BATTERY) & ~this->done_ & ~this->touched_;
+  uint64_t todo = this->record_.was_on & this->chosen_(CHOICE_BATTERY) & this->picked_ & ~this->done_ & ~this->touched_;
   if (todo == 0) {
-    if (this->only_ != 0xFF && this->results_.empty())
-      this->result_(this->only_, 'u', NAN);  // it was off, so there was no drop to measure
-    this->only_ == 0xFF ? this->go_(BASE) : this->restore_();
+    if (this->adding_)  // picked, but it was off, so there was no drop to measure
+      for (uint64_t m = this->chosen_(CHOICE_BATTERY) & this->picked_ & ~this->record_.was_on; m != 0; m &= m - 1)
+        this->result_(lowest(m), 'u', NAN);
+    this->go_(BASE);
     return;
   }
   const bool ok = this->level_(LOOK_MS, w) && this->holds_still_(w);
@@ -573,8 +561,7 @@ void LoadSteps::items_loop_(uint32_t now) {
   LoadSplit::Window w;
   switch (this->stage_) {
     case REST: {
-      const uint64_t set = this->only_ != 0xFF ? bit_(this->only_) : this->one_by_one_();
-      const uint8_t idx = lowest(set & ~this->done_);
+      const uint8_t idx = lowest(this->one_by_one_() & ~this->done_);
       if (idx == 0xFF) {
         this->go_(PUMP);
         return;
@@ -586,12 +573,21 @@ void LoadSteps::items_loop_(uint32_t now) {
       }
       if ((this->recent_ & bit_(idx)) != 0 && now - this->recent_ms_ < SAME_MS)
         return;  // someone turned it off, or the system did
-      const bool have = this->level_(LOOK_MS, w);
-      if (!(have && this->holds_still_(w)) && now - this->step_ms_ < PATIENCE_MS)
+      if (!(this->level_(LOOK_MS, w) && this->holds_still_(w))) {
+        if (now - this->step_ms_ < PATIENCE_MS)
+          return;
+        // Something else keeps changing the load: a figure would be a guess.
+        this->step_ms_ = now;
+        if (!this->restless_ && ++this->tries_ < TRIES)
+          return;
+        this->restless_ = true;
+        this->result_(idx, 'u', NAN);
+        this->done_ |= bit_(idx);
+        this->tries_ = 0;
         return;
-      if (this->only_ != 0xFF && have)
-        this->noise_ = w.sd;
-      this->before_ = have ? w.mean : NAN;
+      }
+      this->restless_ = false;
+      this->before_ = w.mean;
       this->running_ = NAN;
       this->begin_item_(idx);
       return;
@@ -635,12 +631,13 @@ void LoadSteps::items_loop_(uint32_t now) {
       return;
     case SETTLING: {
       const bool have = this->level_(LOOK_MS, w);
-      const bool back = have && this->holds_still_(w) && std::fabs(w.mean - this->before_) <= std::max(0.15f, 3 * this->noise_);
+      const bool still = have && this->holds_still_(w);
+      const bool back = still && std::fabs(w.mean - this->before_) <= std::max(0.15f, 3 * this->noise_);
       if (!back && now - this->step_ms_ < PATIENCE_MS)
         return;
       this->record_.item = 0xFF;
       this->save_record_(false);
-      this->measured_(have ? w.mean : NAN);
+      this->measured_(still ? w.mean : NAN);
       return;
     }
   }
@@ -707,14 +704,14 @@ void LoadSteps::pump_loop_(uint32_t now) {
         this->go_(PUMP);
         return;
       }
-      uint64_t todo = (this->only_ != 0xFF ? bit_(this->only_) : ~0ULL) & this->chosen_(CHOICE_PUMP) & ~this->pumped_;
+      uint64_t todo = this->chosen_(CHOICE_PUMP) & this->picked_ & ~this->pumped_;
       // Without a standby figure there is nothing to add to.
       for (const auto &r : this->results_)
         if (!r.tap && r.idx != 0xFF && r.code != 'o' && r.code != 's')
           todo &= ~bit_(r.idx);
       const uint8_t idx = lowest(todo);
       if (idx == 0xFF) {
-        this->only_ == 0xFF ? this->go_(HAND) : this->restore_();
+        this->own_ ? this->go_(HAND) : this->restore_();
         return;
       }
       if (this->is_on_(idx)) {
@@ -854,8 +851,6 @@ void LoadSteps::hand_loop_(uint32_t now) {
     case HAND_ON:
       if (std::isnan(this->before_) && (still || (have && now - this->step_ms_ >= PATIENCE_MS))) {
         this->before_ = w.mean;
-        if (this->hand_)
-          this->noise_ = std::min(w.sd, 1.0f);
       }
       this->ready_ = !std::isnan(this->before_);
       break;
@@ -891,27 +886,76 @@ void LoadSteps::hand_loop_(uint32_t now) {
   }
 }
 
+// What is left of this load without the outputs that are on, or NAN when one of them has no figure. Below
+// zero when their figures add up to more than the load.
+float LoadSteps::baseline_(const LoadSplit::Window &w) {
+  this->base_block_ = 0xFF;
+  float switched = 0;
+  for (const auto &o : this->split_->outputs_) {
+    if (!o.on || (this->split_->carried_(o) && !o.cycles))
+      continue;
+    const float a = o.cycles ? NAN : this->split_->figure_(o);
+    if (std::isnan(a) && (this->base_block_ == 0xFF || o.cycles))
+      this->base_block_ = o.idx;  // a fridge before the others: nothing goes on with one on
+    switched += a;
+  }
+  return w.mean - switched;
+}
+
+// Is what is left now what it was the last time? With the same outputs still on, the two loads say so by
+// themselves. Otherwise their own figures are taken off first.
+void LoadSteps::compare_(const LoadSplit::Window &w) {
+  const LoadSplit *sp = this->split_;
+  const float base = this->baseline_(w);
+  if (sp->rest_.magic != 0 && sp->rest_.on == sp->on_() && !this->fridge_on_()) {
+    this->base_block_ = 0xFF;
+    this->was_ = sp->rest_alone_() ? sp->rest_.amps : sp->saved_base_;
+    this->base_ = this->was_ + w.mean - sp->rest_.amps;
+  } else if (!std::isnan(sp->saved_base_)) {
+    this->was_ = sp->saved_base_;
+    this->base_ = base;
+  } else {
+    return;
+  }
+  this->same_ = std::fabs(this->base_ - this->was_) <= std::max(0.15f, w.mean * 0.03f);
+}
+
+bool LoadSteps::fridge_on_() const {
+  return std::any_of(this->split_->outputs_.begin(), this->split_->outputs_.end(),
+                     [](const LoadSplit::Output &o) { return o.on && o.cycles; });
+}
+
+// May it go on to the items without saving? Never with a fridge on, as its compressor comes and goes. And
+// when adding, only from the baseline of the last time, where there is one.
+bool LoadSteps::can_go_() const {
+  if (this->fridge_on_())
+    return false;
+  if (!this->adding_)
+    return true;
+  return this->ready_ && (this->same_ || (this->split_->rest_.magic == 0 && std::isnan(this->split_->saved_base_)));
+}
+
 // The names are one to a line.
 void LoadSteps::save_baseline_(const std::string &names) {
   LoadSplit::Window w;
-  this->base_block_ = 0xFF;
-  if (!this->level_(RUN_MS, w) || !this->holds_still_(w))
+  if (!this->level_(RUN_MS, w) || !this->holds_still_(w) || this->fridge_on_())
     return;
-  float switched = 0;
-  for (const auto &o : this->split_->outputs_) {
-    if (!o.on)
-      continue;
-    if (this->split_->carried_(o))
-      continue;
-    const float a = o.cycles ? NAN : this->split_->figure_(o);
-    if (std::isnan(a)) {
-      this->base_block_ = o.idx;
-      return;
-    }
-    switched += a;
+  float base = this->baseline_(w);
+  bool alone = false;
+  if (std::isnan(base) && this->adding_) {
+    // One that is on has no figure. Was it on the last time too, what changed since then is known. If not,
+    // the owner takes the load as it is now.
+    this->compare_(w);
+    alone = std::isnan(this->base_) || this->split_->rest_alone_();
+    base = alone ? w.mean : this->base_;
   }
+  if (std::isnan(base))
+    return;
+  base = std::max(0.0f, base);
   this->noise_ = w.sd;
-  this->split_->save_base_(std::max(0.0f, w.mean - switched));
+  if (!alone)
+    this->split_->save_base_(base);
+  this->split_->save_rest_(w.mean, alone);
   auto &items = this->split_->items_;
   items.erase(std::remove_if(items.begin(), items.end(), [](const LoadSplit::Item &i) { return i.always != 0; }),
               items.end());
@@ -925,7 +969,7 @@ void LoadSteps::save_baseline_(const std::string &names) {
   }
   this->split_->save_items_();
   this->base_saved_ = true;
-  ESP_LOGI(TAG, "Baseline saved: %.2f A", this->split_->saved_base_);
+  ESP_LOGI(TAG, "Baseline saved: %.2f A", base);
   this->go_(ITEMS);
 }
 
@@ -944,13 +988,8 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
   } else if (act == "stop") {
     if (this->step_ < RESTORE)
       this->stop_("stop");
-  } else if (act == "rest") {
-    if (this->step_ == ASK) {
-      this->go_on_ = true;
-      this->restore_();
-    }
   } else if (act == "leave") {
-    if (this->step_ == RESTORE || this->step_ == ASK)
+    if (this->step_ == RESTORE)
       this->finish_(true);
   } else if (act == "heater") {
     if (this->step_ == HAND_OFF && !LoadSplit::clean_name(text).empty() && this->level_(LOOK_MS, w)) {
@@ -990,7 +1029,7 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
     switch (this->step_) {
       case HAND_OFF:
         // What the owner switched meanwhile: on, it is measured and goes back on. Off, it can't be.
-        for (uint64_t m = this->chosen_(CHOICE_BATTERY) & this->touched_; m != 0; m &= m - 1) {
+        for (uint64_t m = this->chosen_(CHOICE_BATTERY) & this->picked_ & this->touched_; m != 0; m &= m - 1) {
           const uint8_t idx = lowest(m);
           if (this->is_on_(idx)) {
             this->record_.was_on |= bit_(idx);
@@ -1015,6 +1054,13 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
         break;
       }
       case BASE:  // on without saving it
+        if (!this->can_go_())
+          break;
+        // Kept for the next time to compare with, unless there is something already: only Save replaces that.
+        if (this->ready_ && !this->same_ && std::isnan(this->split_->saved_base_) &&
+            this->split_->rest_.magic == 0 && this->level_(RUN_MS, w))
+          this->split_->save_rest_(w.mean, true);
+        this->base_block_ = 0xFF;
         if (this->level_(LOOK_MS, w))
           this->noise_ = std::min(w.sd, 1.0f);
         this->go_(ITEMS);
@@ -1039,23 +1085,6 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
   }
 }
 
-// Kept, as the web server's task asks for it and may not ask the hub.
-void LoadSteps::look_() {
-  this->fridge_off_ = 0xFF;
-  if (!this->busy())
-    return;
-  for (uint64_t m = this->record_.was_on & this->record_.fridges & this->off_; m != 0; m &= m - 1) {
-    if (this->reported_(lowest(m)) != 1) {
-      this->fridge_off_ = lowest(m);
-      return;
-    }
-  }
-}
-
-uint8_t LoadSteps::fridge_stuck() const {
-  return this->step_ == RESTORE && millis() - this->step_ms_ >= STUCK_MS ? this->fridge_off() : 0xFF;
-}
-
 // Puts back what was on: the item being measured goes off first, then the fridge goes on, then the rest.
 void LoadSteps::restore_loop_(uint32_t now) {
   RedarcRbus *hub = this->split_->hub_;
@@ -1076,19 +1105,9 @@ void LoadSteps::restore_loop_(uint32_t now) {
   }
   this->lost_ |= waited || this->resumed_;
   if (waited) {
-    // Anything may have changed meanwhile, and it may have been long.
-    this->timed_ = false;
+    // Anything may have changed meanwhile.
     this->done_ = this->again_ = this->failed_ = 0;
     this->sent_ms_ = now;  // the news of what changed meanwhile is still coming
-  }
-  if (!this->timed_) {
-    this->timed_ = true;
-    uint32_t s = (now - this->start_ms_) / 1000;
-    if (this->resumed_) {
-      const uint32_t t = unix_now();
-      s = t != 0 && this->record_.started != 0 && t >= this->record_.started ? t - this->record_.started : UINT32_MAX;
-    }
-    this->late_ |= s > this->limit_() / 1000 + LATE_S;
   }
   const Sent s = this->sent_();
   if (s == WAITING)
@@ -1132,8 +1151,7 @@ void LoadSteps::restore_loop_(uint32_t now) {
   for (uint64_t m = rest; m != 0; m &= m - 1)
     if (this->sure_(lowest(m), true))
       rest &= ~bit_(lowest(m));
-  const bool ask = this->late_ && !this->go_on_;
-  const uint64_t todo = (fridges & ~this->failed_) != 0 ? fridges & ~this->failed_ : ask ? 0 : rest;
+  const uint64_t todo = (fridges & ~this->failed_) != 0 ? fridges & ~this->failed_ : rest;
   if (todo != 0) {
     // What went off with another may come back on with it.
     const uint64_t first = todo & ~this->added_;
@@ -1149,26 +1167,7 @@ void LoadSteps::restore_loop_(uint32_t now) {
       (now - this->change_ms_ < SAME_MS && now - this->sent_ms_ < CHANGING_MS) ||
       this->split_->system_lately_() || !this->check_())
     return;
-  if (rest == 0) {
-    this->finish_();
-    return;
-  }
-  // The fridge is dealt with, so a restart from here only asks again.
-  this->record_.was_on = rest;
-  this->record_.fridges = 0;
-  this->record_.started = 0;
-  for (uint64_t m = this->record_.began; m != 0; m &= m - 1)
-    if (this->fridge_(lowest(m)))
-      this->record_.began &= ~bit_(lowest(m));
-  this->note_left_on_();
-  // What went off again is someone's to turn on from here, also after a restart.
-  for (uint64_t m = this->record_.measured; m != 0; m &= m - 1)
-    if (this->reported_(lowest(m)) == 0)
-      this->record_.measured &= ~bit_(lowest(m));
-  this->save_record_(true);
-  this->drop_put_back_();
-  this->split_->hub_->hold_link(false);
-  this->go_(ASK);
+  this->finish_();
 }
 
 // The last look, a while after the last command: is it all as it was? What isn't is sent again, a
@@ -1250,8 +1249,7 @@ void LoadSteps::drop_put_back_() {
 
 // With "told", the owner chose to leave off what is off.
 void LoadSteps::finish_(bool told) {
-  if (this->step_ != ASK)
-    this->note_left_on_();  // else it was noted then, and may have been seen since
+  this->note_left_on_();
   if (!told) {
     LoadSplit::Left &left = this->split_->left_;
     const uint64_t was = left.off;
@@ -1262,7 +1260,6 @@ void LoadSteps::finish_(bool told) {
       this->split_->left_pref_.save(&left);
   }
   this->drop_put_back_();
-  this->fridge_off_ = 0xFF;
   this->cmd_ = 0xFF;
   this->record_.magic = 0;
   this->save_record_(true);
@@ -1273,7 +1270,7 @@ void LoadSteps::finish_(bool told) {
 }
 
 // Adds ,"test":{...} for the page.
-void LoadSteps::json(std::string &j, bool names) const {
+void LoadSteps::json(std::string &j, bool names, bool admin) const {
   static const char *const STAGES[] = {"rest", "going_on", "running", "going_off", "settling"};
   char buf[96];
   const uint32_t now = millis();
@@ -1291,10 +1288,17 @@ void LoadSteps::json(std::string &j, bool names) const {
   };
   if (this->item_ != 0xFF && this->step_ != DONE)
     key("item", this->item_);
-  if (this->only_ != 0xFF)
-    key("only", this->only_);
-  if (this->hand_)
-    word("only", "hand");
+  if (this->adding_) {
+    j += ",\"adding\":1,\"add\":\"";  // what was picked, "own" for things without a switch
+    bool more = false;
+    for (uint64_t m = this->picked_; m != 0; m &= m - 1) {
+      const unsigned i = __builtin_ctzll(m);
+      snprintf(buf, sizeof(buf), "%s%u.%u", more ? "," : "", i / SLOT_OUTPUTS + 1, i % SLOT_OUTPUTS + 1);
+      j += buf;
+      more = true;
+    }
+    j += this->own_ ? more ? ",own\"" : "own\"" : "\"";
+  }
   if (this->why_ != nullptr)
     word("why", this->why_);
   if (this->wait_ != nullptr && this->step_ == RESTORE)
@@ -1303,11 +1307,33 @@ void LoadSteps::json(std::string &j, bool names) const {
     key("base_block", this->base_block_);
   if (this->ready_)
     j += ",\"ready\":1";
+  if (this->step_ == BASE && this->can_go_())
+    j += ",\"go\":1";
   if (this->base_saved_)
     j += ",\"base_saved\":1";
-  if (this->fridge_off() != 0xFF) {  // and for how long, before it is being put back
-    snprintf(buf, sizeof(buf), ",\"fridge_off\":%u", this->measuring() ? (unsigned) std::max<uint32_t>(1, (now - this->start_ms_) / 1000) : 1);
+  // What is always on now, next to what was saved.
+  if (this->step_ == BASE && !std::isnan(this->base_)) {
+    snprintf(buf, sizeof(buf), ",\"base\":%.2f,\"was\":%.2f%s", this->base_, this->was_, this->same_ ? ",\"same\":1" : "");
     j += buf;
+  }
+  // With nothing to compare: the outputs that are on now and weren't then, and those that were.
+  if (this->step_ == BASE && this->adding_ && this->ready_ && std::isnan(this->base_) && this->split_->rest_.magic != 0) {
+    // Without those that are switched off for the run.
+    const uint64_t off = this->chosen_(CHOICE_FRIDGE) | this->chosen_(CHOICE_MEASURE) | this->chosen_(CHOICE_PUMP) |
+                         this->chosen_(CHOICE_BATTERY);
+    const uint64_t on_now = this->split_->on_(), then = this->split_->rest_.on;
+    for (const bool gone : {false, true}) {
+      const uint64_t of = gone ? then & ~on_now & ~off : on_now & ~then;
+      if (of == 0)
+        continue;
+      j += gone ? ",\"gone\":[" : ",\"extra\":[";
+      for (uint64_t m = of; m != 0; m &= m - 1) {
+        const unsigned i = __builtin_ctzll(m);
+        snprintf(buf, sizeof(buf), "%s\"%u.%u\"", m == of ? "" : ",", i / SLOT_OUTPUTS + 1, i % SLOT_OUTPUTS + 1);
+        j += buf;
+      }
+      j += ']';
+    }
   }
   if (this->ending())
     j += ",\"ending\":1";
@@ -1324,7 +1350,7 @@ void LoadSteps::json(std::string &j, bool names) const {
     LoadSplit::put_text(j, this->name_.c_str());
   }
   if (this->step_ == ITEMS) {
-    const uint64_t all = this->only_ != 0xFF ? bit_(this->only_) : this->one_by_one_();
+    const uint64_t all = this->one_by_one_();
     snprintf(buf, sizeof(buf), ",\"n\":%u,\"of\":%u", (unsigned) __builtin_popcountll(this->done_ & all),
              (unsigned) __builtin_popcountll(all));
     j += buf;
@@ -1336,8 +1362,8 @@ void LoadSteps::json(std::string &j, bool names) const {
   j += ",\"results\":[";
   bool first = true;
   for (const auto &r : this->results_) {
-    if (r.idx == 0xFF && !names)
-      continue;
+    if (!admin)
+      break;
     j += first ? "{" : ",{";
     first = false;
     if (r.idx != 0xFF) {
