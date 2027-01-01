@@ -32,6 +32,8 @@ esphome:
             id(page_auth).set_loads([](bool names, bool admin) { return id(loads).json(names, admin); },
                                     [](const std::string &act, const std::string &out, const std::string &val,
                                        const std::string &text) { id(loads).do_action(act, out, val, text); });
+            id(page_auth).set_level([](bool open, bool wake, bool admin) { return id(level).json(open, wake, admin); },
+                                    [](const std::string &act, const std::string &val) { return id(level).act(act, val); });
 
 sensor:
   - platform: redarc_rbus

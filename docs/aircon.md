@@ -14,7 +14,7 @@ The AtomS3R's infrared light has a very short range. It works only with the unit
 
 ## Turn it on
 
-The aircon is off until an admin turns it on in Settings, **Your van** (or Your camper, Your motorhome, Your 4WD or Your setup), **Air conditioner**, **Show**. It also needs the Zone RV template. While it's set to **Hide**, the page and the screen don't show it, and the unit refuses every command, Off included.
+The aircon is off until an admin turns it on in Settings, **Extras**, **Air conditioner**, **Show**. It also needs the Zone RV template. While it's set to **Hide**, the page and the screen don't show it, and the unit refuses every command, Off included.
 
 ## Using it
 

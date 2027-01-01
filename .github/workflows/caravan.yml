@@ -84,6 +84,11 @@ jobs:
           c++ -std=c++20 -Wall -Wextra -Werror -o "$RUNNER_TEMP/battery_time_test" tests/battery_time_test.cpp
           "$RUNNER_TEMP/battery_time_test"
 
+      - name: Test the level sensor
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -o "$RUNNER_TEMP/level_sensor_test" tests/level_sensor_test.cpp
+          "$RUNNER_TEMP/level_sensor_test"
+
       - name: Build
         run: python3 tools/build_release.py "dev-${GITHUB_SHA::7}" --out "$RUNNER_TEMP/release"
 

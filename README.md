@@ -29,6 +29,7 @@ Switches and tanks are read from RedVision, so it isn't tied to one brand. [Temp
 - **Battery time:** how long the battery lasts at current use, and when it will be full. [How it works](docs/battery-time.md)
 - **Loads:** what's drawing power now, and estimated energy use per switch for the Home Assistant Energy dashboard. [How it works](docs/loads.md).
 - **Water:** tank levels, with a warning when water is low or grey water is nearly full.
+- **Level sensor (optional):** with a SavvyLevel fitted, what to raise and by how much, and a saved hitch height. [How it works](docs/level.md).
 - **Switches and dimming:** lights, pumps, fridge, inverter and other outputs. Rename, hide or change the icon of any switch, and set brightness on lights that dim.
 - **RedVision settings:** battery type and size, current limits, alarms, Touring and Storage modes, and night mode.
 - **Storage profile:** lowers the AC current limit and turns off every switch except the ones you choose to leave on.

@@ -150,6 +150,13 @@ class CaravanAuth : public AsyncWebHandler, public Component {
     this->loads_json_ = std::move(json);
     this->loads_act_ = std::move(act);
   }
+  /// The level sensor: its state (open, wake, admin), and a change, which answers null or why not. Both are
+  /// asked from the web server's task.
+  void set_level(std::function<std::string(bool, bool, bool)> &&json,
+                 std::function<const char *(const std::string &, const std::string &)> &&act) {
+    this->level_json_ = std::move(json);
+    this->level_act_ = std::move(act);
+  }
 #ifdef USE_CARAVAN_PAIRING
   void set_tailscale(tailscale::TailscaleComponent *ts) { this->ts_ = ts; }
 #endif
@@ -200,6 +207,9 @@ class CaravanAuth : public AsyncWebHandler, public Component {
   std::function<std::string(bool, bool)> loads_json_{};
   std::function<void(const std::string &, const std::string &, const std::string &, const std::string &)> loads_act_{};
   void loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, const uint8_t *key);
+  std::function<std::string(bool, bool, bool)> level_json_{};
+  std::function<const char *(const std::string &, const std::string &)> level_act_{};
+  void level_req_(AsyncWebServerRequest *req, bool tunnel, const uint8_t *key);
   // Goes out with the state and comes back with a change of master power, so a request held up on a
   // slow link can't switch it later: good for 15 seconds, and until master power changes or another
   // change is accepted.

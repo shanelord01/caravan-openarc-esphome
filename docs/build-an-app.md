@@ -168,6 +168,25 @@ Refusals have a `reason` next to the `error`:
 
 [Step by step](loads.md#step-by-step-beta) (Beta) itself runs on the unit's page and needs an admin, so an app can't start it. While it runs, `GET /auth/loads` also has `test`, whose `step` is `done` once it has finished (its results are for an admin only), and `Load Split` has `test=1` while it's switching things. Anyone who can use the switches can stop it: `POST /auth/loads/stop` with `do=stop`. The unit then turns back on what was on before, by itself.
 
+### Level sensor
+
+`Level Sensor` is a text reading, `Set up` or `Not set up`. Once it's set up, `GET /auth/level?open=1` has the readings. Send `open=1` only while you show them, about twice a second, as it makes the unit connect to the sensor. It lets go 30 seconds after the last one. Add `wake=1` once when your screen opens, or to try again.
+
+```json
+{"state":"live","set":true,"motor":false,"units":"mm","roll":1.40,"pitch":-0.60,
+ "side":{"do":"left","deg":"1.4°","by":"50 mm","blocks":2},
+ "front":{"do":"raise","deg":"0.6°","by":"45 mm"},
+ "hitch":{"at":1798761600,"do":"raise","by":"45 mm"}}
+```
+
+- `state`: `off` (not set up), `connecting`, `live`, `none` or `other` (no reading), or `paused` after 10 minutes without movement. The rest of the readings are there only when it's `live`.
+- `roll` is over 0 with the right side high, seen from behind. `pitch` is under 0 with the hitch end low.
+- `side.do` is the side to raise, `left` or `right`. `front.do` is `raise` or `lower`, for the hitch. On a motorhome or 4WD (`motor`), `lower` means raise the back. Both are empty when level.
+- `by` is how far, in the owner's units, or empty with no size entered. `blocks` is 0 with no block height entered.
+- `hitch` is there once a height is saved. `at` is when, in seconds since 1970, or 0 if the unit didn't know the time. An empty `do` means it's ready.
+
+`POST /auth/level` with `do=save` or `do=clear` saves or clears the hitch height. It answers the same way, or 409 with an `error` to show.
+
 ### Signing in on the unit's Wi-Fi
 
 An app that isn't paired can sign in like the page: `POST /auth/login` with `password=<password>` (add `keep=0` for a sign-in that ends when the app closes). The unit sets a cookie. Send it back with each request. `GET /auth/state` says where you stand:

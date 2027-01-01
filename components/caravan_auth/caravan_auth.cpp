@@ -1139,6 +1139,55 @@ void CaravanAuth::loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, con
   this->send_json_(req, 200, "{\"ok\":true}");
 }
 
+// The level sensor: GET /auth/level for anyone who may see the page. open=1 while a Level screen is
+// showing, which is what makes the unit read the sensor. wake=1 to try again or carry on. POST /auth/level:
+// anyone who may use the switches saves or clears the hitch height, and the rest is for the admin.
+void CaravanAuth::level_req_(AsyncWebServerRequest *req, bool tunnel, const uint8_t *key) {
+  const bool post = req->method() == HTTP_POST;
+  const std::string act = post ? req->arg("do") : "", val = post ? req->arg("val") : "";
+  const char *error = nullptr;
+  int code = 200;
+  bool admin = false, sign_in = false;
+  {
+    std::lock_guard<std::mutex> lock(this->mu_);
+    const int s = tunnel ? -1 : this->session_of_(req);
+    const Level lv = tunnel ? LEVEL_CONTROL : this->level_of_(s, this->tailnet_peer_(req));
+    if (tunnel) this->tunnel_seen_(key);
+    admin = lv == LEVEL_ADMIN;
+    const bool family = act == "save" || act == "clear";
+    if (!this->host_ok_(req) && (post || tunnel || s < 0)) {
+      code = 403;
+      error = "Open this page by the unit's address or openarc.local.";
+    } else if (!this->same_origin_(req)) {
+      code = 403;
+      error = "Request from another website refused.";
+    } else if (lv == LEVEL_NONE) {
+      code = 401;
+      error = "Sign in first.";
+    } else if (!post) {
+      if (req->method() != HTTP_GET) {
+        code = 400;
+        error = "Unknown request.";
+      }
+    } else if (family ? lv < LEVEL_CONTROL : !admin) {
+      code = 403;
+      sign_in = !family && !tunnel;
+      error = family ? "View only. Sign in to change this." : "Sign in as admin to change this.";
+    } else if (!family && s >= 0 && this->admin_fresh_(s)) {
+      this->admin_seen_[s] = stamp(millis());
+    }
+  }
+  if (code == 200 && post) {
+    error = this->level_act_(act, val);
+    if (error != nullptr) code = 409;
+  }
+  if (code != 200) {
+    this->send_json_(req, code, "{\"error\":" + json_str(error) + (sign_in ? ",\"admin\":true}" : "}"));
+    return;
+  }
+  this->send_json_(req, 200, this->level_json_(!post && req->arg("open") == "1", !post && req->arg("wake") == "1", admin));
+}
+
 void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   StringRef u = req->url_to(url_buf);
@@ -1151,6 +1200,10 @@ void CaravanAuth::handleRequest(AsyncWebServerRequest *req) {
   this->body_over_ = false;
   if (this->loads_json_ && (url == "/auth/loads" || url == "/auth/loads/stop")) {
     this->loads_(req, url != "/auth/loads", tunnel, key);
+    return;
+  }
+  if (this->level_json_ && url == "/auth/level") {
+    this->level_req_(req, tunnel, key);
     return;
   }
   std::lock_guard<std::mutex> lock(this->mu_);
