@@ -16,11 +16,20 @@ Set up and zero the sensor in the Savvy app first. Openarc never changes anythin
 Tap **Level** on the home page. It shows how the van is sitting now:
 
 - **Leaning left** or **Leaning right**: that side is the low one.
-- **Nose low** or **Nose high**: the front against the back.
+- **Nose up** or **Nose down**: the front against the back.
 - The big figure is how much higher one side or end is than the other. Beside it is the same tilt in degrees.
 - **Level** is within 0.2°.
 
 It doesn't tell you what to change, as you may want a lean, such as the nose up a little so rain runs off the roof.
+
+## Rain
+
+Saves how the van sits when rain runs off the roof well, so you can match it at the next site.
+
+1. With the van sitting how you like it, open **Level** and tap **Save** beside **Rain**.
+2. Next time, the saved lean and nose show under the live ones. A tick shows when the van is within 0.2° of both.
+
+Tap **...** to save a new one or clear it. CarPlay and Android Auto show the saved figures too.
 
 ## Hitch
 
@@ -32,7 +41,7 @@ Saves the height your hitch was at when you unhitched, so you can wind back to i
 
 **Ready** means the hitch is at the height you saved, to within 5 mm below and 25 mm above it. Always check the ball is clear yourself. The saved height is only good for the same spot, so save a new one each time you unhitch. Openarc keeps its own hitch height, separate from the Savvy app's.
 
-Anyone who can use the switches can save or clear it. See [access](sign-in.md).
+Anyone who can use the switches can save or clear the rain position and the hitch height. Removing the sensor clears both. See [access](sign-in.md).
 
 ## While it's open
 

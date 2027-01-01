@@ -175,17 +175,19 @@ Refusals have a `reason` next to the `error`:
 ```json
 {"state":"live","set":true,"motor":false,"units":"mm","roll":1.40,"pitch":-0.60,
  "side":{"lean":"left","deg":"1.4°","by":"50 mm"},
- "front":{"nose":"low","deg":"0.6°","by":"45 mm"},
+ "front":{"nose":"down","deg":"0.6°","by":"45 mm"},
+ "rain":{"side":{"lean":"left","deg":"1.0°","by":"35 mm"},"front":{"nose":"up","deg":"1.5°","by":"120 mm"},"here":false},
  "hitch":{"at":1798761600,"do":"raise","by":"45 mm"}}
 ```
 
 - `state`: `off` (not set up), `connecting`, `live`, `none` or `other` (no reading), or `paused` after 10 minutes without movement. The rest of the readings are there only when it's `live`.
 - `roll` is over 0 with the right side high, seen from behind. `pitch` is under 0 with the hitch end low.
-- `side.lean` is the low side, `left` or `right`. `front.nose` is `low` or `high`. Both are empty when level. Show them as how the van sits, not as something to fix.
+- `side.lean` is the low side, `left` or `right`. `front.nose` is `up` or `down`. Both are empty when level. Show them as how the van sits, not as something to fix.
 - `by` is how much higher one side or end is than the other, in the owner's units, or empty with no size entered.
+- `rain` is there once a rain position is saved, with the same `side` and `front` as it was then. `here` is true while the van sits at it, and is there only when `live`.
 - `hitch` is there once a height is saved. `at` is when, in seconds since 1970, or 0 if the unit didn't know the time. `do` is which way to wind the hitch to get back to it, `raise` or `lower`, or empty when it's there.
 
-`POST /auth/level` with `do=save` or `do=clear` saves or clears the hitch height. It answers the same way, or 409 with an `error` to show.
+`POST /auth/level` with `do=save` or `do=clear` saves or clears the hitch height. Add `val=rain` for the rain position. It answers the same way, or 409 with an `error` to show.
 
 ### Signing in on the unit's Wi-Fi
 

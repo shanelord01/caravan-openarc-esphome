@@ -393,15 +393,22 @@
     return (q < 4 ? '' : Math.floor(q / 4)) + part + ' in';
   }
   function lvDeg(d) { return Math.max(0.1, Math.abs(d)).toFixed(1) + '\u00b0'; }
+  function lvRise(d, l) { return Math.sin(d * Math.PI / 180) * l; }
+  function lvSits(roll, pitch) {
+    var flat = Math.abs(roll) <= 0.2, even = Math.abs(pitch) <= 0.2;
+    return { side: { lean: flat ? '' : roll > 0 ? 'left' : 'right', deg: lvDeg(roll), by: flat || !lvs.width ? '' : lvLength(lvRise(roll, lvs.width)) },
+      front: { nose: even ? '' : pitch < 0 ? 'down' : 'up', deg: lvDeg(pitch), by: even || !lvs.length ? '' : lvLength(lvRise(pitch, lvs.length)) } };
+  }
   function levelReply(q, method) {
     var now = Date.now(), fit = E['select/Fitted In'].v, motor = fit === 'Motorhome' || fit === '4WD', wob = Math.sin(now / 4000) * 0.02;
-    var roll = LEVEL_AT[0] + wob, pitch = LEVEL_AT[1] + wob, rise = function (d, l) { return Math.sin(d * Math.PI / 180) * l; }, a = q['do'];
+    var roll = LEVEL_AT[0] + wob, pitch = LEVEL_AT[1] + wob, a = q['do'];
     if (method !== 'GET') {
-      if (a === 'save') { lvs.hitch = pitch; lvs.at = Math.floor(now / 1000); }
+      if (q.val === 'rain') lvs.rain = a === 'save' ? [roll, pitch] : null;
+      else if (a === 'save') { lvs.hitch = pitch; lvs.at = Math.floor(now / 1000); }
       else if (a === 'clear') lvs.hitch = null;
       else if (a === 'find' || a === 'no') { lvFind = 'finding'; lvFound = now; }
       else if (a === 'cancel') lvFind = '';
-      else if (a === 'use' || a === 'remove') { lvs.off = a === 'remove'; lvs.hitch = null; lvFind = ''; set('text_sensor/Level Sensor', lvs.off ? 'Not set up' : 'Set up'); }
+      else if (a === 'use' || a === 'remove') { lvs.off = a === 'remove'; lvs.hitch = lvs.rain = null; lvFind = ''; set('text_sensor/Level Sensor', lvs.off ? 'Not set up' : 'Set up'); }
       else if (a === 'units') lvs.units = q.val;
       else if (/^(width|length)$/.test(a)) {
         var n = +q.val, lim = { width: [1000, 4000], length: [1000, 15000] }[a];
@@ -417,13 +424,15 @@
     var state = lvFind === 'finding' ? 'finding' : !lvFind && lvs.off ? 'off' : open && now - lvOpen > 1500 || lvFind === 'trial' ? 'live' : 'connecting';
     var j = { state: state, set: !lvs.off, motor: motor, units: lvs.units, trial: lvFind === 'trial', width: lvs.width, length: lvs.length, ago: 120 };
     if (lvs.hitch !== null && !motor) j.hitch = { at: lvs.at };
+    if (lvs.rain) {
+      j.rain = lvSits(lvs.rain[0], lvs.rain[1]);
+      if (state === 'live') j.rain.here = Math.max(Math.abs(roll - lvs.rain[0]), Math.abs(pitch - lvs.rain[1])) <= 0.2;
+    }
     if (state === 'live') {
-      var flat = Math.abs(roll) <= 0.2, even = Math.abs(pitch) <= 0.2;
       j.roll = roll; j.pitch = pitch;
-      j.side = { lean: flat ? '' : roll > 0 ? 'left' : 'right', deg: lvDeg(roll), by: flat || !lvs.width ? '' : lvLength(rise(roll, lvs.width)) };
-      j.front = { nose: even ? '' : pitch < 0 ? 'low' : 'high', deg: lvDeg(pitch), by: even || !lvs.length ? '' : lvLength(rise(pitch, lvs.length)) };
+      Object.assign(j, lvSits(roll, pitch));
       if (j.hitch) {
-        var go = rise(lvs.hitch, lvs.length || 4500) - rise(pitch, lvs.length || 4500), ready = go <= 5 && go >= -25;
+        var go = lvRise(lvs.hitch, lvs.length || 4500) - lvRise(pitch, lvs.length || 4500), ready = go <= 5 && go >= -25;
         j.hitch['do'] = ready ? '' : go > 0 ? 'raise' : 'lower'; j.hitch.by = ready ? '' : lvs.length ? lvLength(go) : lvDeg(lvs.hitch - pitch);
       }
     }

@@ -55,6 +55,12 @@ struct Flat {
   bool tell(float deg) { return this->on = std::fabs(deg) <= (this->on ? LEVEL_OUT : LEVEL_IN); }
 };
 
+// A saved tilt in two bytes, in hundredths of a degree. Under 1000 is none: 0 in new settings, and a test
+// version kept a length of up to 500 in the same place.
+inline uint16_t pack(float deg) { return 10000 + std::lround(deg * 100); }
+inline bool packed(uint16_t v) { return v >= 1000 && v <= 19000; }
+inline float unpack(uint16_t v) { return (v - 10000) / 100.0f; }
+
 // How far the hitch has to go up (+) or down (-) to be back at the saved height, in mm.
 inline float hitch_to_go(float pitch, float saved, float length) {
   const float l = length > 0 ? length : HITCH_LENGTH;

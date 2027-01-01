@@ -50,13 +50,15 @@ class LevelSensor : public Component, public ble_client::BLEClientNode, public e
     uint8_t inches;
     uint16_t width;   // mm, wheel to wheel. 0: not entered
     uint16_t length;  // mm, wheels to jockey wheel, or front to back wheels
-    uint16_t spare[2];
+    uint16_t rain_roll, rain_pitch;  // the saved rain position, see pack()
     float hitch;      // the saved pitch, NAN when there is none
     uint32_t hitch_at;  // Unix time, 0 when the clock wasn't set
   };
   enum Find : uint8_t { FIND_NO, FIND_LOOK, FIND_TRIAL };
 
   bool has_() const;
+  bool has_rain_() const { return packed(this->saved_.rain_roll) && packed(this->saved_.rain_pitch); }
+  void forget_saved_();
   bool no_hitch_() const { return this->motor_; }
   bool live_(uint32_t now) const;
   void want_(bool on, uint64_t addr);
@@ -88,6 +90,7 @@ class LevelSensor : public Component, public ble_client::BLEClientNode, public e
   Smooth roll_, pitch_;
   Flat side_, front_;
   Ready ready_;
+  Flat rain_;               // at the saved rain position
   uint32_t roll_ms_{0}, pitch_ms_{0};
   bool has_roll_{false}, has_pitch_{false};
   uint32_t read_ms_{0};     // the last reading, 0 for none since the unit started

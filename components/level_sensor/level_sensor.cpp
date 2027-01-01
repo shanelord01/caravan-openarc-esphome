@@ -3,6 +3,7 @@
 #ifdef USE_ESP32
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 
@@ -37,6 +38,7 @@ static uint64_t to_u64(const uint8_t a[6]) {
 }
 
 void LevelSensor::setup() {
+  static_assert(sizeof(Saved) == 28 && offsetof(Saved, hitch) == 20);  // settings in flash have to keep loading
   this->pref_ = global_preferences->make_preference<Saved>(fnv1_hash("level_sensor"), true);
   if (!this->pref_.load(&this->saved_) || this->saved_.magic != MAGIC) {
     this->saved_ = Saved{};
@@ -62,7 +64,7 @@ void LevelSensor::forget_readings_() {
   this->roll_.clear();
   this->pitch_.clear();
   this->has_roll_ = this->has_pitch_ = false;
-  this->side_.on = this->front_.on = this->ready_.on = false;
+  this->side_.on = this->front_.on = this->ready_.on = this->rain_.on = false;
   this->moved_roll_ = this->moved_pitch_ = NAN;
 }
 
@@ -264,18 +266,36 @@ void LevelSensor::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t 
   }
 }
 
+// The hitch height and the rain position belong to one sensor, where it is mounted.
+void LevelSensor::forget_saved_() {
+  this->saved_.hitch = NAN;
+  this->saved_.hitch_at = 0;
+  this->saved_.rain_roll = this->saved_.rain_pitch = 0;
+}
+
 const char *LevelSensor::act(const std::string &act, const std::string &val) {
   std::lock_guard<std::mutex> lock(this->mu_);
   const uint32_t now = millis();
+  const bool rain = val == "rain";  // save and clear are for the hitch height without it
+  if ((act == "save" || act == "clear") && !rain && !val.empty())
+    return "Unknown request.";
   if (act == "save") {
     if (!this->has_() || this->find_ != FIND_NO || !this->live_(now))
       return "No reading from the level sensor. Try again.";
-    if (this->no_hitch_())
-      return "There is no hitch to save.";
-    this->saved_.hitch = this->pitch_.v;
-    const auto t = this->time_->utcnow();
-    this->saved_.hitch_at = t.is_valid() ? (uint32_t) t.timestamp : 0;
-    this->ready_.on = true;
+    if (rain) {
+      this->saved_.rain_roll = pack(this->roll_.v);
+      this->saved_.rain_pitch = pack(this->pitch_.v);
+      this->rain_.on = true;
+    } else {
+      if (this->no_hitch_())
+        return "There is no hitch to save.";
+      this->saved_.hitch = this->pitch_.v;
+      const auto t = this->time_->utcnow();
+      this->saved_.hitch_at = t.is_valid() ? (uint32_t) t.timestamp : 0;
+      this->ready_.on = true;
+    }
+  } else if (act == "clear" && rain) {
+    this->saved_.rain_roll = this->saved_.rain_pitch = 0;
   } else if (act == "clear") {
     this->saved_.hitch = NAN;
     this->saved_.hitch_at = 0;
@@ -301,14 +321,12 @@ const char *LevelSensor::act(const std::string &act, const std::string &val) {
     for (int i = 0; i < 6; i++)
       this->saved_.addr[i] = this->trial_ >> (40 - 8 * i);
     this->saved_.addr_type = this->trial_type_;
-    this->saved_.hitch = NAN;
-    this->saved_.hitch_at = 0;
+    this->forget_saved_();
     this->find_ = FIND_NO;
     this->other_ = false;
   } else if (act == "remove") {
     memset(this->saved_.addr, 0, sizeof(this->saved_.addr));
-    this->saved_.hitch = NAN;
-    this->saved_.hitch_at = 0;
+    this->forget_saved_();
     this->find_ = FIND_NO;
     this->other_ = false;
   } else if (act == "units") {
@@ -367,21 +385,33 @@ std::string LevelSensor::json(bool open, bool wake, bool admin) {
       j += ",\"ago\":" + to_string((now - this->read_ms_) / 1000);  // seconds since the last reading
   }
   const bool saved = !std::isnan(this->saved_.hitch) && !this->motor_;
+  // How it sits, never what to do about it: a lean can be on purpose, to drain the roof.
+  // lean: the low side, nose: "up" or "down", both "" when level. by: how far one end is over the
+  // other, in the owner's units, or "" with no size entered.
+  auto way = [in](const char *key, const char *word, float deg, uint16_t size) {
+    const bool level = *word == 0;
+    return std::string("{\"") + key + "\":\"" + word + "\",\"deg\":\"" + degrees_text(deg) + "\",\"by\":\"" +
+           (level || size == 0 ? "" : length_text(rise(deg, size), in)) + "\"}";
+  };
+  auto sits = [&](float roll, float pitch, bool flat, bool even) {
+    return "\"side\":" + way("lean", flat ? "" : roll > 0 ? "left" : "right", roll, this->saved_.width) +
+           ",\"front\":" + way("nose", even ? "" : pitch < 0 ? "down" : "up", pitch, this->saved_.length);
+  };
   if (live) {
     char buf[80];
     const float roll = this->roll_.v, pitch = this->pitch_.v;
     snprintf(buf, sizeof(buf), ",\"roll\":%.2f,\"pitch\":%.2f", roll, pitch);
     j += buf;
-    // How it sits now, never what to do about it: a lean can be on purpose, to drain the roof.
-    // lean: the low side, nose: "low" or "high", both "" when level. by: how far one end is over the
-    // other, in the owner's units, or "" with no size entered.
-    const bool flat = this->side_.tell(roll);
-    j += std::string(",\"side\":{\"lean\":\"") + (flat ? "" : roll > 0 ? "left" : "right") + "\",\"deg\":\"" +
-         degrees_text(roll) + "\",\"by\":\"" + (flat || !this->saved_.width ? "" : length_text(rise(roll, this->saved_.width), in)) + "\"}";
-    const bool even = this->front_.tell(pitch);
-    j += std::string(",\"front\":{\"nose\":\"") + (even ? "" : pitch < 0 ? "low" : "high") + "\",\"deg\":\"" +
-         degrees_text(pitch) + "\",\"by\":\"" +
-         (even || !this->saved_.length ? "" : length_text(rise(pitch, this->saved_.length), in)) + "\"}";
+    const bool flat = this->side_.tell(roll), even = this->front_.tell(pitch);
+    j += "," + sits(roll, pitch, flat, even);
+  }
+  if (this->has_rain_()) {
+    const float roll = unpack(this->saved_.rain_roll), pitch = unpack(this->saved_.rain_pitch);
+    j += ",\"rain\":{" + sits(roll, pitch, std::fabs(roll) <= LEVEL_IN, std::fabs(pitch) <= LEVEL_IN);
+    if (live)
+      j += std::string(",\"here\":") +
+           (this->rain_.tell(std::max(std::fabs(this->roll_.v - roll), std::fabs(this->pitch_.v - pitch))) ? "true" : "false");
+    j += "}";
   }
   if (saved) {
     j += ",\"hitch\":{\"at\":" + to_string(this->saved_.hitch_at);

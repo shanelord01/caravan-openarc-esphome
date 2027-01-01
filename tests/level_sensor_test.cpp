@@ -52,6 +52,10 @@ int main() {
   CHECK(std::isnan(tilt(n, 4)));
   CHECK(std::isnan(tilt(big, 4)));
 
+  CHECK(!packed(0) && !packed(500));
+  for (float d : {-90.0f, -1.25f, 0.0f, 0.66f, 90.0f})
+    CHECK(packed(pack(d)) && std::fabs(unpack(pack(d)) - d) < 0.006f);
+
   Smooth s;
   s.add(1);
   CHECK(s.v == 1);

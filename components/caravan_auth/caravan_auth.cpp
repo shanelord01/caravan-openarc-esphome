@@ -1141,7 +1141,7 @@ void CaravanAuth::loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, con
 
 // The level sensor: GET /auth/level for anyone who may see the page. open=1 while a Level screen is
 // showing, which is what makes the unit read the sensor. wake=1 to try again or carry on. POST /auth/level:
-// anyone who may use the switches saves or clears the hitch height, and the rest is for the admin.
+// anyone who may use the switches saves or clears the hitch height and the rain position, and the rest is for the admin.
 void CaravanAuth::level_req_(AsyncWebServerRequest *req, bool tunnel, const uint8_t *key) {
   const bool post = req->method() == HTTP_POST;
   const std::string act = post ? req->arg("do") : "", val = post ? req->arg("val") : "";
