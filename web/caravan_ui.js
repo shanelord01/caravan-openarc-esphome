@@ -1843,7 +1843,7 @@
       h += ldCard((T.why && own(LDSTOP, T.why) ? '<p>' + LDSTOP[T.why] + '</p>' : '') + '<p class="mut wait">' + (T.waiting && own(LDWAIT, T.waiting) ? LDWAIT[T.waiting] : 'Putting things back as they were.') + '</p>' +
         (T['for'] > 20 ? ldBtn('leave', 'Leave things as they are', 'wide') : ''));
     } else {
-      h += ldLeft() + ldCard('<h3>' + ic('check', 20) + 'Finished</h3>' + (T.why && own(LDSTOP, T.why) ? '<p class="mut">' + LDSTOP[T.why] + '</p>' : '') + (ldResults(T) || '<p class="mut">Nothing was measured.</p>') +
+      h += ldLeft() + ldCard('<h3>' + ic('check', 20) + 'Finished</h3>' + (T.why && own(LDSTOP, T.why) ? '<p class="mut">' + LDSTOP[T.why] + '</p>' : '') + (ldResults(T) || '<p class="mut">' + (T.why === 'restart' ? 'What you measured is kept.' : 'Nothing was measured.') + '</p>') +
         '<p class="mut">Turn back on anything you turned off by hand.</p>' + ldBtn('close', 'Done', 'wide acc'));
     }
     return h + '</main>';
