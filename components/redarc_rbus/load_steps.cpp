@@ -956,6 +956,8 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
     if (this->step_ == HAND_OFF && !LoadSplit::clean_name(text).empty() && this->level_(LOOK_MS, w)) {
       this->go_(HEATER);
       this->name_ = LoadSplit::clean_name(text);
+      // Measured again, the new result replaces the old one.
+      std::erase_if(this->results_, [this](const Result &r) { return r.idx == 0xFF && r.name == this->name_; });
       this->before_ = w.mean;
     }
   } else if (act == "base") {
@@ -1002,12 +1004,13 @@ void LoadSteps::action(const std::string &act, const std::string &val, const std
         break;
       case HEATER: {
         const float drop = this->level_(LOOK_MS, w) ? this->before_ - w.mean : NAN;
-        const bool ok = std::isfinite(drop) && this->holds_still_(w) && drop >= this->too_small_();
-        if (ok) {
+        const bool clear = std::isfinite(drop) && this->holds_still_(w) && drop > -this->too_small_();
+        const char code = !clear ? 'u' : drop < this->too_small_() ? 's' : 'o';  // gas ones can draw next to nothing
+        if (code == 'o') {
           this->split_->add_item_(this->name_, false, drop);
           this->split_->save_items_();
         }
-        this->result_(0xFF, ok ? 'o' : 'u', ok ? drop : NAN, this->name_);
+        this->result_(0xFF, code, clear ? drop : NAN, this->name_);
         this->go_(HAND_OFF);
         break;
       }

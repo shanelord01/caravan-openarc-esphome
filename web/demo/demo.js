@@ -372,6 +372,7 @@
       if (feeds.power) j.power = feeds.power;
       if (feeds.wifi) j.wifi = feeds.wifi;
       if (feeds.pump) j.pump = feeds.pump;
+      if (feeds.heating) j.heating = feeds.heating;
       if (test) { j.test = {}; Object.keys(test).forEach(function (k) { if (!/^(at|t0|was|did|tapped|skip|extra)$/.test(k)) j.test[k] = test[k]; }); if (!test.ready) delete j.test.ready; }
       return reply(j);
     }
@@ -390,6 +391,7 @@
     else if (a === 'close') test = null;
     else if (a === 'feeds') { feeds[q.val] = q.out || 'none'; if (loads[q.out]) loads[q.out].c = 'k'; }
     else if (a === 'pumps') feeds.pump = q.val;
+    else if (a === 'heating') { if (q.val === 'none') delete feeds.heating; else feeds.heating = q.val; }
     else if (a === 'choice' && loads[q.out]) loads[q.out].c = q.val;
     else if (a === 'use' && loads[q.out]) { loads[q.out].a = loads[q.out].now; delete loads[q.out].now; }
     else if (a === 'keep' && loads[q.out]) delete loads[q.out].now;
@@ -404,6 +406,7 @@
       else if (/^pump_/.test(s)) { var pk = keyAt(test.item); tap = 0; test.tapped[pk] = 1; test.results.push({ o: test.item, r: 'k', p: 1 }); setSwitch(slotName(pk), false); goTo('pump'); }
       else goTo(s === 'heater' ? 'hand_off' : 'hand'); }
     else if (a === 'next' && /^pump_/.test(s) && q.val === s) { var it = test.item; tap = s === 'pump_on' ? 1 : 0; goTo(s === 'pump_on' ? 'pump_run' : 'pump_end'); test.item = it; }
+    else if (a === 'next' && s === 'heater' && q.val === s) { test.results = test.results.filter(function (r) { return r.name !== test.name; }); test.results.push({ name: test.name, r: 'o', a: 1.3 }); goTo('hand_off'); }
     else if (a === 'next' && (!q.val || q.val === s)) goTo({ hand_off: 'battery', heater: 'hand_off', base: 'items', hand: 'restore', hand_on: 'hand_run', hand_back: 'hand_end' }[s] || s);
     return reply({ ok: true });
   }

@@ -1107,7 +1107,7 @@ void CaravanAuth::loads_(AsyncWebServerRequest *req, bool stop, bool tunnel, con
     } else {
       static const char *const ACTS[] = {"start", "next", "heater", "base", "item",   "skip", "leave", "close",
                                          "use",   "keep", "choice", "forget", "auto", "name", "unname", "feeds",
-                                         "pumps", "more"};
+                                         "pumps", "more", "heating"};
       if (lv != LEVEL_ADMIN) {
         code = 403;
         sign_in = !tunnel;

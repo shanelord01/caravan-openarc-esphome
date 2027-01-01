@@ -463,11 +463,11 @@ static void step_by_step() {
   v.hand = 1.35f;
   CHECK(v.until("\"ready\":1", 60));
   v.run(15);
-  v.act("heater", "", "", "Diesel heater");
+  v.act("heater", "", "", "Heater");
   v.hand = 0;
   v.run(20);
   v.act("next");
-  CHECK(v.has("{\"name\":\"Diesel heater\",\"r\":\"o\",\"a\":1.3"));
+  CHECK(v.has("{\"name\":\"Heater\",\"r\":\"o\",\"a\":1.3"));
   v.act("next");
   CHECK(v.until("\"step\":\"base\"", 120));
   NEAR(figure(v, "1.4", "s"), 2.6, 0.05);
@@ -1754,6 +1754,48 @@ static void more_time() {
     v.act("close");
     CHECK(v.has("{\"name\":\"Roof fan\",\"a\":1.2") && v.on[at(1, 1)] && v.on[at(1, 2)]);
     CHECK(v.sent[at(1, 1)] + v.sent[at(1, 2)] == sent && figure(v, "1.2", "a") == was && v.has("\"saved_base\""));
+  }
+  {
+    Van v;  // a gas heater that draws next to nothing: said so, and not added
+    v.use(1, 2, 1.0f, true);
+    v.boot();
+    v.run(60);
+    v.act("start", "", "1.2=m;power=none;wifi=none");
+    CHECK(v.until("\"step\":\"hand_off\"", 60));
+    v.hand = 0.03f;
+    v.run(20);
+    v.act("heater", "", "", "Heater");
+    v.hand = 0;
+    v.run(20);
+    v.act("next");
+    CHECK(v.has("{\"name\":\"Heater\",\"r\":\"s\"") && !v.has("{\"name\":\"Heater\",\"a\""));
+    // Tapped too soon, with it still on: measured again, the new result replaces the old one.
+    v.hand = 3.0f;
+    v.run(20);
+    v.act("heater", "", "", "Heater");
+    v.hand = 0;
+    v.run(20);
+    v.act("next");
+    CHECK(v.has("{\"name\":\"Heater\",\"r\":\"o\",\"a\":") && !v.has("{\"name\":\"Heater\",\"r\":\"s\""));
+  }
+  {
+    Van v;  // a heater and hot water: kept over a restart, next to what else the owner said
+    v.use(1, 1, 4.0f, true, true);
+    v.boot();
+    v.run(60);
+    v.act("pumps", "", "one");
+    v.act("feeds", "", "power");
+    CHECK(!v.has("\"heating\""));
+    for (const char *what : {"h", "w", "hw", "bogus", "wh"}) {
+      v.act("heating", "", what);
+      const std::string want = std::string("\"heating\":\"") + (strlen(what) > 2 || what[1] == 'h' ? "hw" : what) + "\"";
+      CHECK(v.has(want.c_str()));
+    }
+    v.boot();
+    v.run(5);
+    CHECK(v.has("\"heating\":\"hw\"") && v.has("\"pump\":\"one\"") && v.has("\"power\":\"none\""));
+    v.act("heating", "", "none");
+    CHECK(!v.has("\"heating\"") && v.has("\"pump\":\"one\""));
   }
   for (const bool restart : {false, true}) {
     Van v;  // with nothing switched there is nothing to wait for

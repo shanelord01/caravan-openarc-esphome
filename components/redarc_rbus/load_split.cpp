@@ -1515,6 +1515,16 @@ void LoadSplit::do_action(const std::string &act, const std::string &out, const 
       return;
     this->set_pumps_(val == "one");
     this->save_loads_();
+  } else if (act == "heating") {  // a heater, hot water, both or none, that the owner turns off by hand
+    if (this->steps_busy_ || (val != "h" && val != "w" && val != "hw" && val != "none"))
+      return;
+    uint8_t &f = this->loads_->of[0].feeds;
+    f &= ~(HAS_HEATER | HAS_HOT_WATER);
+    if (val[0] == 'h')
+      f |= HAS_HEATER;
+    if (val == "w" || val == "hw")
+      f |= HAS_HOT_WATER;
+    this->save_loads_();
   } else if (act == "seen") {  // the owner knows what wasn't put back
     this->left_.off = this->left_.on = 0;
     this->left_pref_.save(&this->left_);
@@ -1625,6 +1635,14 @@ std::string LoadSplit::json(bool names) {
     const uint8_t pumps = this->loads_->of[0].feeds;
     if ((pumps & (PUMPS_ONE | PUMPS_EACH)) != 0)
       j += (pumps & PUMPS_ONE) != 0 ? ",\"pump\":\"one\"" : ",\"pump\":\"each\"";
+    if ((pumps & (HAS_HEATER | HAS_HOT_WATER)) != 0) {
+      j += ",\"heating\":\"";
+      if ((pumps & HAS_HEATER) != 0)
+        j += 'h';
+      if ((pumps & HAS_HOT_WATER) != 0)
+        j += 'w';
+      j += '"';
+    }
   }
   if (this->refused_ != nullptr) {
     j += ",\"refused\":";

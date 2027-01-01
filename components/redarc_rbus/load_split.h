@@ -150,6 +150,8 @@ class LoadSplit : public Component, public RawListener {
   enum : uint8_t { FEEDS_POWER = 1, FEEDS_WIFI = 2, FEEDS_KNOWN = 2 };
   // On output 0 only, what the owner said: the water pump switches run one pump, or one each.
   enum : uint8_t { PUMPS_ONE = 0x40, PUMPS_EACH = 0x80 };
+  // On output 0 too: the owner has a heater, and hot water, with a control of its own.
+  enum : uint8_t { HAS_HEATER = 0x10, HAS_HOT_WATER = 0x20 };
   static constexpr uint32_t FOLLOW_MS = 5000;  // how long after the other one
   // Amps in hundredths, or NO_AMPS.
   struct Load {

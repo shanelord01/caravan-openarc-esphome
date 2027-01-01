@@ -1472,6 +1472,8 @@
   var ldPump = '';              // the water pump switches run "one" pump, or "each" its own
   var ldReady = false;          // on to the page before it starts
   var ldOne = '';               // the one switch to measure again, or '?' while the owner picks
+  var ldHeat = null;            // what has a control of its own: 'h' a heater, 'w' hot water, 'hw' both
+  var ldAsk = { done: {} };     // turning off by hand: has the owner finished, and which heaters were asked about
   var ldKind = '';              // what the owner says that switch is, saved when it starts
   var ldWarned = false;         // said that its time is nearly up
   var ldNames = null;           // what is always on, while the owner picks: name -> true
@@ -1643,13 +1645,13 @@
     var risk = '<p class="mut">If Openarc loses the display, something may stay on or off until it reconnects. Stay nearby, as you may need to use the display.</p>';
     if (ldOne === '?') return pickView(why);
     if (ldOne && ld.loads[ldOne]) {
-      var o = ldSw(ldOne), kind = /[mbp]/.test(ld.loads[ldOne].c) ? ld.loads[ldOne].c : ldKind, b = kind === 'b', p = kind === 'p';
+      var o = ldSw(ldOne), kind = ldKind || (/[mbp]/.test(ld.loads[ldOne].c) ? ld.loads[ldOne].c : ''), b = kind === 'b', p = kind === 'p';
       // One that wasn't measured before: the owner says what it is first.
-      if (!kind) return ldHead('loads', 'Measure') + why + ldCard('<h3>' + ic(o.icon, 20) + esc(o.name) + '</h3><p class="lab">What is it?</p><select class="wide w" data-ld="kind" aria-label="What is it?"><option value="" selected>Choose</option>' +
-        LDC.filter(function (c) { return /[mbp]/.test(c[0]); }).map(function (c) { return '<option value="' + c[0] + '">' + c[1] + '</option>'; }).join('') + '</select><p class="mut">Measure turns it on and off to see what it draws. Don\'t measure heaters, inverters, anything that moves or heats, or pumps that don\'t stop by themselves, unless you know it\'s safe.</p>') +
-        '<button class="b wide" data-act="view" data-n="loads">Cancel</button></main>';
+      var what = ldCard('<h3>' + ic(o.icon, 20) + esc(o.name) + '</h3><p class="lab">What is it?</p><select class="wide' + (kind ? '' : ' w') + '" data-ld="kind" aria-label="What is it?">' + (kind ? '' : '<option value="" selected>Choose</option>') +
+        LDC.filter(function (c) { return /[mbp]/.test(c[0]); }).map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === kind ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</select><p class="mut">Measure turns it on and off to see what it draws. Don\'t measure heaters, inverters, anything that moves or heats, or pumps that don\'t stop by themselves, unless you know it\'s safe.</p>');
+      if (!kind) return ldHead('loads', 'Measure') + why + what + '<button class="b wide" data-act="view" data-n="loads">Cancel</button></main>';
       var ask = p && !ld.pump && ldKeys().filter(function (k) { return k === ldOne || ld.loads[k].c === 'p'; }).length > 1;
-      return ldHead('loads', 'Measure') + why + (ask ? pumpAsk() : '') + ldCard('<h3>' + ic(o.icon, 20) + esc(o.name) + '</h3><p class="mut">' +
+      return ldHead('loads', 'Measure') + why + what + (ask ? pumpAsk() : '') + ldCard('<p class="mut">' +
         (b ? 'Openarc turns it off to see how far the load drops, then back on. It needs to be on now, with its battery full.' : p ? 'Openarc measures it with the taps closed, then asks you to open a tap. It then goes back to how it was.' : 'Openarc turns it off, on for 30 seconds, then off again. It then goes back to how it was.') + '</p>') +
         ldCard(note + '<p class="mut">Make sure turning it on or off can\'t cause harm, and leave other things alone until it finishes.</p>' + risk +
           '<div class="row"><button class="b" data-act="view" data-n="loads">Cancel</button>' + ldBtn('startone', 'Accept and start', 'acc', ask) + '</div>', true) + '</main>';
@@ -1661,19 +1663,21 @@
     ks.forEach(function (k) { var c = ldChoice(k).c; if (c) has[c] = (has[c] || 0) + 1; else todo++; });
     var bad = [ldPower, ldWifi].some(function (k) { return !k || k !== 'none' && (!ld.loads[k] || ldChoice(k).c !== 'k'); });
     if (has.p > 1 && !ldPump) bad = true;
+    // Some are measured already: one more doesn't need the full run.
+    var some = ld.power && ld.wifi && ks.some(function (k) { return ld.loads[k].m; }) ? ldCard('<h3>' + ic('bolt', 20) + 'Only measuring one thing?</h3><p class="mut">Step by step turns everything off and measures it all again. To do just one and leave the rest on, use Measure something else.</p><button class="b wide" data-act="ldone" data-n="?">Measure something else</button>') : '';
     if (ldReady && !todo && !bad) {
       var li = function (i, t, s) { return ldRow(i, t, s); };
-      return '<header><button class="orb" data-act="ld" data-n="back" aria-label="Back">' + ic('back', 22) + '</button><div class="hd"><h1>Before you start</h1></div></header><main class="pg">' + why + ldCard(
+      return '<header><button class="orb" data-act="ld" data-n="back" aria-label="Back">' + ic('back', 22) + '</button><div class="hd"><h1>Before you start</h1></div></header><main class="pg">' + why + some + ldCard(
         (has.b ? li('battery', 'Batteries are full', 'Anything with its own battery, like a Starlink battery. Check in its app or on its display.') : '') +
         li('wifi', 'You\'re on the same Wi-Fi as the unit', 'If something you\'re turning off provides it, go back and set that to Keep on.') +
-        li('power', 'Leave these on', 'Router, alarms and anything medical. Don\'t use the Master Switch.') +
+        li('power', 'Leave these on', 'Any router, alarm or medical gear. Don\'t use the Master Switch.') +
         (has.f ? li('fridge', 'The fridge will be off', 'Openarc turns it back on when it finishes, or after 30 minutes unless you add more time.') : '') +
         (has.p ? li('water', 'Be near a cold tap', 'Openarc asks you to open it to measure the water pump. Close all the taps before you start.') : '') +
         '<p class="mut">You can stop at any time. What you\'ve measured is kept.</p>') +
         ldCard(note + '<p class="mut">Make sure nothing you set to Measure could cause harm, and nobody is working on the electrics. If Openarc loses the display, the fridge may stay off or an item may stay on until it reconnects. Stay nearby, as you may need to use the display.</p>' +
           '<div class="row">' + ldBtn('back', 'Cancel') + ldBtn('start', 'Accept and start', 'acc') + '</div>', true) + '</main>';
     }
-    var h = ldHead('settings/loads', 'Your switches', 'Beta') + why + '<p class="mut">Choose what happens to each one. Openarc remembers it.</p>';
+    var h = ldHead('settings/loads', 'Your switches', 'Beta') + why + some + '<p class="mut">Choose what happens to each one. Openarc remembers it.</p>';
     if (!ks.length) return h + ldCard('<p class="mut">No switches found yet. Connect to the display first.</p>') + '</main>';
     var rowsH = '';
     ks.forEach(function (k) {
@@ -1691,6 +1695,11 @@
         ks.map(function (k) { return '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + esc(ldSw(k).name) + '</option>'; }).join('') + '</select>';
     };
     if (has.p > 1) h += pumpAsk();
+    var hv = ldHeat === null ? ld.heating || '' : ldHeat;
+    h += ldCard('<h3>' + ic('fire', 20) + 'Heating and hot water</h3><p class="mut">Choose Yes if you turn it on and off at its own control, whatever it runs on. Openarc only asks about the ones you have.</p>' + [['h', 'Heater'], ['w', 'Hot water']].map(function (o) {
+      var on = hv.indexOf(o[0]) >= 0;
+      return '<div class="lrow"><span>' + o[1] + '</span><select data-ld="heat' + o[0] + '" aria-label="' + o[1] + '"><option value="n"' + (on ? '' : ' selected') + '>No</option><option value="y"' + (on ? ' selected' : '') + '>Yes</option></select></div>';
+    }).join('') + '<p class="mut">If one unit does both, set Heater to Yes and leave Hot water on No.</p>');
     h += ldCard('<h3>' + ic('shield', 20) + 'Keep these on</h3><p class="mut">Whatever powers this unit, your Wi-Fi, alarms and anything medical.</p>' +
       which('power', 'Which switch powers this Openarc unit?', ldPower) + which('wifi', 'Which switch powers your Wi-Fi?', ldWifi) +
       (todo ? '<p class="warnt">' + todo + (todo > 1 ? ' switches still to choose' : ' switch still to choose') + '</p>' : '') +
@@ -1705,7 +1714,15 @@
     }).join('');
   }
   function ldTag(ok, yes, no) { return '<span class="ltag' + (ok ? '' : ' w') + '">' + (ok ? yes : no) + '</span>'; }
+  function ldHeating() { var v = ld.heating || ''; return [/h/.test(v) ? 'Heater' : '', /w/.test(v) ? 'Hot water' : ''].filter(Boolean); }
+  // The next heater to ask about: one not asked about yet, or one that didn't measure and may still be on.
+  function ldHeater() {
+    var rs = (ld.test || {}).results || [], res = function (n) { return rs.filter(function (r) { return !r.o && r.name === n; })[0]; };
+    var n = ldHeating().filter(function (x) { var r = res(x); return !ldAsk.done[x] && (!r || /[su]/.test(r.r)); })[0];
+    return n ? { n: n, r: (res(n) || {}).r || '' } : null;
+  }
   function stepRun(T) {
+    if (!/^(hand_off|heater)$/.test(T.step)) ldAsk = { done: {} };
     var s = T.step, adm = isAdmin(), can = level() >= 2, h, x = T.item ? ldSw(T.item) : null, now = T.load !== undefined ? amps(T.load) : '--';
     var no = /^(off|hand_off|heater|battery)$/.test(s) ? 1 : s === 'base' ? 2 : /^(items|hand|pump)/.test(s) ? 3 : 4;
     var name = ['', 'Turn things off', 'Always on', 'One at a time', 'Finish'][no];
@@ -1716,6 +1733,7 @@
     var mins = no < 4 ? '<p class="mut hnote">' + (T.left >= 120 ? 'Stops by itself in ' + Math.floor(T.left / 60) + ' minutes.' : 'Stops by itself in less than 2 minutes.') + '</p>' : '';
     if (T.ending && no < 4) { h += ldMore(); mins = ''; }
     if (!adm && no < 4) h += ldCard('<p class="mut">Sign in as admin to carry on. Anyone who can use the switches can stop it.</p><button class="b wide" data-act="view" data-n="settings">Sign in</button>');
+    var small = T.results.some(function (r) { return r.r === 's'; }) ? '<p class="mut">Too small means the load didn\'t change enough to see. Some things draw next to nothing, like a water pump with the taps closed or a gas heater.</p>' : '';
     var steady = ldTag(T.ready, 'Steady', 'Settling');
     if (s === 'off' || s === 'hand_off') {
       var list = '';
@@ -1727,11 +1745,24 @@
       });
       h += ldCard('<h3>' + ic('bolt', 20) + now + '<span class="ltag">Now</span></h3>' + list);
       if (s === 'off') h += ldCard('<p class="mut wait">Openarc is turning its switches off, one at a time.</p>' + row(stop, ''));
-      else h += ldCard('<p class="lab">Now turn these off by hand</p><p class="mut">Fans, chargers, a fridge without a switch here, and anything else you can. Leave the router, alarms and anything medical on.</p>' + row(stop, go('next', 'I\'ve turned them off'))) +
-        (adm ? ldCard('<h3>' + ic('fire', 20) + 'Diesel heater running?</h3><p class="mut">Measure it as it goes off, after everything else is off. The load needs to be steady first.</p>' + steady +
-          '<input id="ldheat" maxlength="24" autocomplete="off" aria-label="Name" value="' + esc(edit.ldheat === undefined ? 'Diesel heater' : edit.ldheat) + '">' + ldBtn('heater', 'Measure it going off', 'wide', !T.ready)) : '') + (T.results.length ? ldCard(ldResults(T, true)) : '');
+      else {
+        var q = ldHeater(), both = ldHeating().length > 1, hgo = function (act, label, off) { return go(act, label, off).replace(' data-act', ' data-h="' + esc(q.n) + '" data-act'); };
+        // A double tap must not answer the next question too.
+        if (ldAsk.hand && ldAsk.q !== (q ? q.n + q.r : '')) { ldAsk.q = q ? q.n + q.r : ''; ldAsk.at = Date.now(); }
+        if (!ldAsk.hand) h += ldCard('<p class="lab">Now turn these off by hand</p><p class="mut">Anything else that\'s on and has no switch in the list above, like a fan, a charger or a fridge. Leave any router, alarm or medical gear on.</p>' +
+          (!q ? '' : '<p class="mut">' + (both ? 'Leave your heater and hot water as they are for now. Openarc asks about them next.' : q.n === 'Heater' ? 'Leave your heater as it is for now. Openarc asks about it next.' : 'Leave your hot water as it is for now. Openarc asks about it next.') + '</p>') + row(stop, go(q ? 'handdone' : 'next', 'I\'ve turned them off')));
+        else if (q && q.r) h += ldCard('<h3>' + ic('fire', 20) + esc(q.n) + ldTag(0, '', LDRES[q.r]) + '</h3><p class="lab">Is it still on?</p><p class="mut"><b>No:</b> it couldn\'t be measured. Some gas ones draw next to nothing. Openarc carries on.</p><p class="mut"><b>Yes:</b> leave it on and measure it again. Then turn it off when Openarc tells you.</p>' +
+          (T.ready ? '' : '<p class="mut wait">Waiting for the load to settle before it can be measured.</p>') + row(hgo('heatoff', 'No, it\'s off').replace(' acc', ''), hgo('heater', 'Measure it again', !T.ready))) + row(stop, '');
+        else if (q) h += ldCard('<h3>' + ic('fire', 20) + esc(q.n) + '</h3><p class="lab">Is it running now?</p><p class="mut"><b>No:</b> make sure it\'s off at its own control, so it can\'t start while Openarc measures.</p><p class="mut"><b>Yes:</b> leave it running for now. Openarc tells you when to turn it off, and measures it as it stops. If it heats on and off by itself, wait until it\'s heating before you tap Yes. If it doesn\'t start, turn it off and tap No.</p>' +
+          (T.ready ? '' : '<p class="mut wait">Waiting for the load to settle before it can be measured.</p>') + row(hgo('heatoff', 'No, it\'s off').replace(' acc', ''), hgo('heater', 'Yes, measure it', !T.ready))) + row(stop, '');
+        else if (Date.now() - ldAsk.sent < 3000) h += ldCard('<p class="mut wait">Carrying on.</p>');   // no button under a double tap
+        else h += ldCard('<p class="mut">Check everything is off, then carry on.</p>' + row(stop, go('next', 'Carry on')));
+        if (T.results.length && !(q && q.r)) h += ldCard(ldResults(T, true) + small);
+      }
     } else if (s === 'heater') {
-      h += ldCard('<h3>' + ic('fire', 20) + esc(T.name || '') + steady + '</h3><p class="huge">' + now + '</p><p class="mut">Turn it off at its own control. Wait until its fan has stopped, then tap the button.</p>' +
+      ldAsk.hand = true;
+      ldAsk.q = '';
+      h += ldCard('<h3>' + ic('fire', 20) + esc(T.name || '') + steady + '</h3><p class="huge">' + now + '</p><ol class="mut"><li>Turn it off at its own control.</li><li>Wait until it has completely stopped, including any fan.</li><li>When it says Steady here, tap the button.</li></ol>' +
         row(adm ? ldBtn('skip', 'Skip') : '', go('next', 'It has stopped', !T.ready)) + row(stop, ''));
     } else if (s === 'battery') {
       h += ldCard('<h3>' + ic(x ? x.icon : 'battery', 20) + (x ? esc(x.name) : 'Things with their own battery') + '</h3><p class="huge">' + now + '</p><p class="mut wait">' +
@@ -1742,7 +1773,7 @@
       Object.keys(ldNames).forEach(function (n) { if (chips.indexOf(n) < 0) chips.push(n); });
       h += ldCard('<p class="mut">With everything off, your system uses</p><p class="huge">' + now + '</p><p class="mut' + (T.ready ? '' : ' wait') + '">' + (T.ready ? 'Steady for 30 seconds' : 'Something is still changing. Waiting for 30 steady seconds.') + '</p>');
       if (T.base_block) h += ldCard('<p>' + esc(ldSw(T.base_block).name) + ' <span>is still on, and what it draws isn\'t known. Turn it off, or carry on without saving.</span></p>', true);
-      if (adm) h += ldCard('<p class="lab">What\'s still on?</p><div class="lchips">' + chips.map(function (n) { return '<button class="' + (ldNames[n] ? 'on' : '') + '" data-act="ldchip" data-n="' + esc(n) + '" aria-pressed="' + !!ldNames[n] + '">' + esc(n) + '</button>'; }).join('') + '</div>' +
+      if (adm) h += ldCard('<p class="lab">What\'s still on? Tap each one.</p><div class="lchips">' + chips.map(function (n) { return '<button class="' + (ldNames[n] ? 'on' : '') + '" data-act="ldchip" data-n="' + esc(n) + '" aria-pressed="' + !!ldNames[n] + '">' + esc(n) + '</button>'; }).join('') + '</div>' +
         '<div class="row"><input id="ldadd" maxlength="24" autocomplete="off" placeholder="Something else" value="' + esc(edit.ldadd || '') + '">' + ldBtn('addname', 'Add') + '</div>' +
         row(ldBtn('next', 'Skip'), ldBtn('base', 'Save ' + now, 'acc', !T.ready)));
       h += row(stop, '');
@@ -1766,9 +1797,9 @@
       if (s === 'pump_on' && ld.pump === 'one' && !T.only) h += ldCard('<p class="mut">This measures the pump for all your water pump switches. If this tank is empty, tap Skip to use the next one.</p>');
       if (T.results.length) h += ldCard('<p class="lab">Done</p>' + ldResults(T, true));
     } else if (s === 'hand') {
-      h += ldCard('<h3>' + ic('fan', 20) + 'Anything without a switch?</h3><p class="mut">Things that come and go, like a roof fan or a charger. You turn it on and off, and Openarc measures it.</p>' +
+      h += ldCard('<h3>' + ic('fan', 20) + 'Anything without a switch?</h3><p class="mut">Things that come and go, like a roof fan or a charger. You turn it on and off, and Openarc measures it. If there\'s nothing like that, tap That\'s everything.</p>' +
         (adm ? '<input id="lditem" maxlength="24" autocomplete="off" placeholder="Name, such as Roof fan" value="' + esc(edit.lditem || '') + '">' + row(ldBtn('item', 'Measure it'), ldBtn('next', 'That\'s everything', 'acc')) : '') + row(stop, ''));
-      if (T.results.some(function (r) { return r.r === 's'; })) h += ldCard('<p class="mut">Too small means the load didn\'t change enough to see. A water pump can draw next to nothing with the taps closed.</p>');
+      if (small) h += ldCard(small);
       if (T.results.length) h += ldCard('<p class="lab">Done</p>' + ldResults(T, true));
     } else if (/^hand_/.test(s)) {
       h += ldCard('<h3>' + ic('fan', 20) + esc(T.name || '') + '</h3><p class="huge">' + (T.adds !== undefined ? '+' + amps(T.adds) : now) + '</p>' +
@@ -1797,7 +1828,7 @@
     if (n === 'next1') { ldReady = true; window.scrollTo(0, 0); }
     else if (n === 'back') ldReady = false;
     else if (n === 'start') {
-      ldReady = false; ldNames = null;
+      ldReady = false; ldNames = ldHeat = null; ldAsk = { done: {} };
       ldAct('start', ldForm('val', ldKeys().map(function (k) { return k + '=' + ldChoice(k).c; }).concat('power=' + ldPower, 'wifi=' + ldWifi, ldPump ? 'pump=' + ldPump : []).join(';')));
     }
     else if (n === 'next') ldAct('next', ldForm('val', (ld.test || {}).step || ''));
@@ -1809,22 +1840,29 @@
     }
     else if (n === 'startone') {
       var one = ldForm('out', ldOne), run = function () { ldAct('start', one); };
-      if (ldKind) authPost('/auth/loads', 'do=choice' + one + ldForm('val', ldKind)).then(run, function (e) { ldRedraw(); say(e.message); if (e.status === 401 || e.status === 403) loadAuth(); });
+      if (ldKind && ldKind !== (ld.loads[ldOne] || {}).c) authPost('/auth/loads', 'do=choice' + one + ldForm('val', ldKind)).then(run, function (e) { ldRedraw(); say(e.message); if (e.status === 401 || e.status === 403) loadAuth(); });
       else run();
     }
-    else if (n === 'heater') { var hn = (edit.ldheat === undefined ? 'Diesel heater' : edit.ldheat).trim(); if (hn) ldAct('heater', ldForm('text', hn)); else say('Give it a name first.'); }
+    else if (n === 'skip' && (ld.test || {}).step === 'heater') { ldAsk.done[ld.test.name] = true; ldAct('skip'); }
+    else if (n === 'handdone') { ldAsk.hand = true; ldRedraw(); }
+    else if (/^heat(er|off)$/.test(n)) {
+      var hn = ldHeater(), hb = b.getAttribute('data-h');
+      if (!hn || hn.n !== hb || Date.now() - ldAsk.at < 1000) return;
+      if (n === 'heater') ldAct('heater', ldForm('text', hb));
+      else { ldAsk.done[hb] = true; if (!ldHeater()) { ldAsk.sent = Date.now(); ldAct('next', ldForm('val', 'hand_off')); } ldRedraw(); }
+    }
     else if (n === 'addname') { var an = (edit.ldadd || '').trim(); if (an) { ldNames[an] = true; edit.ldadd = ''; } }
     else if (n === 'base') ldAct('base', ldForm('text', Object.keys(ldNames || {}).filter(function (k) { return ldNames[k]; }).join('\n')));
     else if (n === 'item') { var it = (edit.lditem || '').trim(); if (it) { edit.lditem = ''; ldAct('item', ldForm('text', it)); } else say('Give it a name first.'); }
     else if (n === 'leave') { if (confirm('End the test and leave things as they are now? Anything still off stays off, including a fridge.')) ldAct('leave'); }
-    else if (n === 'close') { ldPower = ldWifi = ldPump = ''; ldPick = {}; ldAct('close'); location.hash = 'loads'; }
+    else if (n === 'close') { ldHeat = null; ldPower = ldWifi = ldPump = ''; ldPick = {}; ldAct('close'); location.hash = 'loads'; }
     else if (n === 'clear') { if (confirm('Clear every figure, measured ones too, and start learning again? The energy totals and your item names stay.')) ldAct('forget', ldForm('val', 'all'), 'Learning again.'); }
     else ldAct(n);
     if (b && /^more/.test(n)) [].forEach.call(b.parentNode.children, function (x) { x.disabled = true; });
     // One tap, one step: the button waits for the unit's answer.
     var ae = document.activeElement;
     if (ae && ae.tagName === 'INPUT') ae.blur();   // the page isn't redrawn while a box has the keyboard
-    if (b && /^(next|start|startone|starthand|more5|more10|base|item|heater|skip|stop|rest|seen)$/.test(n)) b.disabled = true;
+    if (b && /^(next|start|startone|starthand|more5|more10|base|item|heater|heatoff|skip|stop|rest|seen)$/.test(n)) b.disabled = true;
   }
   // The Loads page: the load now, split between the switches that are on, and what each switch draws.
   function loadsView() {
@@ -3310,6 +3348,10 @@
       if (t.value) ldAct('feeds', ldForm('out', t.value === 'none' ? '' : t.value) + ldForm('val', lk));
     } else if (lk === 'kind') {
       ldKind = t.value;
+    } else if (lk === 'heath' || lk === 'heatw') {
+      var hw = ldHeat === null ? ld.heating || '' : ldHeat, hk = lk.charAt(4);
+      ldHeat = ['h', 'w'].filter(function (c) { return c === hk ? t.value === 'y' : hw.indexOf(c) >= 0; }).join('');
+      authPost('/auth/loads', 'do=heating' + ldForm('val', ldHeat || 'none')).then(loadLoads, function (e) { ldHeat = null; ldRedraw(); say(e.message); if (e.status === 401 || e.status === 403) loadAuth(); });
     } else if (lk === 'pump') {
       ldPump = t.value;
       if (ldPump) ldAct('pumps', ldForm('val', ldPump));
@@ -3327,7 +3369,7 @@
     if (key && cust && cust[key]) { cust[key].n = t.value; return; }
     if (t.getAttribute('data-adv')) { adv[t.getAttribute('data-adv')] = t.value; return; }
     if (t.id === 'tplq') { tplQ = t.value; filterTpl(); return; }
-    if (/^w[np][123]$|^vpnkey$|^ttl$|^pw(c|n|n2|cd)$|^adm$|^ac[12]$|^kname$|^ld(heat|add|item)$/.test(t.id)) { edit[t.id] = t.value; return; }
+    if (/^w[np][123]$|^vpnkey$|^ttl$|^pw(c|n|n2|cd)$|^adm$|^ac[12]$|^kname$|^ld(add|item)$/.test(t.id)) { edit[t.id] = t.value; return; }
     if (t.id !== 'code') return;
     codeVal = t.value.replace(/\D/g, '').slice(0, 6);
     if (codeVal.length === 6) {   // the display only waits a few seconds: send on the sixth digit

@@ -64,17 +64,19 @@ Start it from Settings, **Loads**, **Step by step**.
 | **Keep on** | Never switches it. Use this for your router, alarms, medical gear and whatever powers the Openarc unit |
 | **Leave alone** | Never switches it. Turn it off yourself if it's safe to |
 
-Use **Leave alone** for heaters, inverters, anything that moves or heats, and pumps that don't stop by themselves, like a grey water pump. Measure them only if you know it's safe. If a diesel heater runs from one of these switches, turn it off at its own control and let it cool down first.
+Use **Leave alone** for heaters, inverters, anything that moves or heats, and pumps that don't stop by themselves, like a grey water pump. Measure them only if you know it's safe. If a heater runs from one of these switches, turn it off at its own control and wait until it has completely stopped, including any fan.
 
 If you choose Water pump for more than one switch, you also say whether they run the same pump. Some vans have one pump and a switch for each tank that opens its valve. Openarc then measures the pump running once, and counts it once when more than one of those switches is on.
 
 You also say which switch powers the unit and which powers your Wi-Fi. If one does, it stays on Keep on, or the unit would turn itself off or you'd lose the page.
 
+Say whether you have a heater, hot water or both that you turn on and off at their own control. They can run on diesel, gas or 12 V. If one unit does both, set Heater to Yes and leave Hot water on No. Leave them on No if you have neither.
+
 **2. Read the warning.** Things turn on by themselves, so make sure nothing you set to Measure could cause harm, and nobody is working on the electrics. Batteries in things like Starlink need to be full before you start.
 
-**3. Turn things off.** Openarc turns its switches off. You turn off the things it can't switch. If a diesel heater has been running, you can measure it as it goes off.
+**3. Turn things off.** Openarc turns its switches off. You turn off the things it can't switch. Openarc only asks about a heater or hot water if you said you have one. It asks about each on its own. If it's running, leave it on until you're asked. Openarc then measures it as it goes off. If it's off, make sure it can't start by itself, then tap **No, it's off**. One that heats on and off by itself needs to be heating when you tap **Yes, measure it**. If it couldn't be measured, Openarc asks if it's still on, and you can measure it again. Some gas ones draw next to nothing, so nothing is added.
 
-**4. Save what's always on.** Once the load has been steady for 30 seconds, tick what's still on, like a router or cameras, and save.
+**4. Save what's always on.** Once the load has been steady for 30 seconds, tap what's still on, like a router or cameras, and save.
 
 **5. One at a time.** Openarc measures each switch. Next it turns each water pump on again and asks you to open a cold tap, then to close it after 30 seconds. If a tank is empty, tap **Skip**. Then you can name and measure things without a switch, like a roof fan.
 
@@ -95,7 +97,7 @@ If you switch something yourself while it runs, it stays how you left it, except
 You don't have to start over to measure one more thing. At the bottom of the Loads page, tap **Measure something else**. Everything you've measured is kept.
 
 - **Something without a switch**, like a roof fan. You turn it on and off when asked. Openarc doesn't switch anything, so the fridge stays on. If its compressor starts or stops at the same moment, the result may be Not clear. Measure it again.
-- **A switch.** Only that one is turned on and off. You can also tap a switch in the list on the Loads page if you've set it to Measure, Has its own battery or Water pump. First use Step by step once, as it asks which switches power the unit and your Wi-Fi. Fridges and switches set to **Keep on** aren't offered.
+- **A switch.** Only that one is turned on and off. You can change what it is there too, such as to Water pump. You can also tap a switch in the list on the Loads page if you've set it to Measure, Has its own battery or Water pump. First use Step by step once, as it asks which switches power the unit and your Wi-Fi. Fridges and switches set to **Keep on** aren't offered.
 
 It won't start while the Storage Profile or Storage mode is on, master power is off, a switch hasn't reported its state yet, or the unit is reading names from the display. While it runs, the unit doesn't read names again.
 
