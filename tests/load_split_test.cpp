@@ -1,7 +1,8 @@
 // Runs the load split and Step by step on a computer, against a made-up van and readings recorded
 // from a real one. From the repository's root, with redarc_rbus.h standing empty in $T:
-//   c++ -std=c++20 -Wall -Wextra -Werror -include tests/stub/hub.h -I tests/stub -I $T -o test \
+//   c++ -std=c++20 -Wall -Wextra -Werror -include tests/stub/hub.h -I tests/stub -I $T -o test
 //     tests/load_split_test.cpp $T/load_split.cpp $T/load_steps.cpp && ./test tests/data/load_replay.txt
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
