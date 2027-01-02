@@ -143,6 +143,7 @@ update_guard:
   ota_id: github_ota
   update_id: firmware_update
   redarc_rbus_id: redarc_hub
+  loads_id: loads
   last_update:
     name: "Last Update"
   # Overnight, 3 days after a release (see components/update_guard/__init__.py).

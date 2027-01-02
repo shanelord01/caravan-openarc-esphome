@@ -22,10 +22,10 @@ static int checks = 0;
 
 static const uint32_t A = 0x10000, B = 0x3D0000;
 static Boot boot(const char *v, uint32_t slot, bool fresh = false, Reset r = RESET_OTHER) {
-  return {v, slot, fresh, true, {}, r};
+  return {v, slot, fresh, true, {}, r, false};
 }
 // A USB install: slot A, and nothing known of the other.
-static Boot usb(const char *v, Reset r = RESET_POWER) { return {v, A, false, false, {}, r}; }
+static Boot usb(const char *v, Reset r = RESET_POWER) { return {v, A, false, false, {}, r, false}; }
 
 // 1.10.00 in slot A has just installed 1.10.01 in slot B.
 static Record installed(uint8_t had = DISPLAY_LINK | TAILSCALE | TAILCAT) {
@@ -44,7 +44,7 @@ static Record on_trial() {
   CHECK(on_boot(r, boot("1.10.01", B, true)) == SAVE && r.state == TRIAL);
   return r;
 }
-static Now good() { return {true, 0, 7, true, true, 0, TAILSCALE | TAILCAT, TAILSCALE | TAILCAT, true, 7}; }
+static Now good() { return {true, 0, 7, true, true, 0, TAILSCALE | TAILCAT, TAILSCALE | TAILCAT, true, 7, NOT_RUNNING}; }
 // Runs the trial for this long; the state of the last action.
 static Action run(Record &r, const Now &n, uint32_t seconds, Clocks c = {}) {
   for (uint32_t t = 0; t < seconds; t += 10) {
@@ -242,6 +242,131 @@ int main() {
     r = on_trial();
     r.had = TAILSCALE;  // didn't work before either
     CHECK(run(r, n, 80000) == KEEP);
+  }
+  // Step by step has switches off: they go back on first.
+  {
+    Boot crash = boot("1.10.01", B, false, RESET_CRASH);
+    crash.steps = true;
+    auto crashed = [&]() {
+      Record r = on_trial();
+      CHECK(on_boot(r, crash) == SAVE && on_boot(r, crash) == SAVE);
+      CHECK(on_boot(r, crash) == SAVE && r.state == TRIAL && r.crashes == MAX_CRASHES);
+      return r;
+    };
+    Now n = good();
+    n.steps = PUTTING_BACK;
+    Record r = crashed();  // put back, so it goes back
+    Clocks c;
+    for (int i = 0; i < 5; i++) CHECK(on_tick(r, c, n, 10) == KEEP && r.state == TRIAL);
+    n.steps = NOT_RUNNING;
+    CHECK(on_tick(r, c, n, 10) == GO_BACK && r.why == WHY_CRASHES);
+    n.steps = PUTTING_BACK;
+    r = crashed();  // can't be: it goes back anyway
+    CHECK(run(r, n, PUT_BACK_S - 10) == KEEP);
+    CHECK(run(r, n, PUT_BACK_S) == GO_BACK && r.why == WHY_CRASHES);
+    r = crashed();  // crashes again: no more waiting
+    CHECK(on_boot(r, crash) == GO_BACK && r.why == WHY_CRASHES);
+    r = crashed();  // the power is cut meanwhile: it still goes back
+    Boot cut = boot("1.10.01", B, false, RESET_POWER);
+    cut.steps = true;
+    Record again = r;
+    CHECK(on_boot(r, cut) == SAVE && r.state == TRIAL);
+    CHECK(run(r, n, PUT_BACK_S - 10) == KEEP);
+    n.steps = NOT_RUNNING;
+    CHECK(run(r, n, 10) == GO_BACK && r.why == WHY_CRASHES);
+    for (int i = 1; i < PUT_BACK_STARTS; i++) CHECK(on_boot(again, cut) == SAVE && again.state == TRIAL);
+    r = again;
+    CHECK(on_boot(r, cut) == GO_BACK && r.why == WHY_CRASHES);  // but not for ever
+    CHECK(on_boot(again, crash) == GO_BACK);
+    r = crashed();  // put back just before the power was cut
+    cut.steps = false;
+    CHECK(on_boot(r, cut) == GO_BACK && r.why == WHY_CRASHES);
+    n.steps = MEASURING;  // a new run doesn't hold it off
+    r = crashed();
+    CHECK(run(r, n, 10) == GO_BACK);
+    n.steps = NOT_RUNNING;
+    r = crashed();  // also when its day ends meanwhile
+    r.trial_s = TRIAL_S;
+    CHECK(run(r, n, 10) == GO_BACK);
+    // The third crash came without a run, or an earlier one did.
+    r = on_trial();
+    CHECK(on_boot(r, crash) == SAVE && on_boot(r, crash) == SAVE);
+    CHECK(run(r, n, 600) == KEEP && r.state == TRIAL);
+    CHECK(on_boot(r, boot("1.10.01", B, false, RESET_CRASH)) == GO_BACK);
+
+    // Remote access is missing: the run ends first, however long the owner makes it.
+    n = good();
+    n.remote_ok = TAILSCALE;
+    n.steps = MEASURING;
+    r = on_trial();
+    c = {};
+    auto tick = [&](uint32_t seconds) {
+      for (uint32_t t = 0; t < seconds; t += 10)
+        if (on_tick(r, c, n, 10) == GO_BACK) return true;
+      return false;
+    };
+    CHECK(!tick(2 * REMOTE_S));
+    n.steps = PUTTING_BACK;
+    CHECK(!tick(PUT_BACK_S - 10) && tick(10) && r.why == WHY_REMOTE);
+    r = on_trial();
+    c = {};
+    n.steps = MEASURING;
+    CHECK(!tick(2 * REMOTE_S));
+    n.steps = NOT_RUNNING;
+    CHECK(tick(10));
+    r = on_trial();  // it comes back during the run: nothing to go back for
+    c = {};
+    n.steps = MEASURING;
+    CHECK(!tick(2 * REMOTE_S));
+    n.remote_ok = TAILSCALE | TAILCAT;
+    CHECK(!tick(10));
+    n.steps = NOT_RUNNING;
+    CHECK(!tick(3600) && r.state == TRIAL);
+    r = on_trial();  // the day ends during the run: still goes back after it
+    r.trial_s = TRIAL_S - REMOTE_S - 600;
+    c = {};
+    n.remote_ok = TAILSCALE;
+    n.steps = MEASURING;
+    CHECK(!tick(REMOTE_S + 1200) && r.state == TRIAL);
+    n.steps = NOT_RUNNING;
+    CHECK(tick(10) && r.why == WHY_REMOTE);
+    r = on_trial();  // with nothing wrong, the day ends after the run
+    r.trial_s = TRIAL_S;
+    n = good();
+    n.steps = MEASURING;
+    CHECK(run(r, n, 600) == KEEP && r.state == TRIAL);
+    n.steps = NOT_RUNNING;
+    CHECK(run(r, n, 10) == KEEP && r.state == GOOD);
+    n.remote_ok = TAILSCALE;  // each run gets its own 10 minutes
+    r = on_trial();
+    c = {};
+    for (int i = 0; i < 2; i++) {
+      n.steps = MEASURING;
+      CHECK(!tick(REMOTE_S));
+      n.steps = PUTTING_BACK;
+      CHECK(!tick(PUT_BACK_S - 10));
+    }
+    // Wi-Fi and display too.
+    n = good();
+    n.wifi = false;
+    n.steps = MEASURING;
+    r = on_trial();
+    c = {};
+    CHECK(!tick(2 * WIFI_S));
+    n.steps = NOT_RUNNING;
+    CHECK(tick(10) && r.why == WHY_WIFI);
+    n = good();
+    n.display_ok = false;
+    n.steps = PUTTING_BACK;
+    r = on_trial();
+    c = {};
+    for (uint32_t i = 0; i < DISPLAY_S + 10; i += 10) {
+      n.display_fails++;
+      c.put_back = 0;
+      CHECK(!tick(10));
+    }
+    n.steps = NOT_RUNNING;
+    CHECK(tick(10) && r.why == WHY_DISPLAY);
   }
   CHECK(esphome_version("2026.12.3") == 20261203 && esphome_version("2026.12.3") >= OLDEST_ESPHOME);
   CHECK(esphome_version("2026.12.1") >= OLDEST_ESPHOME && esphome_version("2026.11.3") < OLDEST_ESPHOME);

@@ -133,6 +133,7 @@ class LoadSplit : public Component, public RawListener {
   void set_module_sensor(uint8_t module, text_sensor::TextSensor *s) { this->module_sensors_[module] = s; }
 #endif
   bool steps_busy() const { return this->steps_busy_; }
+  bool steps_measuring() const;  // busy, and not yet putting things back
   // Why Step by step may not start, or nullptr: the Storage Profile, which the hub doesn't know of.
   void set_start_block(std::function<const char *()> &&f) { this->start_block_ = std::move(f); }
 

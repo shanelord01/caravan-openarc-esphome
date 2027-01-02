@@ -194,6 +194,8 @@ void LoadSplit::setup() {
   this->show_figures_();
 }
 
+bool LoadSplit::steps_measuring() const { return this->steps_ != nullptr && this->steps_->measuring(); }
+
 void LoadSplit::load_left_() {
   this->left_pref_ = global_preferences->make_preference<Left>(fnv1_hash("redarc_load_left"), true);
   if (!this->left_pref_.load(&this->left_) || this->left_.magic != LEFT_MAGIC)

@@ -4,6 +4,7 @@
 #include "esphome/core/defines.h"
 #include "esphome/core/preferences.h"
 #include "esphome/components/ota/ota_backend.h"
+#include "esphome/components/redarc_rbus/load_split.h"
 #include "esphome/components/redarc_rbus/redarc_rbus.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/time/real_time_clock.h"
@@ -24,6 +25,7 @@ namespace esphome::update_guard {
 class UpdateGuard : public PollingComponent, public ota::OTAGlobalStateListener {
  public:
   void set_hub(redarc_rbus::RedarcRbus *hub) { this->hub_ = hub; }
+  void set_loads(redarc_rbus::LoadSplit *loads) { this->loads_ = loads; }
   void set_ota(ota::OTAComponent *ota) { this->ota_ = ota; }
   void set_update(update::UpdateEntity *update) { this->update_ = update; }
   void set_tailscale(std::function<bool()> &&on, std::function<bool()> &&ok) {
@@ -71,6 +73,7 @@ class UpdateGuard : public PollingComponent, public ota::OTAGlobalStateListener 
   static void on_wifi_lost_(void *arg, esp_event_base_t base, int32_t id, void *data);
 
   redarc_rbus::RedarcRbus *hub_{nullptr};
+  redarc_rbus::LoadSplit *loads_{nullptr};
   update::UpdateEntity *update_{nullptr};
   ota::OTAComponent *ota_{nullptr};
   std::function<bool()> tailscale_on_, tailscale_ok_, tailcat_on_, tailcat_ok_;

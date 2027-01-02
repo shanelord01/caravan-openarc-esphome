@@ -13,6 +13,10 @@ Each of the last three stops being watched as soon as it has worked once on the 
 router that is off, a display that is off or in use by the phone app, a new place or no internet
 never count.
 
+If Step by step (redarc_rbus) is running, it waits until the run has ended and put back what it turned
+off, as the version before may not know how. That gets 10 minutes at most, from each start. After three crashes it also
+gets no more than one crash or a few restarts.
+
 It goes back once: the record of it stays in flash, a version gone back from isn't watched again
 if the owner installs it again, and nothing here installs anything. Settings are not touched. It
 stays on the new version if the one before can't read the settings saved now (before Openarc 1.09)
@@ -33,6 +37,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
 from esphome.components import redarc_rbus, text_sensor, time as time_, update
+from esphome.components.redarc_rbus.sensor import LoadSplit
 from esphome.components.ota import OTAComponent, request_ota_state_listeners
 from esphome.const import CONF_ID, CONF_TIME_ID, ENTITY_CATEGORY_DIAGNOSTIC
 
@@ -42,6 +47,7 @@ AUTO_LOAD = ["watchdog", "text_sensor"]
 CONF_OTA_ID = "ota_id"
 CONF_UPDATE_ID = "update_id"
 CONF_REDARC_RBUS_ID = "redarc_rbus_id"
+CONF_LOADS_ID = "loads_id"
 CONF_TAILSCALE = "tailscale"
 CONF_TAILCAT = "tailcat"
 CONF_ENABLED = "enabled"
@@ -70,6 +76,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_OTA_ID): cv.use_id(OTAComponent),
         cv.Required(CONF_UPDATE_ID): cv.use_id(update.UpdateEntity),
         cv.Required(CONF_REDARC_RBUS_ID): cv.use_id(redarc_rbus.RedarcRbus),
+        cv.Required(CONF_LOADS_ID): cv.use_id(LoadSplit),
         cv.Optional(CONF_TAILSCALE): REMOTE_SCHEMA,
         cv.Optional(CONF_TAILCAT): REMOTE_SCHEMA,
         cv.Optional(CONF_LAST_UPDATE): text_sensor.text_sensor_schema(
@@ -104,6 +111,7 @@ async def to_code(config):
     cg.add(var.set_ota(await cg.get_variable(config[CONF_OTA_ID])))
     cg.add(var.set_update(await cg.get_variable(config[CONF_UPDATE_ID])))
     cg.add(var.set_hub(await cg.get_variable(config[CONF_REDARC_RBUS_ID])))
+    cg.add(var.set_loads(await cg.get_variable(config[CONF_LOADS_ID])))
     for key, setter in ((CONF_TAILSCALE, var.set_tailscale), (CONF_TAILCAT, var.set_tailcat)):
         if remote := config.get(key):
             on = await cg.process_lambda(remote[CONF_ENABLED], [], return_type=cg.bool_)

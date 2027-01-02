@@ -110,7 +110,7 @@ Anything under **Done** opens to show its figure, change what it is, measure it 
 
 Press **Stop** at any time. It also stops when its time runs out, if master power goes off, RedVision goes into Storage mode or the display disconnects, or if the unit restarts. What you've measured is kept.
 
-However it ends, Openarc puts everything back as it was by itself, fridge first. If the display is disconnected or master power is off, it waits and does it as soon as it can. It keeps trying a fridge until its switch reports that it's on. If another switch doesn't respond, Settings, **Loads** lists it for the admin.
+However it ends, Openarc puts everything back as it was by itself, fridge first. If the display is disconnected or master power is off, it waits and does it as soon as it can. It keeps trying a fridge until its switch reports that it's on. If another switch doesn't respond, Settings, **Loads** lists it for the admin. If a bad update makes the unit go back to its old version, it tries to put everything back first, for up to 10 minutes. It can't if it crashes again before it's done, can't reach the display, or master power is off. Check your fridge if that happens.
 
 Nothing about a run shows on the home page.
 

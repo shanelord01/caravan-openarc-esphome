@@ -3,6 +3,7 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "esphome/components/caravan_auth/caravan_auth.h"
+#include "esphome/components/redarc_rbus/load_steps.h"
 #include "esphome/components/watchdog/watchdog.h"
 #ifdef USE_LEAN_UPDATE
 #include "esphome/components/lean_update/lean_update.h"
@@ -150,6 +151,7 @@ static Boot this_boot() {
     if (!image_sha(other, b.other)) memset(b.other, 0, sizeof(b.other));
   }
   b.reset = reset_kind();
+  b.steps = redarc_rbus::LoadSteps::unfinished();
   return b;
 }
 
@@ -172,6 +174,8 @@ void UpdateGuard::setup() {
   if (this->record_.state == TRIAL)
     ESP_LOGI(TAG, "Watching %s: %u min of 24 h, %u crash(es)", this->record_.to,
              (unsigned) (this->record_.trial_s / 60), (unsigned) this->record_.crashes);
+  if (this->record_.state == TRIAL && this->record_.crashes >= MAX_CRASHES)
+    ESP_LOGW(TAG, "It keeps crashing: going back once Step by step has put things back");
   if (this->record_.state == WENT_BACK)
     ESP_LOGW(TAG, "The last update (%s) was undone: %s", this->record_.to, why_text(this->record_.why));
 
@@ -236,6 +240,7 @@ void UpdateGuard::watch_(uint32_t seconds) {
   n.display_fails = this->hub_->failed_connects();
   n.remote_on = this->remote_on_();
   n.remote_ok = this->remote_ok_();
+  n.steps = !this->loads_->steps_busy() ? NOT_RUNNING : this->loads_->steps_measuring() ? MEASURING : PUTTING_BACK;
   n.internet = this->online_ && now - this->online_ms_ < ONLINE_FOR_MS;
 
   // Remote access is missing: is the internet there? The update check is the proof.

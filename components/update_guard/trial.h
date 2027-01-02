@@ -40,6 +40,8 @@ static const uint32_t DISPLAY_FAILS = 10;
 static const uint32_t DISPLAY_TRYING_S = 10 * 60;  // no failure for this long: not being tried now
 static const uint32_t REMOTE_S = 2 * 3600;   // online, and no remote access
 static const uint8_t MAX_BACK_TRIES = 3;
+static const uint32_t PUT_BACK_S = 10 * 60;  // the longest Step by step may take to put things back, each start
+static const uint8_t PUT_BACK_STARTS = 5;    // and after crashing, how many more starts that may take
 
 // Kept in flash. Once released, never change its size or order: a unit that goes back reads it
 // with older firmware. Add a new record under a new key instead.
@@ -68,6 +70,10 @@ static_assert(sizeof(Record) == 100, "the record's size must not change");
 
 enum Reset : uint8_t { RESET_OTHER, RESET_CRASH, RESET_POWER };
 
+// Step by step turns switches off, the fridge's too. An older version may not know how to put them back,
+// so this one does it before it goes back.
+enum Steps : uint8_t { NOT_RUNNING, MEASURING, PUTTING_BACK };
+
 struct Boot {
   const char *version;  // of the running firmware
   uint32_t slot;        // flash address it runs from
@@ -75,6 +81,7 @@ struct Boot {
   bool other_known;     // the list of which slot to start mentions the other slot
   uint8_t other[16];    // start of the SHA-256 of the image in the other slot, if fresh
   Reset reset;
+  bool steps;  // Step by step has things to put back
 };
 
 enum Action : uint8_t { KEEP, SAVE, GO_BACK };
@@ -162,9 +169,13 @@ inline Action on_boot(Record &r, const Boot &b) {
         went_back(r, b.reset == RESET_POWER ? WHY_INTERRUPTED : WHY_STARTUP);
         return SAVE;
       }
-      if (b.reset != RESET_CRASH) return KEEP;
+      // Only waiting to go back: every start counts.
+      if (b.reset != RESET_CRASH && r.crashes < MAX_CRASHES) return KEEP;
       if (r.crashes < 255) r.crashes++;
       if (r.crashes < MAX_CRASHES) return SAVE;
+      // on_tick() goes back once things are put back. One more crash, and it doesn't wait.
+      if (b.steps && (r.crashes == MAX_CRASHES || (b.reset != RESET_CRASH && r.crashes < MAX_CRASHES + PUT_BACK_STARTS)))
+        return SAVE;
       r.why = WHY_CRASHES;
       return GO_BACK;
     default:  // GOING_BACK, WENT_BACK
@@ -192,21 +203,27 @@ struct Now {
   uint8_t remote_ok;     // Works: connected
   bool internet;         // proven within the last half hour
   uint32_t wifi_net;     // hash of the network it is on
+  Steps steps;
 };
 
 // Seconds each fault has lasted since start-up.
 struct Clocks {
   uint32_t display{0}, remote{0};
   uint32_t fails{0}, fail_age{0};  // display_fails when it last went up, and how long ago
+  uint32_t put_back{0};            // how long Step by step has been putting things back
 };
 
 // Every few seconds while on trial. SAVE when something worth keeping changed.
 inline Action on_tick(Record &r, Clocks &c, const Now &n, uint32_t seconds) {
   if (r.state != TRIAL) return KEEP;
   r.trial_s += seconds;
-  if (r.trial_s >= TRIAL_S) {
-    r.state = GOOD;
-    return SAVE;
+  // A run ends by itself. Putting things back may not, as when the display is out of reach.
+  c.put_back = n.steps == PUTTING_BACK ? c.put_back + seconds : 0;
+  const bool wait = n.steps == MEASURING || (n.steps == PUTTING_BACK && c.put_back < PUT_BACK_S);
+  if (r.crashes >= MAX_CRASHES) {  // on_boot() left it to this
+    if (wait && n.steps == PUTTING_BACK) return KEEP;  // not for a new run
+    r.why = WHY_CRASHES;
+    return GO_BACK;
   }
   const uint8_t before = r.proven;
   if (n.wifi) r.proven |= WIFI;
@@ -217,7 +234,7 @@ inline Action on_tick(Record &r, Clocks &c, const Now &n, uint32_t seconds) {
   if (!(r.proven & WIFI) && n.net_ago_s < WIFI_SEEN_S && (r.net == 0 || r.net == n.net)) {
     const uint32_t minutes = r.wifi_s / 60;
     r.wifi_s += seconds;
-    if (r.wifi_s >= WIFI_S) {
+    if (r.wifi_s >= WIFI_S && !wait) {
       r.why = WHY_WIFI;
       return GO_BACK;
     }
@@ -231,7 +248,7 @@ inline Action on_tick(Record &r, Clocks &c, const Now &n, uint32_t seconds) {
     c.fail_age = n.display_fails != c.fails ? 0 : c.fail_age + seconds;
     c.fails = n.display_fails;
     if (c.fail_age < DISPLAY_TRYING_S) c.display += seconds;
-    if (c.display >= DISPLAY_S && n.display_fails >= DISPLAY_FAILS) {
+    if (c.display >= DISPLAY_S && n.display_fails >= DISPLAY_FAILS && !wait) {
       r.why = WHY_DISPLAY;
       return GO_BACK;
     }
@@ -242,10 +259,15 @@ inline Action on_tick(Record &r, Clocks &c, const Now &n, uint32_t seconds) {
     c.remote = 0;
   } else if (n.wifi && n.internet && r.net != 0 && r.net == n.wifi_net) {
     c.remote += seconds;
-    if (c.remote >= REMOTE_S) {
+    if (c.remote >= REMOTE_S && !wait) {
       r.why = WHY_REMOTE;
       return GO_BACK;
     }
+  }
+  // Not while a run holds off going back.
+  if (r.trial_s >= TRIAL_S && !wait) {
+    r.state = GOOD;
+    return SAVE;
   }
   return r.proven != before ? SAVE : KEEP;
 }
