@@ -80,7 +80,7 @@ Say whether you have a heater, hot water or both that you turn on and off at the
 
 **2. Read the warning.** Things turn on by themselves, so make sure nothing you set to Measure could cause harm, and nobody is working on the electrics. Batteries in things like Starlink need to be full before you start.
 
-**3. Turn things off.** Openarc turns its switches off. You turn off the things it can't switch. Openarc only asks about a heater or hot water if you said you have one. It asks about each on its own. If it's running, leave it on until you're asked. Openarc then measures it as it goes off. If it's off, make sure it can't start by itself, then tap **No, it's off**. One that heats on and off by itself needs to be heating when you tap **Yes, measure it**. If it couldn't be measured, Openarc asks if it's still on, and you can measure it again. Some gas ones draw next to nothing, so nothing is added.
+**3. Turn things off.** Openarc turns its switches off. You turn off the things it can't switch. Openarc only asks about a heater or hot water if you said you have one. It asks about each on its own. If it's running, leave it on until you're asked. Openarc then measures it as it goes off. If it's off, make sure it can't start by itself, then tap **No, it's off**. If you've just turned it on, its load can jump for a few minutes. Tap **Yes, measure it** once it's heating normally. One that heats on and off by itself needs to be heating when you tap. If it couldn't be measured, Openarc asks if it's still on, and you can measure it again. Some gas ones draw next to nothing, so nothing is added.
 
 **4. Save what's always on.** Once the load has been steady for 30 seconds, tap what's still on, like a router or cameras, and save.
 

@@ -1820,7 +1820,7 @@
           (q ? '<p class="mut">' + (ldHeating().length > 1 ? 'Leave your heater and hot water for now.' : q.n === LDHEAT.h ? 'Leave your heater for now.' : 'Leave your hot water for now.') + '</p>' : '') + row(stop, go(q ? 'handdone' : 'next', 'They\'re off')));
         else if (q && q.r) h += ldCard('<h3>' + ic('fire', 20) + esc(q.n) + ldTag(0, '', LDRES[q.r]) + '</h3><p class="lab">Is it still on?</p>' +
           (T.ready ? '' : settle) + row(hgo('heatoff', 'No').replace(' acc', ''), hgo('heater', 'Measure it again', !T.ready))) + row(stop, '');
-        else if (q) h += ldCard('<h3>' + ic('fire', 20) + '<span>' + esc(q.n) + '</span>' + tip('If it heats on and off by itself, wait until it\'s heating before you tap Yes.') + '</h3><p class="lab">Is it running now?</p>' +
+        else if (q) h += ldCard('<h3>' + ic('fire', 20) + '<span>' + esc(q.n) + '</span>' + tip('The load can jump for a few minutes while it starts. Tap Yes once it\'s heating normally.') + '</h3><p class="lab">Is it running now?</p>' +
           (T.ready ? '' : settle) + row(hgo('heatoff', 'No, it\'s off').replace(' acc', ''), hgo('heater', 'Yes, measure it', !T.ready))) + row(stop, '');
         else if (Date.now() - ldAsk.sent < 3000) h += ldCard('<p class="mut wait">Carrying on.</p>');   // no button under a double tap
         else h += ldCard('<p class="lab">Is everything off?</p>' + row(stop, go('next', 'Carry on')));
