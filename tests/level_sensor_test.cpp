@@ -63,6 +63,12 @@ int main() {
     s.add(2);
   CHECK(std::fabs(s.v - 2) < 0.01f);
 
+  // A silent sensor is let go of sooner once it should be sending, and sooner still when asked again.
+  CHECK(quiet_limit(true, false) == 8000);
+  CHECK(quiet_limit(true, true) == 4000);
+  CHECK(quiet_limit(false, false) == 20000);  // a weak signal can take this long to get ready
+  CHECK(quiet_limit(false, true) == 10000);
+
   printf(fails ? "%d failed\n" : "Level sensor: all passed\n", fails);
   return fails != 0;
 }

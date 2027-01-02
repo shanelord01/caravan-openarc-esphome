@@ -1974,7 +1974,7 @@
   /* --------------------------------------------------------------- level */
   // The level sensor (SavvyLevel), from /auth/level. It shows how the van
   // sits now, never what to do about it, as a lean can be on purpose. The unit reads the sensor only while it's asked with open=1, so that is sent only while a reading is on screen.
-  var lv = null, lvAt = 0, lvBusy = false, lvTab = 'level', lvNew = true, lvFail = 0, lvSeen = 0, lvSeq = 0, lvOld = false, lvMore = false;
+  var lv = null, lvAt = 0, lvBusy = false, lvTab = 'level', lvNew = true, lvFail = 0, lvSeen = 0, lvSeq = 0, lvOld = false, lvMore = false, lvSince = 0;
   function levelSet() { return txt(/^level sensor$/i) === 'Set up'; }
   function lvShowing() { return view === 'level' || view === 'settings' && spage === 'level' && !!lv && (lv.trial || /^(finding|nothing)$/.test(lv.state)); }
   function lvGot(j) { lv = j; lvFail = 0; lvSeen = Date.now(); lvSeq++; schedule(); }
@@ -1991,7 +1991,7 @@
   }
   setInterval(function () {
     var on = view === 'level' || view === 'settings' && spage === 'level' && isAdmin();
-    if (view !== 'level') { lvNew = true; lvMore = false; lvTurned = {}; }
+    if (view !== 'level') { lvNew = true; lvMore = false; lvTurned = {}; lvSince = 0; }
     if (!on || document.hidden) return;
     if (lvShowing() && lvOld === lvFresh()) { lvOld = !lvOld; schedule(); }
     if (Date.now() - lvAt >= (lvShowing() ? 500 : 5000)) loadLevel();
@@ -2046,11 +2046,14 @@
   // "25 mm" as a big figure and a small unit.
   function lvNum(v) { var p = v.split(' '); return '<b class="lvn">' + esc(p[0]) + (p[1] ? '<small>' + esc(p[1]) + '</small>' : '') + '</b>'; }
   function lvZone(art, label, v, side) { return '<section class="lvz">' + art + '<div class="lvr"><div><p>' + label + '</p>' + v + '</div><div class="lvs">' + side + '</div></div></section>'; }
+  var LVWAIT = '<i class="lvw" aria-hidden="true"></i>';   // turns beside a title, so a wait never looks stuck
   function lvMsg(title, text, btn) { return '<section class="lvm"><h2>' + title + '</h2>' + (text ? '<p>' + text + '</p>' : '') + (btn || '') + '</section>'; }
   function lvBtn(act, label, cls) { return '<button class="b wide' + (cls === undefined ? ' acc' : cls) + '" data-act="lv" data-n="' + act + '">' + label + '</button>'; }
   function lvMessage() {
     var s = lv && lvFresh() ? lv.state : lvFail >= (lv ? 1 : 2) ? 'away' : 'connecting';
-    return s === 'live' ? '' : s === 'connecting' ? lvMsg('Connecting', 'This can take a few seconds.') :
+    lvSince = s === 'connecting' ? lvSince || Date.now() : 0;
+    var slow = lv && lvSince && Date.now() - lvSince > 8000;   // it usually takes about 5 seconds
+    return s === 'live' ? '' : s === 'connecting' ? lvMsg(LVWAIT + (slow ? 'Still connecting' : 'Connecting'), slow ? 'Close the Savvy app if it\'s open.' : 'This can take a few seconds.') :
       s === 'paused' ? lvMsg('Paused', 'Not used for 10 minutes.', lvBtn('wake', 'Carry on')) :
         s === 'off' ? lvMsg('No level sensor', 'An admin can add one in Settings, Extras.') :
           s === 'away' ? lvMsg('No reading', 'The unit isn\'t answering.') :
@@ -2093,10 +2096,10 @@
     if (!find(/^level sensor$/i, 'text_sensor')) return '';
     if (!lv) return ldCard('<p class="mut wait">Loading...</p>');
     var s = lv.state === 'live' && !lvFresh() ? 'connecting' : lv.state, c = function (t, p, b) { return ldCard('<h3>' + ic('level', 20) + t + '</h3>' + (p ? '<p class="mut">' + p + '</p>' : '') + b); };
-    if (s === 'finding') return c('Looking for the sensor', 'This can take 20 seconds.', lvBtn('cancel', 'Cancel', ''));
+    if (s === 'finding') return c('Looking for the sensor' + LVWAIT, 'This can take 20 seconds.', lvBtn('cancel', 'Cancel', ''));
     if (s === 'nothing') return c('No sensor found', 'Close the Savvy app and check the sensor has power.', lvBtn('find', 'Try again') + lvBtn('cancel', 'Cancel', ''));
     if (lv.trial) {
-      if (s === 'connecting') return c('Connecting', 'This can take a few seconds.', lvBtn('cancel', 'Cancel', ''));
+      if (s === 'connecting') return c('Connecting' + LVWAIT, 'This can take a few seconds.', lvBtn('cancel', 'Cancel', ''));
       if (s !== 'live') return c('No reading', 'Close the Savvy app and check the sensor has power.', lvBtn('find', 'Try again') + lvBtn('cancel', 'Cancel', ''));
       var d = lv.front.deg, lo = lv.pitch < 0;
       return c('Is this your sensor?', lv.motor ? (lo ? 'Front is ' + esc(d) + ' low.' : 'Front is ' + esc(d) + ' high.') + ' Check that looks right.' :
@@ -3726,7 +3729,8 @@
     '.lvn{display:block;font-size:60px;line-height:1.05;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums}.lvn small{font-size:28px;font-weight:500;letter-spacing:0;margin-left:5px}.lvs{text-align:right;color:var(--mut);font-size:17px;line-height:1.4;padding-bottom:8px}.lvs i{display:block;font-style:normal}' +
     '.lvz.big{padding-top:28px}.lvz.big .lvd{height:220px}.lvz.big .lvr{margin-top:20px}.lvz.big .lvr p{font-size:22px}.lvz.big .lvn{font-size:92px}.lvz.big .lvn small{font-size:36px}.lvf{margin-top:20px}.lvf p{margin:0;color:var(--mut);font-size:16px}.lvf .row .b{min-height:48px}' +
     '.lvp{position:relative;padding:14px 4px;border-top:1px solid var(--edge)}.lvp>div{display:flex;align-items:center;gap:12px;min-height:48px}.lvp>div>svg{flex:none;color:var(--mut)}.lvp p{flex:1;min-width:0;margin:0;font-size:17px}.lvp p b{font-weight:600}.lvp p .at{display:block;color:var(--mut);font-size:15px;margin-top:2px}.lvp .tip{padding:13px;margin:-13px -13px -13px -8px}.lvp .tipb{bottom:calc(100% - 8px);left:0;right:0;margin:0}.lvp em{display:grid;color:var(--lva)}.lvp .b{min-width:48px;min-height:44px;margin:0}.lvp .row{margin-top:10px}.lvp .row .b{flex:1}' +
-    '.lvm{padding:36px 4px 8px}.lvm h2{margin:0;font-size:26px;color:var(--tx);letter-spacing:-.01em}.lvm p{margin:6px 0 20px;color:var(--mut);font-size:16px}' +
+    '.lvw{display:inline-block;width:.8em;height:.8em;margin:0 .45em;vertical-align:-.06em;box-sizing:border-box;border-radius:50%;border:.13em solid var(--edge);border-top-color:var(--acc);animation:lvw 1s linear infinite}.lvm .lvw{margin-left:0}@keyframes lvw{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.lvw{display:none}}' +
+    '.lvm{padding:36px 4px 8px}.lvm h2{margin:0;justify-content:flex-start;font-size:26px;color:var(--tx);letter-spacing:-.01em}.lvm p{margin:6px 0 20px;color:var(--mut);font-size:16px}' +
     'label.lvi{display:flex;align-items:center;gap:8px;font-size:16px;margin:0;padding:12px 0 0}.lvi span{flex:1}.lvi input{width:110px;margin:0;text-align:right}.lvi em{font-style:normal;color:var(--mut);width:28px}' +
     'a.b{display:block;box-sizing:border-box;text-align:center;text-decoration:none}' +
     '.codes ol{columns:2;font:15px/1.9 ui-monospace,Menlo,monospace;padding-left:24px}.codes p{text-align:left}' +

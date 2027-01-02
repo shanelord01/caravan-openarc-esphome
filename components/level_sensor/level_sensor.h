@@ -81,6 +81,7 @@ class LevelSensor : public Component, public ble_client::BLEClientNode, public e
   bool failed_{false};      // the last try to connect to the sensor failed
   uint32_t failed_ms_{0};
   uint32_t quiet_ms_{0};    // since when it has been connected with no readings
+  bool was_ready_{false};   // its services have been read, so readings should come
 
   // Shared with the web server's task, under mu_.
   std::mutex mu_;

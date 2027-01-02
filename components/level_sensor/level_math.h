@@ -84,4 +84,8 @@ inline float tilt(const uint8_t *data, size_t len) {
   return std::isfinite(f) && std::fabs(f) <= 90 ? f : NAN;
 }
 
+// How long to stay connected with no readings, in ms. ready: its services have been read, so it should be
+// sending about five a second. Before that a weak signal needs longer. again: someone asked to try again.
+inline uint32_t quiet_limit(bool ready, bool again) { return ready ? (again ? 4000 : 8000) : (again ? 10000 : 20000); }
+
 }  // namespace esphome::level_sensor

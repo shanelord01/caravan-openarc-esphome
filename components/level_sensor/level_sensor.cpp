@@ -145,10 +145,12 @@ void LevelSensor::loop() {
     }
     on = this->open_ && !this->paused_ && !this->other_ && addr != 0;
     // Connected, but no readings come: let go, and connect again.
-    if (!on || this->live_(now) || (st != espbt::ClientState::CONNECTED && st != espbt::ClientState::ESTABLISHED))
+    const bool ready = st == espbt::ClientState::ESTABLISHED;
+    if (!on || this->live_(now) || ready != this->was_ready_ || (st != espbt::ClientState::CONNECTED && !ready))
       this->quiet_ms_ = now;
-    else if (now - this->quiet_ms_ >= (this->again_ ? STALE_MS : TRY_MS))
+    else if (now - this->quiet_ms_ >= quiet_limit(ready, this->again_))
       on = false;
+    this->was_ready_ = ready;
     this->again_ = false;
     if (hold) {
       if (on && !this->wanted_ && !this->failed_)
